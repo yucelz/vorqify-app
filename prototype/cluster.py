@@ -1,0 +1,198 @@
+"""Run a split model on this computer: 8 parts, several copies of each.
+
+    export SKIPPY=/path/to/skippy
+    python3 cluster.py plan model.gguf    # split the model, once
+    python3 cluster.py up                 # start the engines and the router
+    python3 cluster.py down
+
+Everything it writes goes to the `run` folder next to this file.
+"""
+import argparse
+import json
+import os
+import shutil
+import signal
+import socket
+import subprocess
+import sys
+import time
+import urllib.request
+from pathlib import Path
+
+from router import Config
+
+HERE = Path(__file__).resolve().parent
+RUN = HERE / "run"
+PLAN = RUN / "plan"
+PIDS = RUN / "pids.json"
+EVENTS = RUN / "events.jsonl"
+PARTS = 8
+FIRST_PORT = 9337   # copy c of the first part answers users on FIRST_PORT + c
+LANES = 6           # questions each copy can hold at once
+MODEL_ID = "test-model"
+
+
+def engine():
+    path = os.environ.get("SKIPPY")
+    if not path or not Path(path).is_file():
+        sys.exit("Set SKIPPY to the path of the skippy program first.")
+    return str(Path(path).resolve())
+
+
+def spawn(name, command):
+    """Start one process, and remember it so that `down` can stop it."""
+    # one thread each, so that many engines can share one computer
+    env = dict(os.environ, RAYON_NUM_THREADS="1", OMP_NUM_THREADS="1",
+               SKIPPY_LAST_STAGE_DECODE_BATCH="1")
+    with open(RUN / f"{name}.log", "w") as log:
+        process = subprocess.Popen(command, cwd=HERE, env=env, stdout=log, stderr=log,
+                                   start_new_session=True)
+    pids = json.loads(PIDS.read_text()) if PIDS.exists() else {}
+    pids[name] = process.pid
+    PIDS.write_text(json.dumps(pids))
+
+
+def send_signal(part, copy, number):
+    os.kill(json.loads(PIDS.read_text())[f"part-{part}-{copy}"], number)
+
+
+def kill(part, copy):
+    send_signal(part, copy, signal.SIGKILL)
+
+
+def freeze(part, copy):
+    send_signal(part, copy, signal.SIGSTOP)
+
+
+def thaw(part, copy):
+    send_signal(part, copy, signal.SIGCONT)
+
+
+def start_copy(part, copy):
+    command = [engine(), "serve", "--config", str(RUN / f"part-{part}-{copy}.json"),
+               "--stage-transport", "binary", "--max-inflight", str(LANES),
+               "--threads", "1", "--threads-batch", "1", "--prefix-cache", "off"]
+    if part == 0:
+        command += ["--bind-addr", f"127.0.0.1:{FIRST_PORT + copy}",
+                    "--generation-concurrency", str(LANES),
+                    "--speculative-strategy", "disabled"]
+    else:
+        command += ["--worker-only"]
+    spawn(f"part-{part}-{copy}", command)
+
+
+def plan(model):
+    engine_path = engine()
+    down()
+    shutil.rmtree(PLAN, ignore_errors=True)
+    RUN.mkdir(exist_ok=True)
+    workers = [arg for i in range(PARTS) for arg in ("--worker", f"127.0.0.1:{9400 + i}")]
+    subprocess.run([engine_path, "plan-split", "--model-path", str(Path(model).resolve()),
+                    "--model-id", MODEL_ID, *workers, "--ctx-size", "2048",
+                    "--lanes", str(LANES), "--output-dir", str(PLAN)], check=True)
+
+
+def write_configs(cfg):
+    """Point every copy at the router instead of at the next part."""
+    for part in range(PARTS):
+        stage = json.loads((PLAN / f"stage-{part}.json").read_text())
+        for copy in range(cfg.copies):
+            stage["bind_addr"] = f"{cfg.host}:{cfg.copy_port(part, copy)}"
+            stage["upstream"] = None
+            if part == PARTS - 1:   # answers go back to the first part
+                stage["upstream"] = dict(stage_id="stage-0", stage_index=0,
+                                         endpoint=f"{cfg.host}:{cfg.return_port}",
+                                         persistent_lane_marker=False)
+            else:
+                stage["downstream"]["endpoint"] = f"{cfg.host}:{cfg.hop_port(part + 1, copy)}"
+            (RUN / f"part-{part}-{copy}.json").write_text(json.dumps(stage))
+
+
+def first_part_ready(copy):
+    try:
+        url = f"http://127.0.0.1:{FIRST_PORT + copy}/v1/models"
+        with urllib.request.urlopen(url, timeout=2) as answer:
+            return b'"id"' in answer.read()
+    except OSError:
+        return False
+
+
+def wait_until(check, what, seconds=60):
+    deadline = time.monotonic() + seconds
+    while not check():
+        if time.monotonic() > deadline:
+            raise RuntimeError(f"timed out waiting for {what}; see the logs in {RUN}")
+        time.sleep(0.2)
+
+
+def up(copies=3, delay_ms=30, mbps=0):
+    engine()
+    if not PLAN.is_dir():
+        sys.exit("Run `python3 cluster.py plan model.gguf` first.")
+    down()
+    EVENTS.unlink(missing_ok=True)
+    write_configs(Config(PARTS, copies))
+    for part in range(PARTS - 1, 0, -1):
+        for copy in range(copies):
+            start_copy(part, copy)
+    spawn("router", [sys.executable, str(HERE / "router.py"), "--parts", str(PARTS),
+                     "--copies", str(copies), "--delay-ms", str(delay_ms),
+                     "--mbps", str(mbps), "--events", str(EVENTS)])
+    wait_until(router_ready, "the router")
+    for copy in range(copies):
+        start_copy(0, copy)
+    for copy in range(copies):
+        wait_until(lambda: first_part_ready(copy), f"copy {copy} of the first part")
+
+
+def down():
+    """Stop the processes that `up` started."""
+    if PIDS.exists():
+        for pid in json.loads(PIDS.read_text()).values():
+            try:
+                os.killpg(pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+        PIDS.unlink()
+        time.sleep(0.5)
+
+
+def state():
+    """Ask the router for the running paths and the copies that are down."""
+    data = b""
+    with socket.create_connection(("127.0.0.1", Config.control_port), timeout=5) as s:
+        while piece := s.recv(65536):
+            data += piece
+    return json.loads(data)
+
+
+def router_ready():
+    try:
+        state()
+        return True
+    except OSError:
+        return False
+
+
+def events(since=0):
+    with open(EVENTS) as lines:
+        return [e for e in map(json.loads, lines) if e["time"] >= since]
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description="Run a split model on this computer")
+    commands = parser.add_subparsers(dest="command", required=True)
+    commands.add_parser("plan", help="split a model into 8 parts").add_argument("model")
+    start = commands.add_parser("up", help="start the engines and the router")
+    start.add_argument("--copies", type=int, default=3)
+    start.add_argument("--delay-ms", type=float, default=30)
+    start.add_argument("--mbps", type=float, default=0, help="0 = no limit")
+    commands.add_parser("down", help="stop everything")
+    args = parser.parse_args()
+    if args.command == "plan":
+        plan(args.model)
+    elif args.command == "up":
+        up(args.copies, args.delay_ms, args.mbps)
+        print("Ready on ports", ", ".join(str(FIRST_PORT + c) for c in range(args.copies)))
+    else:
+        down()
