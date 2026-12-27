@@ -9,6 +9,20 @@ if ! command -v code > /dev/null; then
   exit 1
 fi
 
+# The sharing program comes with the extension. So far it works only on Linux.
+rm -rf bin
+if [ "$(uname -s)" = Linux ]; then
+  if ! command -v cargo > /dev/null; then
+    echo "First run this, then start again:"
+    echo "    curl -fsS https://sh.rustup.rs | sh -s -- -y && source ~/.cargo/env"
+    exit 1
+  fi
+  echo "Building the sharing program, a few minutes the first time"
+  (cd .. && cargo build --release --locked -p vorqify-agent)
+  mkdir bin
+  cp ../target/release/vorqify-agent bin/
+fi
+
 BUILD="npm ci --no-audit --no-fund && npm run package"
 NODE=$(node --version 2>/dev/null | sed 's/^v//; s/\..*//' || true)
 if [ "${NODE:-0}" -ge 22 ]; then

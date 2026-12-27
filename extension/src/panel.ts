@@ -3,6 +3,7 @@ import { randomBytes } from 'node:crypto';
 import * as vscode from 'vscode';
 import type { Chat } from './chat.ts';
 import type { Login } from './login.ts';
+import type { Sharing } from './sharing.ts';
 import type { FromPanel, PanelState, ToPanel, View } from './protocol.ts';
 
 export const PANEL = 'vorqify.panel';
@@ -17,13 +18,16 @@ export class Panel implements vscode.WebviewViewProvider {
   private readonly context: vscode.ExtensionContext;
   private readonly login: Login;
   private readonly chat: Chat;
+  private readonly sharing: Sharing;
 
-  constructor(context: vscode.ExtensionContext, login: Login, chat: Chat) {
+  constructor(context: vscode.ExtensionContext, login: Login, chat: Chat, sharing: Sharing) {
     this.context = context;
     this.login = login;
     this.chat = chat;
+    this.sharing = sharing;
     login.onDidChange(() => this.draw());
     chat.onDidChange(() => this.draw());
+    sharing.onDidChange(() => this.draw());
   }
 
   resolveWebviewView(view: vscode.WebviewView) {
@@ -52,12 +56,14 @@ export class Panel implements vscode.WebviewViewProvider {
     let view: View;
     if (!member) view = waiting ? 'browser' : 'start';
     else if (member.must_accept_terms) view = 'terms';
-    else if (!done('offered')) view = 'offer';
-    else if (!done('agreed')) view = 'warning';
+    else if (!done('offered') && this.sharing.shown.possible) view = 'offer';
+    // Someone who shares can look at it before the first question.
+    else if (!done('agreed') && this.tab === 'ask') view = 'warning';
     else view = 'main';
     return {
       view, tab: this.tab, email: member?.email ?? '', notice: this.problem || notice, loggingIn: working,
       messages: member ? this.chat.messages : [], busy: this.chat.busy, file: this.chat.file, left: this.chat.left,
+      sharing: this.sharing.shown,
     };
   }
 
@@ -89,6 +95,14 @@ export class Panel implements vscode.WebviewViewProvider {
       case 'terms': await this.login.website('account'); break;
       case 'termsDone': await this.login.refresh(); break;
       case 'offered': await this.remember('offered'); break;
+      case 'share':
+        await this.remember('offered');
+        this.tab = 'share';
+        void this.sharing.start();
+        break;
+      case 'stopSharing': void this.sharing.stop(); break;
+      case 'pauseSharing': this.sharing.pause(message.pause); break;
+      case 'sharingMode': this.sharing.setMode(message.mode); break;
       case 'agreed': await this.remember('agreed'); break;
       case 'tab': this.tab = message.tab; break;
       case 'ask': {

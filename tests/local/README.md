@@ -1,6 +1,6 @@
 # Try the VS Code extension
 
-Everything runs on your own computer: the website, vorqify-server, and a small model that answers through our router. Your questions go from VS Code to vorqify-server, which checks who asks, counts the question and passes it on. It is free, and nothing goes online. You need Ubuntu 24.04, [VS Code](https://code.visualstudio.com), and the three projects next to each other, all on `dev`.
+Everything runs on your own computer: the website, vorqify-server, and a small model that answers through our router. You can also share your NVIDIA card with it. Your questions go from VS Code to vorqify-server, which checks who asks, counts the question and passes it on. It is free, and nothing goes online. You need Ubuntu 24.04, [VS Code](https://code.visualstudio.com), and the three projects next to each other, all on `dev` and with the newest changes (`git pull` in each).
 
 **1. Website and server.** In a terminal, in `vorqify-server`. Leave it open:
 
@@ -10,11 +10,13 @@ Everything runs on your own computer: the website, vorqify-server, and a small m
 
     bash tests/local/start.sh
 
-The first time it downloads an engine and a 1.1 GB model, unless the GPU check already did. It uses the NVIDIA card if about 4.5 GB of its memory is free, and the processor otherwise.
+The first time it downloads the engine and a 1.1 GB model, unless the GPU check already did. It starts three test computers on your processor, each with one part of the model. Your card is not used yet.
 
 **3. The extension.** In a third terminal, in `vorqify-app`:
 
     bash extension/install.sh
+
+This also builds the sharing program that comes with the extension.
 
 **Did you try an earlier version?** Run all three steps again after `git pull`, because all three parts changed. If VS Code is open, press `Ctrl+Shift+P` and choose *Developer: Reload Window*.
 
@@ -29,11 +31,23 @@ Then open VS Code, open a folder with some code, and click the vorqify icon on t
 5. See what happens at the limit: stop step 1 with `Ctrl+C`, and start it with `sudo DAILY_QUESTIONS=3 docker compose up --build`. Questions that you already asked today count too.
 6. On the website, *My account* shows the key that VS Code got. If you remove it there, VS Code is logged out at the next question.
 
+## Share your GPU
+
+7. Click the vorqify icon and press **Share my GPU**. Your computer downloads one part of the model, about 360 MB, and the engine if needed. Both come from this computer, so it is quick.
+8. The normal choice is *When I'm not using my computer*, so it then says that it is paused while you are there. To see it work now, choose **Always**. It should say that your GPU is ready, and `nvidia-smi` should show `skippy`.
+9. Ask a question. Your card now works on every answer, because the test computer with the same part rests. The terminal of step 2 says so: *Your card holds part 2 now*, or another part.
+10. Press **Pause** or **Stop sharing** while an answer is running. The answer should wait a few seconds and then continue, and the memory of your card should be free again.
+11. Close VS Code. `nvidia-smi` should still show `skippy`. Open VS Code again, and it should show the same state.
+12. Go back to *When I'm not using my computer* and leave the computer alone for 5 minutes. It should start by itself, and stop when you touch the mouse.
+13. On the website, *My account* now shows your computer. **Remove** takes it out of vorqify.
+
+**When you finish,** press **Stop sharing**. Closing the terminals does not stop it.
+
 ## Good to know
 
 - **The model is small and makes mistakes.** It shows that the whole way works, not how good vorqify's answers will be. Selecting a few lines first works much better than asking about a whole file.
-- The model has 3 parts, each with its own engine and router, all on this computer. There are no spare copies here, so losing a part ends the answer. The [failure tests](../../prototype/README.md) cover that.
-- vorqify-server gives every question to this one model. Choosing between members' computers comes later. The model does not learn who asks.
-- If VS Code says that no model is running although step 2 says *Ready*, the computer's firewall may be in the way. Step 2 then shows a command that opens it for Docker only.
-- If the model doesn't fit on the card, use the processor: `VORQIFY_GPU=0 bash tests/local/start.sh`
+- The model has 3 parts, each with its own engine and router, all on this computer. Only the part that your card holds has a spare copy. If you stop step 2, answers stop.
+- vorqify-server tells each computer which part to hold. It does not hand questions to computers yet, so a small stand-in in step 2 does that. The model does not learn who asks.
+- If VS Code says that no model is running although step 2 says *Ready*, or step 2 never gets ready, the computer's firewall may be in the way. Step 2 then shows a command that opens it for Docker only.
+- Sharing keeps everything in `~/.local/share/vorqify`. If something goes wrong, `agent.log` and `engine.log` there usually say why.
 - To remove the extension: `code --uninstall-extension vorqify.vorqify`

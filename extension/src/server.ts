@@ -95,6 +95,13 @@ export const getMember = (server: string, key: string) => ask<Member>(server, '/
 export const getKey = async (server: string, code: string, verifier: string, name: string) =>
   (await ask<{ key: string }>(server, '/v1/vscode/key', { body: { code, verifier, name } })).key;
 
+/** Adds this computer to the member's account. */
+export const addComputer = (server: string, key: string, computer: string, name: string) =>
+  ask<{ id: string }>(server, '/v1/vscode/computer', { key, body: { key: computer, name } });
+
+/** The key that signs what the server tells a computer that shares. A released extension will have it built in. */
+export const getServerKey = async (server: string) => (await ask<{ server_key: string }>(server, '/v1/sharing', {})).server_key;
+
 /** The free questions of today, for the whole account. */
 export interface Usage {
   asked: number;

@@ -26,6 +26,40 @@ export interface ShownMessage {
 
 export type View = 'start' | 'browser' | 'terms' | 'offer' | 'warning' | 'main';
 
+/** When to share: while nobody uses this computer, or always. */
+export type SharingMode = 'idle' | 'always';
+
+/** What the program says about itself. The fields are explained in crates/agent/src/control.rs. */
+export interface AgentState {
+  state: 'checking' | 'testing' | 'waiting' | 'downloading' | 'loading' | 'ready' | 'paused' | 'problem' | 'off';
+  mode: SharingMode;
+  /** Why it is paused. */
+  pause: 'asked' | 'card_in_use' | 'battery' | 'in_use' | 'unknown' | null;
+  message: string;
+  model: { name: string; part: number; parts: number } | null;
+  download: { done_mb: number; total_mb: number } | null;
+  questions: number;
+  connected: number;
+}
+
+export interface ShownSharing {
+  /** The name of the graphics card. */
+  card: string | null;
+  /** This computer has a card and a system that can share. */
+  possible: boolean;
+  state: AgentState['state'] | 'starting' | 'stopping';
+  /** More about the state, or what went wrong. */
+  message: string;
+  mode: SharingMode;
+  pause: AgentState['pause'];
+  model: AgentState['model'];
+  download: AgentState['download'];
+  /** Questions that this computer works on now. */
+  questions: number;
+  /** Other computers of the group that it is connected to. */
+  connected: number;
+}
+
 export interface PanelState {
   view: View;
   tab: 'ask' | 'share';
@@ -40,6 +74,7 @@ export interface PanelState {
   file: { name: string; lines: string; sent: boolean; blocked: string } | null;
   /** Free questions left today. Null when we don't know. */
   left: { questions: number; limit: number; resetsAt: string } | null;
+  sharing: ShownSharing;
 }
 
 export type ToPanel = { type: 'state'; state: PanelState } | { type: 'draft'; text: string };
@@ -52,6 +87,10 @@ export type FromPanel =
   | { type: 'terms' }
   | { type: 'termsDone' }
   | { type: 'offered' }
+  | { type: 'share' }
+  | { type: 'stopSharing' }
+  | { type: 'pauseSharing'; pause: boolean }
+  | { type: 'sharingMode'; mode: SharingMode }
   | { type: 'agreed' }
   | { type: 'tab'; tab: 'ask' | 'share' }
   | { type: 'ask'; text: string }

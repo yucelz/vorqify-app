@@ -1,6 +1,6 @@
 # vorqify-app architecture
 
-Version 1.19, 27 December 2026. New in 1.19: the agent has the two sharing choices and pause (sections 8.4 and 14). New in 1.18: the agent exists, and a new computer joins a group with one command (sections 8.2, 9, 10, 12 and 14). A note about bigger models with Mixture of Experts (section 13). New in 1.17: questions from VS Code go through vorqify-server, which counts them (section 12). New in 1.16: a computer downloads only its own part of a model, and we do not have to publish model files (sections 8.2, 12 and 14). New in 1.15: saved data is in encrypted files, not in memory (sections 5.5 and 14). New in 1.14: the first test version of the extension, with login and code chat (sections 8.2 and 12). New in 1.13: the server's signed list of members (sections 6.2, 9 and 14). New in 1.12: a model answered across two real computers (section 14). New in 1.11: connections between computers are encrypted, and each computer has its own key (sections 6.2, 7 and 14). New in 1.10: the router exists in Rust and passed its tests (sections 5, 12 and 14), and the Mac has an Intel processor (sections 2 and 11). New in 1.9: results of losing parts on a real GPU (section 14). New in 1.8: the engine version is chosen, and Windows checks move to step 6 (sections 4, 11, 12 and 14). New in 1.7: the extension's code is in this project, and the website gets its own project (section 12). New in 1.6: two simple sharing choices instead of a power limit and hours, a minimum for sharing, and credits only for work done (section 8.5). New in 1.5: internet addresses are never shown, members and computers have random IDs (section 6.4), and members who do not share have a free daily limit (section 8.1). New in 1.4: members register and log in on the vorqify website, with no invitations (section 8.2). New in 1.3: a plan to lock the sharing program away from personal files (section 6.4). New in 1.2, after yucelz tried the [clickable screens](../prototype/screens/README.md): the extension asks about sharing right after sign-in, the warning before coding is one line, and there is no internet limit (sections 6 and 8). New in 1.1: members install only the VS Code extension. This version is for reading and approval before any app code is written.
+Version 1.20, 27 December 2026. New in 1.20: *Share my GPU* works in the extension, and vorqify-server tells each computer which part to hold (sections 8.1, 8.2, 9, 12 and 14). New in 1.19: the agent has the two sharing choices and pause (sections 8.4 and 14). New in 1.18: the agent exists, and a new computer joins a group with one command (sections 8.2, 9, 10, 12 and 14). A note about bigger models with Mixture of Experts (section 13). New in 1.17: questions from VS Code go through vorqify-server, which counts them (section 12). New in 1.16: a computer downloads only its own part of a model, and we do not have to publish model files (sections 8.2, 12 and 14). New in 1.15: saved data is in encrypted files, not in memory (sections 5.5 and 14). New in 1.14: the first test version of the extension, with login and code chat (sections 8.2 and 12). New in 1.13: the server's signed list of members (sections 6.2, 9 and 14). New in 1.12: a model answered across two real computers (section 14). New in 1.11: connections between computers are encrypted, and each computer has its own key (sections 6.2, 7 and 14). New in 1.10: the router exists in Rust and passed its tests (sections 5, 12 and 14), and the Mac has an Intel processor (sections 2 and 11). New in 1.9: results of losing parts on a real GPU (section 14). New in 1.8: the engine version is chosen, and Windows checks move to step 6 (sections 4, 11, 12 and 14). New in 1.7: the extension's code is in this project, and the website gets its own project (section 12). New in 1.6: two simple sharing choices instead of a power limit and hours, a minimum for sharing, and credits only for work done (section 8.5). New in 1.5: internet addresses are never shown, members and computers have random IDs (section 6.4), and members who do not share have a free daily limit (section 8.1). New in 1.4: members register and log in on the vorqify website, with no invitations (section 8.2). New in 1.3: a plan to lock the sharing program away from personal files (section 6.4). New in 1.2, after yucelz tried the [clickable screens](../prototype/screens/README.md): the extension asks about sharing right after sign-in, the warning before coding is one line, and there is no internet limit (sections 6 and 8). New in 1.1: members install only the VS Code extension. This version is for reading and approval before any app code is written.
 
 - **Decided** means yucelz chose it.
 - **Measured** means we tested it ourselves.
@@ -404,6 +404,8 @@ Sharing is still **off until the member presses the button** (proposed). A codin
 | The extension is uninstalled or switched off, and the script does not run | The agent stops by itself if the extension has not started for 7 days (proposed). If the extension is no longer installed, it also removes its files. *Stop* in the tray works at once |
 | VS Code works on another computer, over SSH or WSL | The extension runs on the member's own computer, so the right GPU is used |
 
+**Built so far, on Linux:** the button, pause, stop, the two choices for when to share, sharing after VS Code closes, and starting again when VS Code opens after a restart. Logging out also stops sharing, because the computer belongs to the account. The tray icon, the 7 days, and the clean-up after uninstalling are missing.
+
 VS Code does not tell us when someone only switches the extension off. So the extension explains that **Share my GPU** is the switch that stops sharing.
 
 ### 8.2 Joining
@@ -438,7 +440,7 @@ The website is its own project, `vorqify-website`, and has the pages for email c
 
 We publish only a small description of the model: which pieces each part needs, the fingerprint of every piece, and the engine's settings. We sign it, so neither the web server nor vorqify-server can change a model. We make it once per model, on a computer with the full file. The code is in `crates/model/`.
 
-**Built so far:** steps 2, 3, 6 and 7, and a stand-in server for step 5. The code is in `crates/agent/`. The upload speed and the delay to other members are not checked yet, and joining does not ask a test question first. The result of the speed test is kept, so it runs once for each card.
+**Built so far:** steps 1, 2, 3, 5, 6 and 7. The code is in `crates/agent/`, `extension/` and vorqify-server. Step 4 does not show the download size before it starts, only during the download. The part is chosen by the number of copies and the free memory, not by distance yet. The upload speed and the delay to other members are not checked yet, and joining does not ask a test question first. The result of the speed test is kept, so it runs once for each card.
 
 ### 8.3 States
 
@@ -528,7 +530,7 @@ The app always opens the connection, so members do not need to open ports.
 
 **How orders work:** every 10 seconds, and at once when something changes, the agent sends a signed report: its state, the card, free memory, the result of the speed test, and where other members can reach it. The server answers with a signed order: test your speed, hold this part, or wait, with the reason. If the server is away, the last order still counts. The messages are in `crates/messages/`, a small package that vorqify-server can use too.
 
-Until the real server exists, a small stand-in inside this project's tests plays its role.
+**Built so far:** vorqify-server links computers to accounts, gives them their parts, and keeps the signed list. Handing a question to a computer, and moving it when that computer leaves, is still done by the small stand-in in this project's tests. Work records are not built yet.
 
 ## 10. Files and updates
 
@@ -599,7 +601,7 @@ Each step ends with something we can see working.
 
 **Steps 5 and possibly 6 cost money,** and each needs its own yes. If step 6 shows that splitting does not work on Windows, we stop and decide together: help fix the engine, or release Linux first.
 
-**The code chat came early.** A test version of the extension already has login and code chat. The panel is our own, as in the approved screens. It asks through vorqify-server, which checks the key, counts the question for the daily limit and passes it on. A small model on the same computer answers. A stand-in still plays the part of vorqify-server that chooses a computer and moves a question when that computer leaves. The extension:
+**The code chat came early.** A test version of the extension already has login and code chat. The panel is our own, as in the approved screens. It asks through vorqify-server, which checks the key, counts the question for the daily limit and passes it on. A small model on the same computer answers. It can also share the computer's NVIDIA card on Linux (section 14). A stand-in still plays the part of vorqify-server that hands a question to a computer and moves a question when that computer leaves. The extension:
 
 - sends the question, the last two questions with their answers, and the file shown next to the question or its selected lines
 - does not send questions or files that look like they contain a password or key. This finds common forms only
@@ -858,6 +860,20 @@ Not covered: a real card ([a test for it](../tests/join/README.md) is ready), th
 | The agent starts again | It remembers the choice |
 
 Not covered: a real desktop, a real card with a real game, and how long loading a 6 GB part takes.
+
+### Sharing from VS Code
+
+On 27 December 2026 the whole way ran on one computer: a real VS Code, vorqify-server, three test computers, and the member's own sharing program. The model was Qwen3 1.7B in 3 parts. There was no NVIDIA card: the card was made up, and its engine worked on the processor.
+
+| What happened | Result |
+|---|---|
+| *Share my GPU* | It downloaded 364 MB, one of the three parts, and then answered questions together with the test computers |
+| *Pause*, *Resume*, *Stop sharing* | 0.1 s, 1.9 s, 1.1 s |
+| VS Code closes | Sharing continues |
+| The sharing program is killed, and VS Code opens again | Sharing starts again by itself |
+| *Pause* or *Stop sharing* during an answer | The answer continues on the test computer with the same part. The longest wait was 2.9 s, because that computer was resting and had to load the model first |
+
+Not covered: a real card, a real desktop that tells when nobody is there, and computers in different homes that get their parts from the server.
 
 ### Two real computers
 

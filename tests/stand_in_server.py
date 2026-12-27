@@ -54,14 +54,17 @@ class Leader:
         self.questions = set()   # open connections to its engine
         threading.Thread(target=self.check, daemon=True).start()
 
+    def looks_good(self):
+        try:
+            with socket.create_connection(("127.0.0.1", self.status_port),
+                                          timeout=SILENT_AFTER) as s:
+                return bool(s.recv(1))
+        except OSError:
+            return False
+
     def check(self):
         while True:
-            try:
-                with socket.create_connection(("127.0.0.1", self.status_port),
-                                              timeout=SILENT_AFTER) as s:
-                    self.works = bool(s.recv(1))
-            except OSError:
-                self.works = False
+            self.works = self.looks_good()
             if not self.works:
                 for connection in list(self.questions):
                     try:   # wakes the thread that waits for the next word
@@ -180,9 +183,10 @@ class StandInServer(ThreadingHTTPServer):
     daemon_threads = True
 
     def __init__(self, port, leaders, model=None, address="127.0.0.1"):
-        """`leaders` are (port, status port) of each first part. `model` is shown to users."""
+        """`leaders` are (port, status port) of each first part, or a Leader. `model` is shown
+        to users."""
         super().__init__((address, port), Handler)
-        self.leaders = [Leader(*ports) for ports in leaders]
+        self.leaders = [at if isinstance(at, Leader) else Leader(*at) for at in leaders]
         self.model = model or dict(id="test-model")
         self.moves = 0   # how often a question went to another computer
         threading.Thread(target=self.serve_forever, daemon=True).start()

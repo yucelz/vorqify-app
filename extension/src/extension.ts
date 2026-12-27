@@ -2,22 +2,32 @@ import * as vscode from 'vscode';
 import { Chat } from './chat.ts';
 import { Login } from './login.ts';
 import { Panel, PANEL } from './panel.ts';
+import type { ShownSharing } from './protocol.ts';
 import { changeId } from './review.ts';
+import { Sharing } from './sharing.ts';
+
+/** In the status bar. */
+const STATUS = {
+  off: 'Not sharing', starting: 'Starting', checking: 'Checking', testing: 'Speed test', waiting: 'Waiting', downloading: 'Downloading',
+  loading: 'Loading', ready: 'Sharing', paused: 'Paused', problem: 'Problem', stopping: 'Stopping',
+} satisfies Record<ShownSharing['state'], string>;
 
 const openPanel = () => vscode.commands.executeCommand(`${PANEL}.focus`);
 
 export function activate(context: vscode.ExtensionContext) {
   const login = new Login(context);
   const chat = new Chat(login);
-  const panel = new Panel(context, login, chat);
+  const sharing = new Sharing(context, login);
+  const panel = new Panel(context, login, chat, sharing);
 
   const status = vscode.window.createStatusBarItem('vorqify.status', vscode.StatusBarAlignment.Left, 0);
   status.name = 'vorqify';
   status.command = `${PANEL}.focus`;
   const drawStatus = () => {
     const loggedIn = login.member !== null;
-    status.text = loggedIn ? 'vorqify: Not sharing' : 'vorqify: Log in';
-    status.tooltip = loggedIn ? `Logged in as ${login.member!.email}. Sharing a GPU isn’t possible yet.` : 'Open the vorqify panel';
+    const { state } = sharing.shown;
+    status.text = loggedIn ? `vorqify: ${STATUS[state]}` : 'vorqify: Log in';
+    status.tooltip = loggedIn ? `Logged in as ${login.member!.email}` : 'Open the vorqify panel';
     void vscode.commands.executeCommand('setContext', 'vorqify.loggedIn', loggedIn);
   };
   drawStatus();
@@ -34,6 +44,8 @@ export function activate(context: vscode.ExtensionContext) {
     logIn: () => start('login'),
     logOut: async () => {
       await chat.clear();
+      // Without a login, nobody could stop it here.
+      await sharing.stop();
       await login.logOut();
     },
     account: () => login.website('account'),
@@ -43,8 +55,9 @@ export function activate(context: vscode.ExtensionContext) {
   };
 
   context.subscriptions.push(
-    login, chat, status,
+    login, chat, sharing, status,
     login.onDidChange(drawStatus),
+    sharing.onDidChange(drawStatus),
     vscode.window.registerWebviewViewProvider(PANEL, panel),
     vscode.window.registerUriHandler({
       async handleUri({ path, query }) {

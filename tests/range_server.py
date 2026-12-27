@@ -1,5 +1,5 @@
 """A small web server that can send pieces of files, which Python's own cannot.
-Only for this computer."""
+Only for this computer, and Docker on it."""
 import re
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -43,8 +43,8 @@ class Files(BaseHTTPRequestHandler):
         pass
 
 
-def start(folder, port):
+def start(folder, port, address="127.0.0.1"):
     Files.folder = Path(folder)
-    server = ThreadingHTTPServer(("127.0.0.1", port), Files)
+    server = ThreadingHTTPServer((address, port), Files)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     return server

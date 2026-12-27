@@ -2,7 +2,7 @@
 
 Last updated: 27 December 2026. The details of each step are in the [architecture](ARCHITECTURE.md), section 12.
 
-**Now:** the first test version of the VS Code extension works, also on yucelz's Ubuntu computer: register or log in on the website, ask about a file, accept or reject the change. Questions now go through vorqify-server, which counts them for a daily limit. A small model answers through our router. Sharing is not in it yet. The agent, which shares a GPU, works from the command line: a new computer joins a group with one command.
+**Now:** the first test version of the VS Code extension works, also on yucelz's Ubuntu computer: register or log in on the website, ask about a file, accept or reject the change. Questions now go through vorqify-server, which counts them for a daily limit. A small model answers through our router. *Share my GPU* works on Linux: vorqify-server gives the computer one part of the model, and sharing continues after VS Code closes. It is not tested with a real card yet (G8).
 
 **Next:** the agent locked away from personal files (E3), while the real server and *Share my GPU* are being connected (H1, G1). yucelz can try the agent on the NVIDIA card (E4). B3 is also ready. Windows checks wait until the extension works on Ubuntu.
 
@@ -31,7 +31,7 @@ Last updated: 27 December 2026. The details of each step are in the [architectur
 | 21 | E1 | Lock the sharing program away from personal files, first on Ubuntu with the GPU | E3 | `crates/agent/` | 2 to 4 hours, free if a member's NVIDIA card is available | The engine answers on the GPU, and opening a personal file is refused | 🟢 Ready to start |
 | 22 | E1 | **yucelz:** approve the exact price of the 6 GPU test | F1 | Project chat | Price comes first | yucelz says yes to the price | 🟢 Ready to start |
 | 23 | F1 | 80B on 6 rented GPUs, two copies of each part | F2 | Rented computers | About 4 hours, $5 to $15 | Answers continue after losing any part except the first, with a pause under 10 seconds at 1,500 tokens. We can set the speed minimum | ⛔ Blocked |
-| 24 | A6, B3, E2 | *Share my GPU* in the VS Code extension, and the tray icon | G1 | `extension/`, `crates/tray/` | 2 to 4 hours, free | One install works on Ubuntu, including update and uninstall | ⛔ Blocked |
+| 24 | A6, B3, E2 | *Share my GPU* in the VS Code extension, and the tray icon | G1 | `extension/`, `crates/tray/` | 2 to 4 hours, free | One install works on Ubuntu, including update and uninstall | 🔄 In progress: the button, pause, stop and when to share work on Linux, tested without a real card. The tray icon and cleaning up after uninstalling are missing |
 | 25 | G1 | Try the split engine on GitHub's Windows, without a GPU | B2 | `.github/workflows/` | 1 to 3 hours, inside GitHub's free amount | A tiny model in 8 parts answers on Windows | ⛔ Blocked |
 | 26 | A4, A6 | Code chat in the VS Code extension: ask, see the change, accept or reject | G4 | `extension/` | Free | A question about a real file gives a change that can be accepted | ✅ Done in a test version. A small model on this computer answers |
 | 27 | G4 | **yucelz:** try the extension on the Ubuntu computer: log in, ask, accept a change | G5 | `tests/local/` | About 20 minutes, free | yucelz says it is right, or what to change | ✅ Tried on 27 December: login, questions and an accepted change worked. No comments yet on speed or the screens |
@@ -40,12 +40,13 @@ Last updated: 27 December 2026. The details of each step are in the [architectur
 | 30 | G1 | Find a real Windows computer with an NVIDIA card | G2 | A first member, or rented | Free, or a price to approve | We can use one for a few hours | ⛔ Blocked |
 | 31 | B2, E3, G2, G4 | Test everything on that Windows computer | G3 | Real Windows computer | 2 to 4 hours | One install works, and the GPU is freed when a game starts. We know if it can be locked away from personal files | ⛔ Blocked |
 | 32 | A4 | Website with *Register*, *Log in* and the way back to VS Code | W1 | `vorqify-website`, rows W5, W7 and W8 there | Free | A new member registers and returns to VS Code, logged in | ✅ Done, on your own computer |
-| 33 | E3, F2, G1, G4, W1 | Connect members' computers to the real server. Login and questions already work (G6) | H1 | `vorqify-server` row S9, `crates/agent/` | Not estimated | Members register or log in on the website, return to VS Code, and get work from it | ⛔ Blocked |
+| 33 | E3, F2, G1, G4, W1 | Connect members' computers to the real server. Login and questions already work (G6) | H1 | `vorqify-server` row S9, `crates/agent/` | Not estimated | Members register or log in on the website, return to VS Code, and get work from it | 🔄 In progress: computers join an account and get their part and the list of the others from vorqify-server. The server can't hand a question to a computer yet, so a stand-in does it |
 | 34 | None | **yucelz:** have a lawyer write or check the user agreement and the privacy notice | H3 | Outside the project | Price comes from the lawyer | Both texts are ready to accept | 🟢 Ready to start |
 | 35 | C3, H1, H3 | First members | H2 | Members' homes | 2 weeks | About 10 members run it for two weeks | ⛔ Blocked |
 | 36 | F2 | Later: test a Mixture of Experts (MoE) model that is bigger than 80B | F3 | Rented computers | Price comes first, not approved | We know its speed, the memory for each part, and how many computers it needs | ⛔ Blocked |
 | 37 | E1 | **yucelz:** let a new computer join on the NVIDIA card: `bash tests/join/ubuntu.sh` | E4 | [tests/join](../tests/join/README.md) | About 15 minutes, free | It says *All good.* | 👤 Waiting for yucelz |
 | 38 | E2 | Slow down when the owner needs the internet, leave politely before an update, notice a hot card | E5 | `crates/agent/` | 1 to 3 hours, free | A video call is not disturbed while sharing | 🟢 Ready to start |
+| 39 | None | **yucelz:** share the NVIDIA card from VS Code, steps 7 to 13 | G8 | [tests/local](../tests/local/README.md) | About 20 minutes, free | The card answers, and yucelz says it is right, or what to change | 👤 Waiting for yucelz |
 
 ## How to read it
 

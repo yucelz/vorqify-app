@@ -1,5 +1,5 @@
 /** Draws the panel. The extension sends the whole state after every change, and gets back what the member does. */
-import type { FromPanel, PanelState, ShownMessage, ToPanel } from '../src/protocol.ts';
+import type { FromPanel, PanelState, SharingMode, ShownMessage, ShownSharing, ToPanel } from '../src/protocol.ts';
 import { markdown } from './markdown.ts';
 
 declare function acquireVsCodeApi(): { postMessage(message: FromPanel): void };
@@ -57,7 +57,7 @@ function start(): Child[] {
     button('Register', { type: 'website', page: 'register' }, 'primary huge'),
     button('Log in', { type: 'website', page: 'login' }, 'wide'),
     p('Both open the vorqify website in your browser.', 'dim'),
-    p('This is a test version. Sharing and credits don’t work yet.', 'dim'),
+    p('This is a test version. Credits don’t work yet.', 'dim'),
   ];
 }
 
@@ -83,20 +83,88 @@ const terms = (): Child[] => [
   button('I accepted them', { type: 'termsDone' }, 'wide'),
 ];
 
-function sharing(): Child[] {
-  const share = button('Share my GPU', () => {}, 'primary huge') as HTMLButtonElement;
-  share.disabled = true;
+/** Why to share, and the button. */
+function intro({ card, message }: ShownSharing): Child[] {
   return [
-    p('Your graphics card can run a part of a big model for other members. The work it does will earn you credits that never expire, and move you forward in the queue.'),
-    share,
-    p('Not ready yet. This version never uses your GPU for others.', 'note'),
+    p(`Your ${card} can run a part of a big model for other members. Later, its work will earn you credits that never expire, and move you forward in the queue. This test version has no credits yet.`),
+    p('Sharing uses only your GPU. vorqify doesn’t open your personal files.', 'note'),
+    button('Share my GPU', { type: 'share' }, 'primary huge'),
+    message && p(message, 'bad'),
+    p('By sharing, you agree to share only a computer you are allowed to use, and not to read or change other members’ questions. Sharing uses electricity and internet, and first downloads one part of the model. It continues after you close VS Code. You can stop it here at any time.', 'dim small'),
   ];
 }
 
-const offer = (): Child[] => [
+const STATES: Record<Exclude<ShownSharing['state'], 'off'>, [title: string, text: string]> = {
+  starting: ['Starting', ''],
+  checking: ['Checking this computer', ''],
+  testing: ['Testing the speed', 'This takes about a minute.'],
+  waiting: ['Waiting', ''],
+  downloading: ['Downloading', 'You can close VS Code, and it continues.'],
+  loading: ['Loading', 'Putting the model part into the memory of your card.'],
+  ready: ['Ready', 'Waiting for a question from a member.'],
+  paused: ['Paused', ''],
+  problem: ['Problem', 'vorqify tries again by itself.'],
+  stopping: ['Stopping', 'Freeing the memory of your card.'],
+};
+
+const PAUSES: Record<NonNullable<ShownSharing['pause']>, [title: string, text: string]> = {
+  asked: ['Paused', 'You paused sharing. The memory of your card is free.'],
+  card_in_use: ['Paused', 'Another program is using the card. Sharing starts again when the card has been free for 5 minutes.'],
+  battery: ['Paused', 'The laptop is on battery. Sharing starts again when it is plugged in.'],
+  in_use: ['Waiting until you are away', 'Sharing starts when you have not used the computer for 5 minutes. Until then, your card is free.'],
+  unknown: ['Paused', 'This desktop doesn’t tell vorqify whether you are using the computer. To share, choose Always.'],
+};
+
+function when({ mode }: ShownSharing): HTMLElement {
+  const choices: [SharingMode, string, string][] = [
+    ['idle', 'When I’m not using my computer', 'vorqify gets the full GPU, and stops when you come back.'],
+    ['always', 'Always', 'It also works in the background while you use the computer. Games still come first.'],
+  ];
+  return el('fieldset', { class: 'box' }, el('legend', {}, 'When to share'),
+    ...choices.map(([value, name, text]) => {
+      const choice = document.createElement('input');
+      [choice.type, choice.name, choice.checked] = ['radio', 'mode', mode === value];
+      choice.addEventListener('change', () => send({ type: 'sharingMode', mode: value }));
+      return el('label', { class: 'choice' }, choice, el('span', {}, name, el('br'), el('span', { class: 'dim small' }, text)));
+    }));
+}
+
+function sharing(shown: ShownSharing): Child[] {
+  const { card, possible, state, message, pause, model, download, questions, connected } = shown;
+  if (state === 'off') {
+    if (possible) return intro(shown);
+    return [p('This computer can’t share yet. Sharing needs Linux and an NVIDIA card with its driver. You can still ask for code.')];
+  }
+  const paused = state === 'paused' && pause ? PAUSES[pause] : null;
+  const [title, text] = questions ? ['Working', 'Helping to answer a question.'] : paused ?? STATES[state];
+  const canChange = state !== 'stopping' && state !== 'starting';
+  const facts = [
+    model && `Part ${model.part} of ${model.parts} of ${model.name}`,
+    state === 'ready' && `Connected to ${connected} other ${connected === 1 ? 'computer' : 'computers'}`,
+  ];
+  const bar = document.createElement('progress');
+  if (download) [bar.max, bar.value] = [Math.max(download.total_mb, 1), download.done_mb];
+  bar.setAttribute('aria-label', 'Download');
+  return [
+    card && p(card, 'dim'),
+    el('div', { class: 'box' },
+      el('h3', { role: 'status' }, title),
+      message && !paused && p(message, state === 'problem' ? 'bad' : ''),
+      text && p(text),
+      download && bar,
+      download && p(`${download.done_mb} of ${download.total_mb} MB`, 'dim small'),
+      ...facts.map((fact) => fact && p(fact, 'dim')),
+      canChange && el('div', { class: 'wrap' },
+        pause === 'asked' ? button('Resume', { type: 'pauseSharing', pause: false }, 'primary') : button('Pause', { type: 'pauseSharing', pause: true }),
+        button('Stop sharing', { type: 'stopSharing' }))),
+    canChange && when(shown),
+  ];
+}
+
+const offer = ({ sharing }: PanelState): Child[] => [
   el('h2', {}, 'Share your GPU and get more from vorqify'),
-  ...sharing(),
-  button('Continue without sharing', { type: 'offered' }, 'wide'),
+  ...intro(sharing),
+  button('Not now', { type: 'offered' }, 'wide'),
 ];
 
 const warning = (): Child[] => [
@@ -129,7 +197,7 @@ function message({ id, question, sent, answer, state, note, model, change, newCo
 }
 
 function main(state: PanelState): Child[] {
-  if (state.tab === 'share') return [el('h2', {}, 'Share my GPU'), ...sharing()];
+  if (state.tab === 'share') return [el('h2', {}, 'Share my GPU'), ...sharing(state.sharing)];
   if (state.messages.length) return state.messages.map(message);
   return [
     el('h2', {}, 'Write code as you always do'),
@@ -174,9 +242,10 @@ function draw(next: PanelState) {
   limit.hidden = !asking || !next.left;
   if (asking) drawComposer(next);
 
-  const relevant = ({ view, tab, loggingIn, messages, file }: PanelState) => JSON.stringify([view, tab, loggingIn, messages, messages.length ? 0 : file?.sent]);
+  const relevant = ({ view, tab, loggingIn, messages, file, sharing }: PanelState) =>
+    JSON.stringify([view, tab, loggingIn, messages, messages.length ? 0 : file?.sent, view === 'offer' || tab === 'share' ? sharing : 0]);
   if (last && relevant(last) === relevant(next)) return;
-  const views = { start, browser: () => browser(next.loggingIn), terms, offer, warning, main: () => main(next) };
+  const views = { start, browser: () => browser(next.loggingIn), terms, offer: () => offer(next), warning, main: () => main(next) };
   const rows = views[next.view]().filter((child): child is Node | string => !!child);
   // Only the last answer grows, so the others stay as they are. That keeps the text that someone selects.
   if (same && asking && next.messages.length) {
