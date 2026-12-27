@@ -15,6 +15,9 @@ import time
 os.environ.setdefault("VORQIFY_PARTS", "3")
 os.environ.setdefault("VORQIFY_COPIES", "2")
 os.environ.setdefault("VORQIFY_GPU", "1")
+# every engine reserves room for six full conversations, so short ones save a lot:
+# 2048 tokens need 2.7 GB for this alone and did not fit on a 6 GB card, 512 need 0.7 GB
+os.environ.setdefault("VORQIFY_CONTEXT", "512")
 
 import cluster  # noqa: E402  (the settings above must come first)
 from failure_tests import Question, Report, current_path, restore  # noqa: E402
@@ -64,7 +67,7 @@ def measure_speed(report, delay_ms):
     print()
     say(f"{delay_ms} ms for each trip: loading six engines")
     cluster.up(delay_ms=delay_ms)
-    say("loaded, warming up")
+    say(f"loaded, the card uses {gpu('memory.used')} MiB. Warming up")
     ask(1)   # the first question also warms up the GPU
     for count in (1, 6):
         questions, busy = ask(count)
@@ -119,6 +122,10 @@ def main():
         measure_speed(report, delay_ms=30)
         lose_parts(report)
         free_memory(before)
+    except RuntimeError as error:
+        report.failed = True
+        print(f"\n{error}\n\nThe card uses {gpu('memory.used')} "
+              f"of {gpu('memory.total')} MiB")
     finally:
         cluster.down()
     print("\nFAILED. The reasons are in run/part-*.log and run/router.log"

@@ -35,6 +35,8 @@ GPU = os.environ.get("VORQIFY_GPU") == "1"
 FIRST_PORT = 9337   # copy c of the first part answers users on FIRST_PORT + c
 LANES = 6           # questions each copy can hold at once
 MODEL_ID = "test-model"
+LOADING_SECONDS = 240
+running = {}        # name -> process, for those started by this program
 
 
 def engine():
@@ -54,6 +56,7 @@ def spawn(name, command):
         process = subprocess.Popen(command, cwd=HERE, env=env, stdout=log, stderr=log,
                                    start_new_session=True)
     pids = json.loads(PIDS.read_text()) if PIDS.exists() else {}
+    running[name] = process
     pids[name] = process.pid
     PIDS.write_text(json.dumps(pids))
 
@@ -134,28 +137,59 @@ def wait_until(check, what, seconds=60):
         time.sleep(0.2)
 
 
+def check_running():
+    """Stop at once, with the reason, if an engine or the router ended by itself."""
+    for name, process in running.items():
+        if process.poll() is not None:
+            log = (RUN / f"{name}.log").read_text(errors="replace")
+            raise RuntimeError(f"{name} ended with code {process.returncode}. "
+                               f"The end of its log:\n{log[-3000:]}")
+
+
+def wait_loaded(check, what):
+    """Like wait_until, for an engine that is loading."""
+    def loaded():
+        check_running()
+        return check()
+    wait_until(loaded, what, LOADING_SECONDS)
+
+
+def part_ready(cfg, part, copy):
+    """A loaded engine greets every new connection with a 4-byte word."""
+    try:
+        with socket.create_connection((cfg.host, cfg.copy_port(part, copy)), timeout=2) as s:
+            return len(s.recv(4)) == 4
+    except OSError:
+        return False
+
+
 def up(copies=COPIES, delay_ms=30, mbps=0):
     engine()
     if not PLAN.is_dir():
         sys.exit("Run `python3 cluster.py plan model.gguf` first.")
     down()
     EVENTS.unlink(missing_ok=True)
-    write_configs(Config(PARTS, copies))
+    cfg = Config(PARTS, copies)
+    write_configs(cfg)
     for part in range(PARTS - 1, 0, -1):
         for copy in range(copies):
             start_copy(part, copy)
+    for part in range(1, PARTS):
+        for copy in range(copies):
+            wait_loaded(lambda: part_ready(cfg, part, copy), f"copy {copy} of part {part}")
     spawn("router", [sys.executable, str(HERE / "router.py"), "--parts", str(PARTS),
                      "--copies", str(copies), "--delay-ms", str(delay_ms),
                      "--mbps", str(mbps), "--events", str(EVENTS)])
-    wait_until(router_ready, "the router")
+    wait_loaded(router_ready, "the router")
     for copy in range(copies):
         start_copy(0, copy)
     for copy in range(copies):
-        wait_until(lambda: first_part_ready(copy), f"copy {copy} of the first part")
+        wait_loaded(lambda: first_part_ready(copy), f"copy {copy} of the first part")
 
 
 def down():
     """Stop the processes that `up` started."""
+    running.clear()
     if PIDS.exists():
         for pid in json.loads(PIDS.read_text()).values():
             try:
