@@ -348,7 +348,7 @@ The agent and the engine give up access to everything except their own folder, t
 
 | System | How | What we know |
 |---|---|---|
-| **Ubuntu** | [Landlock](https://docs.kernel.org/7.0/userspace-api/landlock.html), built into Linux. A program can lock itself in, without administrator rights, and the programs it starts are locked in too | **Built, and it works without a GPU** (measured, section 14). A program that already knows a file's path can still learn that it exists and how big it is. NVIDIA's own [OpenShell](https://docs.nvidia.com/openshell/how-it-works/policies/default-policy.md) uses Landlock and opens the GPU devices, which suggests that the GPU part can work. The test on a real card is task E4 |
+| **Ubuntu** | [Landlock](https://docs.kernel.org/7.0/userspace-api/landlock.html), built into Linux. A program can lock itself in, without administrator rights, and the programs it starts are locked in too | **Built, and it works without a GPU** (measured, section 14). A program that already knows a file's path can still learn that it exists and how big it is. NVIDIA's own [OpenShell](https://docs.nvidia.com/openshell/how-it-works/policies/default-policy.md) uses Landlock and opens the GPU devices, which suggests that the GPU part can work. NVIDIA's library also works inside the lock, on a GTX 1660 Ti (measured) |
 | **Windows** | [AppContainer](https://learn.microsoft.com/en-us/windows/win32/secauthz/appcontainer-isolation), which limits a program to the files and connections it is given | **Unknown.** We found no NVIDIA statement that its cards work inside it, and [another project](https://github.com/super-libre/super-engine/pull/61) lists the same open question. If it fails, we keep the promise wording on Windows |
 | **Mac** (later, no sharing in the first version) | [App Sandbox](https://developer.apple.com/documentation/security/protecting-user-data-with-app-sandbox.md), which blocks free access to the home folder | It is switched on when the app is signed. Whether the engine can use the graphics chip inside it is not tested |
 
@@ -891,7 +891,9 @@ The first try on yucelz's NVIDIA card, still without the lock, showed that the c
 
 On the processor, the engine started more threads than there were free cores. They got in each other's way, and a takeover sometimes took up to 21 s. With a fixed number of threads it took 1.6 to 2.0 s in 7 runs.
 
-Not covered: these exceptions on a real card, and Windows.
+**With both exceptions, `card.sh` passed on that card** on 27 December 2026: NVIDIA's library starts inside the lock, and can use the memory of the card.
+
+Not covered: the speed of the engine on the card inside the lock, and Windows.
 
 ### Sharing from VS Code
 
