@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use tokio::sync::mpsc::{UnboundedReceiver, unbounded_channel};
 use tokio::time::{Instant, sleep, timeout};
-use vorqify_network::{Conditions, Network, Peer, Relays, Route, SecretKey, Settings};
+use vorqify_network::{Conditions, Network, Peer, RelayUrl, Relays, Route, SecretKey, Settings};
 use vorqify_router::{Control, Event, Frame, LinkId, LinkMessage, MemberId, Open, QuestionId};
 
 const ALICE: MemberId = MemberId(1);
@@ -349,15 +349,36 @@ async fn a_link_to_nobody_closes() {
     }
 }
 
-/// Neither side knows an address. They meet at our own relay.
-#[tokio::test]
-async fn members_find_each_other_through_a_relay() {
+async fn relay() -> (iroh_relay::server::Server, RelayUrl) {
     let mut config = iroh_relay::server::ServerConfig::default();
     config.relay = Some(iroh_relay::server::RelayConfig::new(([127, 0, 0, 1], 0)));
     let relay = iroh_relay::server::Server::spawn(config).await.unwrap();
-    let url = format!("http://{}", relay.http_addr().unwrap())
-        .parse()
-        .unwrap();
+    let url = format!("http://{}", relay.http_addr().unwrap());
+    (relay, url.parse().unwrap())
+}
+
+/// The first relay is gone, and the server tells everybody about another one.
+#[tokio::test]
+async fn members_change_to_another_relay() {
+    let (old, old_url) = relay().await;
+    old.shutdown().await.unwrap();
+    let relays = Relays::Own(vec![old_url]);
+    let (a, b) = (SecretKey::generate(), SecretKey::generate());
+    let mut alice = start(&a, address(), relays.clone(), &[(BOB, &b, None)]).await;
+    let mut bob = start(&b, address(), relays, &[(ALICE, &a, None)]).await;
+    sleep(Duration::from_secs(1)).await;
+    let (_new, new_url) = relay().await;
+    for (router, other) in [(&mut alice, (BOB, &b, None)), (&mut bob, (ALICE, &a, None))] {
+        router.net.set_relays(vec![new_url.clone()]).await.unwrap();
+        router.net.set_peers([peer(&other)].into());
+    }
+    settle(alice, bob).await;
+}
+
+/// Neither side knows an address. They meet at our own relay.
+#[tokio::test]
+async fn members_find_each_other_through_a_relay() {
+    let (_relay, url) = relay().await;
     let relays = Relays::Own(vec![url]);
     let (a, b) = (SecretKey::generate(), SecretKey::generate());
     let alice = start(&a, address(), relays.clone(), &[(BOB, &b, None)]).await;

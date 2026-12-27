@@ -15,7 +15,7 @@ use tokio::sync::watch;
 use tokio::time::{MissedTickBehavior, timeout};
 use vorqify_engine::{Engine, Role};
 use vorqify_network::members::{LONGEST, ListedMember, MemberList, seconds};
-use vorqify_network::{Conditions, Network, Peer, PublicKey, Relays, Route, Settings};
+use vorqify_network::{Conditions, Network, Peer, PublicKey, RelayUrl, Relays, Route, Settings};
 use vorqify_router::{Action, Config, Event, Member, MemberId, Node, Note, QuestionState};
 
 use crate::internet::{self, Internet};
@@ -195,6 +195,7 @@ pub async fn run(options: Options, stop: impl Future<Output = ()>) -> Result<()>
             places: group.places,
             members: group.members,
             model: String::new(),
+            relays: Vec::new(),
         },
         (None, Some(server)) => {
             tokio::spawn(server::follow(server, key.clone(), lists_in.clone()));
@@ -224,6 +225,7 @@ pub async fn run(options: Options, stop: impl Future<Output = ()>) -> Result<()>
     if first.number > 0 {
         group.renew(&first);
     }
+    let mut relays = first.relays;
     let (members, peers) = group.read(first.members)?;
     let last_part = first.parts.saturating_sub(1);
     let role = match my_part {
@@ -249,8 +251,10 @@ pub async fn run(options: Options, stop: impl Future<Output = ()>) -> Result<()>
         listen: mine.listen,
         relays: if public_relays {
             Relays::Public
-        } else {
+        } else if relays.is_empty() {
             Relays::None
+        } else {
+            Relays::Own(read_relays(&relays)?)
         },
         peers,
         conditions: Conditions {
@@ -320,6 +324,13 @@ pub async fn run(options: Options, stop: impl Future<Output = ()>) -> Result<()>
                 if (list.parts, list.places, &list.model) != (first.parts, first.places, &first.model) {
                     bail!("the group has changed, please start again");
                 }
+                if list.relays != relays {
+                    if list.relays.is_empty() || relays.is_empty() {
+                        bail!("the relays have changed, please start again");
+                    }
+                    net.set_relays(read_relays(&list.relays)?).await?;
+                    relays.clone_from(&list.relays);
+                }
                 group.renew(&list);
                 let (members, peers) = group.read(list.members)?;
                 net.set_peers(peers);
@@ -382,6 +393,11 @@ pub async fn run(options: Options, stop: impl Future<Output = ()>) -> Result<()>
             });
         }
     }
+}
+
+fn read_relays(addresses: &[String]) -> Result<Vec<RelayUrl>> {
+    let read = |address: &String| address.parse().context("a relay's address makes no sense");
+    addresses.iter().map(read).collect()
 }
 
 /// Somebody wants the program to end.

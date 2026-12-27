@@ -11,6 +11,8 @@ use crate::engine::Device;
 /// Which builds of the engine we use.
 const CARD: &str = "cuda12";
 const PROCESSOR: &str = "cpu";
+/// A card that nobody uses has less memory in use, in MB. The smallest engine needs more.
+const EMPTY_CARD: u64 = 100;
 
 /// `processor`: compute without a card, which is only for tests.
 pub async fn check(processor: bool, folder: &Path) -> Result<(Computer, Device)> {
@@ -49,15 +51,33 @@ async fn ask_driver() -> Result<String> {
 
 /// Does one of our engines work on this card? Yes, if the driver cannot tell.
 pub async fn is_on_card(id: &str) -> bool {
-    let output = Command::new("nvidia-smi")
-        .args(["--query-compute-apps=pid", "--format=csv,noheader"])
-        .args(["-i", id])
-        .output()
-        .await;
-    let Ok(output) = output else { return true };
-    let programs = String::from_utf8_lossy(&output.stdout);
-    let mut programs = programs.lines().filter_map(|line| line.trim().parse().ok());
-    !output.status.success() || programs.any(crate::owner::is_ours)
+    let ask = async |query| {
+        let mut command = Command::new("nvidia-smi");
+        command.args([query, "--format=csv,noheader,nounits", "-i", id]);
+        let output = command.output().await.ok()?;
+        let answer = String::from_utf8_lossy(&output.stdout).into_owned();
+        output.status.success().then_some(answer)
+    };
+    if !sees_all_programs() {
+        // At least, somebody must use its memory.
+        let used = ask("--query-gpu=memory.used").await;
+        let used = used.and_then(|used| used.trim().parse::<u64>().ok());
+        return used.is_none_or(|used| used > EMPTY_CARD);
+    }
+    ask("--query-compute-apps=pid")
+        .await
+        .is_none_or(|programs| {
+            let mut programs = programs.lines().filter_map(|line| line.trim().parse().ok());
+            programs.any(crate::owner::is_ours)
+        })
+}
+
+/// In a container, programs have other numbers than those that the driver tells, so we
+/// cannot know which ones are ours.
+pub fn sees_all_programs() -> bool {
+    // The system itself always has this number.
+    std::fs::read_link("/proc/self/ns/pid")
+        .map_or(true, |space| space.as_os_str() == "pid:[4026531836]")
 }
 
 #[derive(Debug, PartialEq)]

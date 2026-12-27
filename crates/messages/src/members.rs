@@ -37,6 +37,11 @@ pub struct MemberList {
     /// [`Description`](crate::orders::Description). Empty in tests without one.
     #[serde(default)]
     pub model: String,
+    /// The addresses of our relays, like `https://relay.example.com`. Members behind
+    /// home routers meet there, and then look for a direct way. Without a relay, one of
+    /// two members must be reachable at an address in this list.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub relays: Vec<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -149,6 +154,7 @@ mod tests {
                 addresses: vec!["127.0.0.1:1".parse().unwrap()],
             }],
             model: String::new(),
+            relays: Vec::new(),
         }
     }
 

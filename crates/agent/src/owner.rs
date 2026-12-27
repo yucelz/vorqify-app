@@ -150,10 +150,16 @@ pub async fn watch(
             }
         }
     };
-    let others = follow(card.clone(), "whether other programs use the card", |id| {
-        follow_card(id, &busy, &pace)
-    });
-    let heat = follow(card, "how hot the card is", |id| {
+    let others = async {
+        if crate::computer::sees_all_programs() {
+            let work = |id| follow_card(id, &busy, &pace);
+            follow(card.clone(), "whether other programs use the card", work).await;
+        } else {
+            // It would take our own engine for a game.
+            eprintln!("Cannot see in a container whether other programs use the card");
+        }
+    };
+    let heat = follow(card.clone(), "how hot the card is", |id| {
         follow_heat(id, &hot, &pace)
     });
     tokio::join!(look, others, heat);

@@ -3,14 +3,15 @@
 //!
 //! ```text
 //! member_server --group FILE --key FILE --listen 127.0.0.1:9100 [--valid SECONDS]
-//!     [--model FILE URL] [--speed-test FILE URL]
+//!     [--model FILE URL] [--speed-test FILE URL] [--relay URL]
 //! ```
 //!
 //! The group file holds `parts`, `places` and `members`. When it changes, all members
 //! get a new list at once. `--model` is the signed description of the group's model,
 //! and where computers can get it. Then computers that report themselves join the
 //! group: each gets the part with the fewest copies that fits on its card. They have
-//! to pass the speed test first, if there is one.
+//! to pass the speed test first, if there is one. With `--relay`, the list holds no
+//! addresses of members, so they have to meet at the relay.
 
 use std::collections::BTreeMap;
 use std::net::SocketAddr;
@@ -64,6 +65,7 @@ struct Server {
     valid: Duration,
     model: Option<Model>,
     speed_test: Option<Description>,
+    relays: Vec<String>,
     /// The members from the file.
     file: Mutex<Group>,
     joined: Mutex<BTreeMap<PublicKey, Joined>>,
@@ -74,7 +76,7 @@ struct Server {
 #[tokio::main]
 async fn main() -> Result<()> {
     let (mut file, mut key, mut listen, mut valid) = (None, None, None, LONGEST);
-    let (mut model, mut speed_test) = (None, None);
+    let (mut model, mut speed_test, mut relays) = (None, None, Vec::new());
     let mut words = std::env::args().skip(1);
     while let Some(name) = words.next() {
         let mut next = || {
@@ -87,6 +89,7 @@ async fn main() -> Result<()> {
             "--key" => key = Some(PathBuf::from(next()?)),
             "--listen" => listen = Some(next()?),
             "--valid" => valid = Duration::from_secs(next()?.parse()?),
+            "--relay" => relays.push(next()?),
             "--model" => model = Some(describe(&next()?, next()?)?),
             "--speed-test" => speed_test = Some(describe(&next()?, next()?)?.description),
             _ => bail!("unknown option {name}"),
@@ -99,6 +102,7 @@ async fn main() -> Result<()> {
         valid,
         model,
         speed_test,
+        relays,
         group: watch::Sender::new((group.clone(), now_ms())),
         file: Mutex::new(group),
         joined: Mutex::default(),
@@ -214,6 +218,10 @@ impl Server {
         if !group.members.iter().any(|m| m.key == request.key) {
             bail!("not a member");
         }
+        let mut members = group.members;
+        if !self.relays.is_empty() {
+            members.iter_mut().for_each(|m| m.addresses.clear());
+        }
         let issued = seconds(SystemTime::now());
         let list = MemberList {
             number: now_ms().max(request.after + 1),
@@ -221,12 +229,13 @@ impl Server {
             valid_until: issued + self.valid.as_secs(),
             parts: group.parts,
             places: group.places,
-            members: group.members,
+            members,
             model: self
                 .model
                 .as_ref()
                 .map(|m| m.description.sha256.clone())
                 .unwrap_or_default(),
+            relays: self.relays.clone(),
         };
         SignedList::sign(&list, &self.key)
     }

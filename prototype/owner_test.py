@@ -210,6 +210,22 @@ def main(report, model):
     cluster.wait_until(lambda: status("a")["state"] == "problem", "a problem", 90)
     check("it says so if the engine does not use the card",
           "graphics card" in status("a")["message"])
+    tell("stop")
+
+    # In a container, the driver tells numbers of programs that nobody knows there.
+    programs.write_text("    0    99999    C    97    40    python3\n")
+    container = ["unshare", "--pid", "--fork", "--kill-child", "--mount-proc"]
+    share("a", *options, card=True, env=env, inside=container)
+    wait_for("ready")
+    time.sleep(4)
+    check("in a container it shares too", status("a")["state"] == "ready" and engines("a"))
+    tell("stop")
+    (programs.parent / "used").write_text("4")
+    share("a", *options, card=True, env=env, inside=container)
+    cluster.wait_until(lambda: status("a")["state"] == "problem", "a problem", 90)
+    check("and it says so if nobody uses the memory of the card",
+          "graphics card" in status("a")["message"])
+    tell("stop")
 
 
 def tell(command):

@@ -1,6 +1,7 @@
 """New computers join a running group with one command, crash, come back and leave.
 
     python3 join_test.py MODEL.gguf [SPEED_TEST_MODEL.gguf]
+    VORQIFY_RELAY=1 python3 join_test.py MODEL.gguf   they meet at a relay
     python3 join_test.py ports     only checks that no other program uses its ports
 
 Each new computer is the real agent (`vorqify-agent share`) with a folder of its own.
@@ -34,6 +35,7 @@ import range_server  # noqa: E402
 FOLDER = cluster.RUN / "join"
 WEB = FOLDER / "web"
 WEB_PORT = 9210
+RELAY_PORT = 9211
 TOKENS = 200
 CARD_ENGINE = os.environ.get("VORQIFY_CARD_ENGINE")
 agents = {}   # name -> process
@@ -85,6 +87,7 @@ def made_up_card(name, free_mb):
     programs.touch()
     (program.parent / "heat").write_text("60")
     (program.parent / "clock").write_text("1800")
+    (program.parent / "used").write_text("1500")
     # The agent starts it inside its own lock, so it can also try to open other files.
     (FOLDER / "personal").write_text("secret")
     program.write_text(f"""#!/bin/sh
@@ -97,6 +100,8 @@ elif [ "$1" = dmon ]; then
   while echo "    0     90     $(cat {program.parent}/heat)      -   6000   $(cat {program.parent}/clock)"; do sleep 1; done
 elif [ "$1" = --query-compute-apps=pid ]; then
   [ -e {program.parent}/broken ] || pgrep -f '^{FOLDER / name}/engines/'
+elif [ "$1" = --query-gpu=memory.used ]; then
+  cat {program.parent}/used
 elif [ "$1" = --query-gpu=clocks.max.sm ]; then
   echo 2100
 else
@@ -107,11 +112,11 @@ fi
     return dict(os.environ, PATH=f"{program.parent}:{os.environ['PATH']}")
 
 
-def share(name, *options, remember=True, card=False, env=None):
-    """The one command."""
+def share(name, *options, remember=True, card=False, env=None, inside=()):
+    """The one command. `inside` can put it into a container."""
     with open(FOLDER / f"{name}.log", "a") as log:
         process = subprocess.Popen([
-            cluster.AGENT, "share", "--server", f"http://127.0.0.1:{cluster.MEMBER_PORT}",
+            *inside, cluster.AGENT, "share", "--server", f"http://127.0.0.1:{cluster.MEMBER_PORT}",
             "--server-key", cluster.public_key(cluster.SERVER_KEY),
             "--maker-key", cluster.public_key(FOLDER / "maker-key"),
             "--data", FOLDER / name, "--listen", "127.0.0.1:0",
@@ -183,6 +188,10 @@ def test(report, model, small):
     cluster.member_server_options += [
         "--model", str(WEB / "model.json"), web("model.json"),
         "--speed-test", str(WEB / "speed.json"), web("speed.json")]
+    if os.environ.get("VORQIFY_RELAY"):
+        relay = Path(cluster.AGENT).parent / "examples" / "relay"
+        agents["relay"] = subprocess.Popen([relay, f"127.0.0.1:{RELAY_PORT}"])
+        cluster.member_server_options += ["--relay", f"http://127.0.0.1:{RELAY_PORT}"]
     failure_tests.start(delay_ms=10)
     reference = Question(0, TOKENS).finish()
     expected = ask_directly(f"http://127.0.0.1:{cluster.FIRST_PORT}")
@@ -264,7 +273,7 @@ if __name__ == "__main__":
     if len(sys.argv) not in (2, 3) or not cluster.AGENT:
         sys.exit(__doc__)
     result = Report()
-    cluster.check_ports(failure_tests.SERVER_PORT, WEB_PORT)
+    cluster.check_ports(failure_tests.SERVER_PORT, WEB_PORT, RELAY_PORT)
     if sys.argv[1] == "ports":
         sys.exit()
     models = [Path(m).resolve() for m in sys.argv[1:]]

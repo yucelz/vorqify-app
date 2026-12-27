@@ -25,7 +25,7 @@ use anyhow::{Context, Result, bail};
 use iroh::endpoint::{
     Connection, Incoming, PortmapperConfig, QuicTransportConfig, RecvStream, SendStream, presets,
 };
-use iroh::{Endpoint, EndpointAddr, RelayMode, RelayUrl};
+use iroh::{Endpoint, EndpointAddr, RelayMode};
 use serde::Serialize;
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 use tokio::time::{sleep, timeout};
@@ -33,7 +33,7 @@ use vorqify_router::{Control, Event, LinkId, LinkMessage, MemberId, Open};
 
 use wire::Pace;
 
-pub use iroh::{PublicKey, SecretKey};
+pub use iroh::{PublicKey, RelayUrl, SecretKey};
 pub use key::load_or_create as load_or_create_key;
 pub use vorqify_messages::{members, orders, questions, signature};
 
@@ -225,6 +225,27 @@ impl Network {
             }
         }
         address
+    }
+
+    /// Use these relays from now on. Works only if it started with relays of our own.
+    /// Call [`set_peers`](Self::set_peers) after it.
+    pub async fn set_relays(&mut self, new: Vec<RelayUrl>) -> Result<()> {
+        let Relays::Own(old) = &mut self.relays else {
+            bail!("this network has no relays of its own");
+        };
+        for url in &new {
+            if !old.contains(url) {
+                let config = Arc::new(url.clone().into());
+                self.endpoint.insert_relay(url.clone(), config).await;
+            }
+        }
+        for url in &*old {
+            if !new.contains(url) {
+                self.endpoint.remove_relay(url).await;
+            }
+        }
+        *old = new;
+        Ok(())
     }
 
     /// Say goodbye to everybody.
