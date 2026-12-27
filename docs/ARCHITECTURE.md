@@ -1,6 +1,6 @@
 # vorqify-app architecture
 
-Version 1.9, 27 December 2026. New in 1.9: results of losing parts on a real GPU (section 14). New in 1.8: the engine version is chosen, and Windows checks move to step 6 (sections 4, 11, 12 and 14). New in 1.7: the extension's code is in this project, and the website gets its own project (section 12). New in 1.6: two simple sharing choices instead of a power limit and hours, a minimum for sharing, and credits only for work done (section 8.5). New in 1.5: internet addresses are never shown, members and computers have random IDs (section 6.4), and members who do not share have a free daily limit (section 8.1). New in 1.4: members register and log in on the vorqify website, with no invitations (section 8.2). New in 1.3: a plan to lock the sharing program away from personal files (section 6.4). New in 1.2, after yucelz tried the [clickable screens](../prototype/screens/README.md): the extension asks about sharing right after sign-in, the warning before coding is one line, and there is no internet limit (sections 6 and 8). New in 1.1: members install only the VS Code extension. This version is for reading and approval before any app code is written.
+Version 1.10, 27 December 2026. New in 1.10: the router exists in Rust and passed its tests (sections 5, 12 and 14), and the Mac has an Intel processor (sections 2 and 11). New in 1.9: results of losing parts on a real GPU (section 14). New in 1.8: the engine version is chosen, and Windows checks move to step 6 (sections 4, 11, 12 and 14). New in 1.7: the extension's code is in this project, and the website gets its own project (section 12). New in 1.6: two simple sharing choices instead of a power limit and hours, a minimum for sharing, and credits only for work done (section 8.5). New in 1.5: internet addresses are never shown, members and computers have random IDs (section 6.4), and members who do not share have a free daily limit (section 8.1). New in 1.4: members register and log in on the vorqify website, with no invitations (section 8.2). New in 1.3: a plan to lock the sharing program away from personal files (section 6.4). New in 1.2, after yucelz tried the [clickable screens](../prototype/screens/README.md): the extension asks about sharing right after sign-in, the warning before coding is one line, and there is no internet limit (sections 6 and 8). New in 1.1: members install only the VS Code extension. This version is for reading and approval before any app code is written.
 
 - **Decided** means yucelz chose it.
 - **Measured** means we tested it ourselves.
@@ -42,7 +42,7 @@ The app checks the computer, downloads one part of a model, runs it, and passes 
 | Normal registration on the website | Invitations, or anything else made only for the first members |
 | | Several words per trip, and reuse of text already read |
 
-The Mac runs development builds, because the engine supports Apple GPUs. That gives us two different real computers for free tests.
+The Mac has an **Intel** processor, and the engine is released only for Macs with Apple processors. So it is a second computer for connection tests, not for sharing. Section 11 explains how it can join.
 
 "Several words per trip" waits because it changes how the engine keeps its memory. The first version leaves room for it.
 
@@ -164,7 +164,7 @@ Our test router was one central program. **The real one has no centre.** Every m
 ### 5.1 One question, step by step
 
 1. vorqify-server chooses a group and sends the question to a computer that holds **part 1**. That router is the *leader* for this question.
-2. The leader chooses the whole path and asks each computer to keep a place free. If one is full, it tries the next best path.
+2. The leader chooses the whole path. The routers tell each other twice a second how many questions they have, so full computers are left out. If one is full after all, it refuses, and the computer before it picks another copy.
 3. Each router opens a direct connection to the next one, and the last connects back to the leader.
 4. The question travels through the parts. The last part picks the next word and sends it to the leader.
 5. The leader sends the word to the server, which passes it to the user. Steps 4 and 5 repeat.
@@ -231,7 +231,9 @@ Each router keeps a copy of everything it sent to the next part for this questio
 |---|---|
 | Two neighbours leave together | The router before them replaces the first. The replacement then replaces the second |
 | No copy is left | The question waits up to 60 seconds for one to return, then fails with a clear message |
-| A frozen computer wakes up | Each replacement gets a higher number. Messages with an old number are refused |
+| A frozen computer wakes up | Each replacement gets a higher number. Old numbers are refused, and the computer lets the question go |
+| Only the engine stops, not the whole computer | Its router tells the others at once |
+| A question breaks every engine that reads it | It is given up after 5 engines, so that it cannot stop a whole group |
 | **Part 1 leaves** | The server gives the question and the answer so far to another part 1. This is slower, and the wording can change |
 | The last part leaves | The leader keeps the words it has, and drops repeated ones |
 
@@ -248,7 +250,7 @@ Because part 1 is special, the server gives it to the most reliable members. If 
 
 *Estimates for the 80B, uncompressed, for one computer.*
 
-It is kept **on disk**, with only a small buffer in normal memory. It is encrypted with a key that exists only in memory, and deleted when the question ends. After a crash, the leftover file cannot be read, and the app deletes it at the next start.
+**For now the Rust router keeps it in normal memory,** until task C3. The plan: it is kept **on disk**, with only a small buffer in normal memory. It is encrypted with a key that exists only in memory, and deleted when the question ends. After a crash, the leftover file cannot be read, and the app deletes it at the next start.
 
 ### 5.6 What we learned from Petals
 
@@ -524,11 +526,12 @@ The first members can start without a signature if the test goes well. **We need
 | Where | What we test | What it cannot show |
 |---|---|---|
 | **Ubuntu computer** | Everything on Linux. Its GTX 1660 Ti (6 GB) is below the minimum for sharing, but it can run small models for real GPU tests | Windows, big models |
-| **Mac** | The router between two different real computers | NVIDIA, Windows |
+| **Mac** (Intel, 16 GB) | The router between two different real computers. The engine runs on the processor, in a Linux container | NVIDIA, Windows, GPU speed |
 | **GitHub's Windows computers** | Every change: build, all tests, and a tiny model in 8 parts without a GPU | GPU, games, sleep, real homes |
 | **Windows in a virtual machine** on the Ubuntu computer | Extension install, tray icon, closing VS Code, update, uninstall, firewall | GPU, in a normal setup |
 | **A real Windows computer with an NVIDIA card** | Loading, speed, freeing GPU memory, noticing games, sleep | |
 
+- **The Intel Mac** (checked in the engine's release list and scripts, not tried on a Mac): there is no ready engine for it, with or without its graphics card. Its build scripts know Intel Macs, but nobody seems to release or test that, so building it could fail. The simplest way is Docker with Ubuntu 24.04 and the released Linux engine, on the processor only. A tiny model is enough for the connection test. If that fails too, the Mac runs only our router, and still tests the connections.
 - **GitHub cost:** while the project is private, Windows time costs [$0.010 a minute](https://docs.github.com/en/billing/reference/actions-runner-pricing) and Linux $0.006. A free account includes [$12 a month](https://docs.github.com/en/billing/managing-billing-for-github-actions/about-billing-for-github-actions), enough for about 75 runs with 10 minutes on each. It is free once the project is public. GitHub's GPU computers need a paid organisation plan, so we do not count on them.
 - **The engine on Windows:** Mesh LLM says that [NVIDIA cards work on Windows](https://github.com/Mesh-LLM/mesh-llm). Skippy publishes Windows versions for NVIDIA cards, but its notes say they are not yet tested with real answers. We found no statement about *split* models there, so we must test that ourselves.
 - **When:** yucelz decided that Windows checks wait. We build and test on Ubuntu and the Mac first. A Windows problem would then show up late, which is the price of moving faster now.
@@ -550,7 +553,7 @@ Each step ends with something we can see working.
 | Step | What we build | Done when |
 |---|---|---|
 | **1. Engine check** | Try the current Skippy version with our test router on Ubuntu, then on a real GPU. Prepare a model in separate parts. Test with a tiny extension that a program keeps running after VS Code closes | We know which version to use, and that sharing survives closing VS Code on Ubuntu |
-| **2. Router core** | Path choice and recovery in Rust, one router per computer | It passes all the tests of the Python router, and thousands of simulated losses |
+| **2. Router core** (done) | Path choice and recovery in Rust, one router per computer | It passes all the tests of the Python router, and thousands of simulated losses |
 | **3. Real connections** | iroh, computer keys, and the signed member list | A tiny model answers across the Ubuntu computer and the Mac, and a stranger is refused |
 | **4. Agent** | Checks, downloads, engine start and stop, pause and limits, from the command line | A new computer joins with one command on Ubuntu |
 | **5. GPU test** | The 80B on 6 rented GPUs with our router, two copies of each part | Answers continue after losing any part except the first, with a pause under 10 seconds at 1,500 tokens |
@@ -572,8 +575,8 @@ vorqify-app/
     agent/               the background program and the command line
     tray/                tray icon
   extension/             the VS Code extension, in TypeScript
-  tests/                 tiny model tests and the stand-in server
-  prototype/             the Python test router, until step 2 replaces it
+  tests/                 the stand-in server
+  prototype/             the Python test router, and the tests with the real engine
 ```
 
 ### The four projects
@@ -686,6 +689,26 @@ On 27 December 2026 yucelz ran `prototype/gpu_check.sh` on an Ubuntu 24.04 compu
 
 This was one card and short answers. Different cards and long conversations are still open.
 
+### The router in Rust
+
+On 27 December 2026 we built the real router, one for each computer and without a centre. Three kinds of tests passed:
+
+- **Path choice:** in 3,000 made-up groups it always found the best path, compared with trying every path.
+- **Recovery in a simulation:** 16,000 made-up groups lost 83,064 computers in the middle of answers. Computers closed, lost power, froze or lost only their engine or their connections, sometimes all copies of a part together. **Every answer was right to the last word.** The simulation leaves out losing the first part on purpose, because the wording can change then. That has its own tests.
+- **The real engine** with 8 parts and 3 copies, on one computer without a GPU. All failure tests of the Python router passed, and new ones: only the engine stops, all seven parts after the first stop together, and the first or the last part freezes.
+
+Longest pause, measured like the tables above. "Closed" now means that a whole computer is gone, engine and router:
+
+| Conversation so far | Computer closed | Computer frozen | First part lost |
+|---|---|---|---|
+| About 25 tokens | 0.5 s | 1.9 s | 2.1 s |
+| About 430 tokens | 1.6 s | 3.0 s | 8.7 s |
+| About 1,560 tokens | 3.5 s | 4.8 s | 12.4 s |
+
+**When the first part leaves, the user no longer sees an error.** A stand-in for vorqify-server holds the user's connection and moves the question to another first part. The user sees a pause, and the wording can change.
+
+Not covered: real connections between homes and encryption (step 3), and recovery with the Rust router on a real GPU.
+
 ### The 80B on three real GPUs
 
 Three rented RTX 3090 class cards, each in a different country, ran Qwen3-Coder-Next with unmodified Mesh LLM 0.81.0. Round trips were 45 to 73 ms. There were no copies and no router.
@@ -703,7 +726,7 @@ The network wait sets the speed, not the GPUs. More than six questions at once n
 
 1. **Long conversations pause longer.** We estimate 13 seconds or more at 8,000 tokens. A second computer that follows along from the start could avoid most of the wait, but doubles the work for that part.
 2. **The first part is special.** It holds the connection to the user. Losing it means reading the whole conversation again, and in 2 of 4 tries the wording changed. It should run on the user's own computer or a reliable one.
-3. **The test router was one central program** that kept the saved data in normal memory. The real one should run on the members' computers, and keep that data on disk or in GPU memory.
+3. **Saved data is in normal memory for now.** It must move to disk, encrypted, before members use the app (section 5.5).
 
 ### Not tested yet
 
