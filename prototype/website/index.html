@@ -1,0 +1,380 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>vorqify main page prototype</title>
+<meta name="claude:search" content="A clickable mock-up of the vorqify website's main page: a plum landing page with a live GPU power meter drawn as one square per GPU, a power history chart, model test scores, the model being built, a roadmap, and mock Register and Log in pages. Controls at the top change the made-up data. Also known as a landing page or public dashboard prototype.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Ubuntu:wght@400;500;700&display=swap">
+<style>
+:root{color-scheme:light dark;
+ --bg:light-dark(#fff,#1d1019);--soft:light-dark(#f8eef4,#2a1624);--ink:light-dark(#2a1020,#f6e9f1);--dim:light-dark(#6a4f5f,#c3a5b6);--line:light-dark(#e6d3de,#4a2f40);
+ --plum:light-dark(#4a1838,#3a122c);--brand:light-dark(#7b2d5b,#f3c1dc);--onbrand:light-dark(#fff,#35122a);
+ --ans:light-dark(#257de0,#338ced);--new:light-dark(#f47230,#e76624);--free:light-dark(#d3bccb,#6d4c60);--bad:light-dark(#b3261e,#ff9d94)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:20px}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.55 Ubuntu,"Segoe UI",system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3,p,ol,ul,dl,dd,figure{margin:0}ol,ul{padding:0;list-style:none}
+h1{font-size:clamp(36px,5vw,52px);line-height:1.05;font-weight:700;text-wrap:balance}
+h2{font-size:clamp(28px,3.4vw,38px);line-height:1.12;font-weight:700;text-wrap:balance}
+h3{font-size:20px;line-height:1.3;font-weight:700}
+button,select,input{font:inherit;color:inherit}button{cursor:pointer}
+a{color:inherit}[hidden]{display:none!important}
+:focus-visible{outline:3px solid var(--ans);outline-offset:3px}
+.band{padding:clamp(44px,6vw,84px) max(5vw,16px,calc((100vw - 1200px)/2))}
+.soft{background:var(--soft)}
+.plum{background:var(--plum);color:#fff;--ink:#fff;--dim:#e3c4d5;--line:#7a4a66;--ans:#338ced;--new:#e76624;--free:#7d5069;--brand:#fff;--onbrand:#4a1838}
+.plum :focus-visible{outline-color:#fff}
+.two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:36px clamp(32px,5vw,72px)}
+.dim{color:var(--dim)}.sm{font-size:15px;line-height:1.5}.stack{display:grid;gap:16px;align-content:start}
+.lead{max-width:62ch;margin-top:12px}
+.b{display:inline-flex;align-items:center;justify-content:center;min-height:48px;padding:0 22px;border-radius:8px;border:1px solid var(--brand);background:none;color:var(--brand);font-weight:500;text-decoration:none}
+.b.p{background:var(--brand);color:var(--onbrand)}.b:hover{text-decoration:underline}
+.wrap{display:flex;flex-wrap:wrap;gap:12px}
+.l{background:none;border:0;padding:0;text-decoration:underline;color:var(--brand)}
+.num{font-weight:700;line-height:1;font-variant-numeric:tabular-nums}
+.key{width:14px;height:14px;border-radius:3px;display:inline-block;flex:none;background:var(--c)}
+.a{--c:var(--ans)}.n{--c:var(--new)}.s{--c:var(--free)}
+
+/* Prototype controls: not part of the website */
+#ctl{background:#fff;color:#241019;color-scheme:light;display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;padding:8px 16px;font-size:14px}
+#ctl b{margin-right:auto}#ctl label{display:flex;gap:6px;align-items:center}
+#ctl select{height:36px;border:1px solid #967a8a;border-radius:6px;background:#fff;padding:0 6px;color:#241019}
+
+nav{display:flex;align-items:center;gap:8px 26px;padding:16px max(5vw,16px,calc((100vw - 1200px)/2))}
+.logo{display:flex;gap:8px;align-items:center;font-size:21px;font-weight:700;text-decoration:none;margin-right:auto;min-height:44px}
+nav a:not(.logo):not(.b){text-decoration:none;display:flex;align-items:center;min-height:44px}nav a:not(.logo):hover{text-decoration:underline}
+nav .b{min-height:44px;padding:0 16px}
+#hero{padding-top:clamp(20px,3vw,44px);display:grid;grid-template-columns:minmax(0,5fr) minmax(0,6fr);gap:40px clamp(32px,5vw,72px);align-items:center}
+#hero .stack{gap:22px}
+#meter .top{display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;gap:8px 20px}
+#meter .num{font-size:clamp(60px,8vw,92px)}
+#cells{display:grid;gap:4px;margin:18px 0 6px}
+#cells i{aspect-ratio:1;border-radius:3px;background:var(--c);transition:background .6s}
+#cells .you{box-shadow:0 0 0 2px var(--plum),0 0 0 5px #fff;z-index:1}
+#split{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px;margin-top:18px}
+#split .num{font-size:30px;display:flex;align-items:center;gap:8px;margin-bottom:6px}
+#you{display:grid;grid-template-columns:repeat(4,auto) minmax(0,1fr);gap:20px clamp(24px,4vw,56px);align-items:end;padding-block:32px}
+#you h2{grid-column:1/-1;font-size:26px}#you .num{font-size:32px;margin-bottom:6px}#you .act{justify-self:end}
+
+.seg{display:flex;border:1px solid var(--dim);border-radius:8px;overflow:hidden;width:fit-content}
+.seg button{border:0;background:none;min-height:44px;padding:0 16px}.seg button[aria-pressed=true]{background:var(--brand);color:var(--onbrand)}
+.head{display:flex;flex-wrap:wrap;gap:16px 32px;justify-content:space-between;align-items:end;margin-bottom:22px}
+.leg{display:flex;flex-wrap:wrap;gap:6px 22px;margin-bottom:10px}.leg span{display:flex;gap:8px;align-items:center}
+#plot{position:relative}#plot svg{display:block;width:100%;height:300px;touch-action:pan-y}#plot text{fill:var(--dim);font-size:14px}
+#tip{position:absolute;top:0;background:var(--bg);border:1px solid var(--dim);border-radius:8px;padding:8px 12px;font-size:14px;pointer-events:none;width:190px}
+#tip p{display:flex;gap:8px;align-items:center}#tip b{margin-left:auto}
+summary{cursor:pointer;min-height:44px;display:flex;align-items:center;gap:10px}summary::before{content:"+";font-weight:700;width:14px;color:var(--brand)}details[open]>summary::before{content:"−"}
+.scroll{overflow:auto;max-height:280px}table{border-collapse:collapse;width:100%;font-size:15px;font-variant-numeric:tabular-nums}th,td{text-align:right;padding:6px 8px;border-bottom:1px solid var(--line)}th:first-child,td:first-child{text-align:left}
+
+.hero2{font-size:clamp(68px,9vw,112px);color:var(--brand)}
+.bars{display:grid;gap:18px}.bars .r{display:flex;justify-content:space-between;gap:12px}
+.bar{height:20px;background:var(--line);border-radius:0 4px 4px 0;margin-top:6px;position:relative}.bar i{display:block;height:100%;background:var(--c,var(--free));border-radius:0 4px 4px 0}
+.bar u{position:absolute;top:-4px;bottom:-4px;width:3px;background:var(--ink);box-shadow:0 0 0 2px var(--soft)}
+.now{--c:var(--brand)}
+#steps{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px;margin:28px 0 36px}
+#steps li{padding-right:14px}#steps li::before{content:"";display:block;height:12px;background:var(--free);margin-bottom:12px}
+#steps .done::before{background:var(--new)}#steps .cur::before{background:linear-gradient(90deg,var(--new) var(--w),var(--free) var(--w))}
+input[type=range]{width:100%;height:44px;accent-color:var(--brand);margin:0}
+#road{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:0;margin-top:32px}
+#road li{border-top:3px solid var(--line);padding:22px 20px 0 0;position:relative;display:grid;gap:6px;align-content:start}
+#road li::before{content:"";position:absolute;top:-11px;left:0;width:19px;height:19px;border-radius:50%;background:var(--bg);border:3px solid var(--dim)}
+#road .done{border-color:var(--brand)}#road .done::before{background:var(--brand);border-color:var(--brand)}#road .cur::before{background:var(--new);border-color:var(--new)}
+.how{display:grid;gap:26px}.how li{display:grid;gap:4px;padding-left:22px;border-left:3px solid var(--brand)}
+#vs{background:light-dark(#f8f8f8,#181818);color:light-dark(#2b2b2b,#d4d4d4);--dim:light-dark(#616161,#a0a0a0);--free:light-dark(#c9c9c9,#5a5a5a);border:1px solid light-dark(#dcdcdc,#3a3a3a);border-radius:9px;font-size:14px;overflow:hidden;width:min(370px,100%);box-shadow:0 14px 40px #0003}
+#vs>*{padding:12px 16px}#vs header{border-bottom:1px solid light-dark(#dcdcdc,#3a3a3a);display:flex;gap:8px;align-items:center;font-weight:700}
+#vs .m{display:flex;gap:2px;height:12px;margin:10px 0}#vs .m i{background:var(--c);border-radius:2px}
+#vs footer{border-top:1px solid light-dark(#dcdcdc,#3a3a3a)}
+.faq details{border-top:1px solid var(--line);padding-block:8px}.faq details:last-child{border-bottom:1px solid var(--line)}.faq summary{font-weight:500}.faq p{padding:0 0 12px 24px;max-width:66ch}
+#end{display:flex;flex-wrap:wrap;gap:24px 48px;align-items:center;justify-content:space-between}
+body>#main>footer{background:var(--plum);color:#e3c4d5;padding:20px max(5vw,16px,calc((100vw - 1200px)/2));border-top:1px solid #7a4a66;display:flex;flex-wrap:wrap;gap:8px 24px;font-size:15px}footer .l{color:inherit}footer span{margin-right:auto}
+#auth{min-height:calc(100vh - 54px);background:var(--soft);display:grid;justify-items:center;align-content:start;gap:28px;padding:32px 16px 64px}#auth .logo{margin:0}
+#card{background:var(--bg);border:1px solid var(--line);border-radius:12px;padding:28px;width:min(420px,100%);display:grid;gap:16px}#card h1{font-size:32px}#card form{display:grid;gap:12px}
+#card input:not([type=checkbox]){width:100%;height:46px;border:1px solid var(--dim);border-radius:6px;background:var(--bg);padding:0 12px;margin-top:4px}
+.chk{display:flex;gap:10px;align-items:flex-start}.chk input{width:20px;height:20px;flex:none;margin:3px 0 0;accent-color:var(--brand)}
+.err{color:var(--bad)}
+dialog{border:0;border-radius:12px;background:var(--bg);color:var(--ink);width:min(520px,calc(100vw - 32px));padding:24px}dialog::backdrop{background:#1d1019bb}dialog>div{display:grid;gap:14px}dialog ul{list-style:disc;padding-left:20px}
+@media(max-width:860px){#hero,.two{grid-template-columns:minmax(0,1fr)}nav a.sec{display:none!important}#you{grid-template-columns:repeat(2,minmax(0,1fr))}#you .act{grid-column:1/-1;justify-self:start}}
+@media(max-width:600px){#ctl b{flex-basis:100%}#ctl label{flex:1 1 44%;display:grid;gap:2px}#ctl select{width:100%}nav{gap:6px 14px}#cells{gap:3px}
+ #split{gap:10px}#split .num{font-size:24px;gap:6px}#split span{font-size:14px}
+ #steps{grid-template-columns:minmax(0,1fr);gap:16px}#steps li::before{margin-bottom:6px}
+ #road{grid-template-columns:minmax(0,1fr)}#road li{border-top:0;border-left:3px solid var(--line);padding:0 0 26px 24px}#road li::before{top:3px;left:-11px}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<header id="ctl">
+  <b>Prototype. All data is made up.</b>
+  <label>You are <select id="who"><option value="visitor">a visitor</option><option value="new">a new member</option><option value="member">a member who shares</option></select></label>
+  <label>Network <select id="net"><option value="small">First days</option><option value="mid" selected>Growing</option><option value="large">Large</option></select></label>
+  <label>Next model <select id="mod"><option value="build">Being built</option><option value="fail">Failed its exam</option><option value="done">Released</option></select></label>
+  <label id="reslab">Reserved for it, % <select id="res"><option>10</option><option>20</option><option selected>30</option><option>40</option><option>50</option></select></label>
+</header>
+
+<div id="main">
+<div class="plum">
+  <nav aria-label="Main">
+    <a class="logo" href="#top"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M5 6l7 12 7-12"/><g fill="currentColor"><circle cx="5" cy="5" r="2.500"/><circle cx="19" cy="5" r="2.500"/><circle cx="12" cy="19" r="2.500"/></g></svg>vorqify</a>
+    <a class="sec" href="#power">Power</a><a class="sec" href="#model">Model</a><a class="sec" href="#roadmap">Roadmap</a><a class="sec" href="#join">How to join</a>
+    <a href="#login" class="out">Log in</a><a href="#register" class="b p out">Register</a>
+    <button class="l in" data-do="logout">Log out</button>
+  </nav>
+  <section id="hero" class="band">
+    <div class="stack">
+      <h1>Share your GPU, use vorqify free.</h1>
+      <p>vorqify is a coding AI for VS Code that runs on its members’ graphics cards. Credits you earn never expire.</p>
+      <div class="wrap"><a href="#register" class="b p out">Join vorqify</a><a href="#join" class="b">How it works</a></div>
+      <p class="dim sm">No GPU to share? You can still use it free, with a daily limit.</p>
+    </div>
+    <figure id="meter">
+      <div class="top"><div><div class="num" id="gpus"></div><p>GPUs online now</p></div><p class="dim" id="facts"></p></div>
+      <div id="cells" role="img"></div>
+      <p class="dim sm" id="unit"></p>
+      <div id="split"></div>
+    </figure>
+  </section>
+</div>
+
+<section id="you" class="band soft in"></section>
+
+<section id="power" class="band">
+  <div class="head"><div><h2 id="ptitle"></h2><p class="lead dim" id="plead"></p></div>
+    <div class="seg" role="group" aria-label="Time"><button data-range="24">24 hours</button><button data-range="30">30 days</button></div></div>
+  <div class="leg"><span class="a"><i class="key"></i>Answering members</span><span class="n"><i class="key"></i>Building the new model</span><span class="s"><i class="key"></i>Spare</span></div>
+  <div id="plot"><svg id="svg" tabindex="0" role="img" aria-label="GPUs online over time, split by what they do. Use the left and right arrow keys to read values."></svg><div id="tip" hidden></div></div>
+  <details><summary>Show as a table</summary><div class="scroll" tabindex="0"><table id="tbl"></table></div></details>
+</section>
+
+<section id="model" class="band soft">
+  <div class="two" id="mbox"></div>
+</section>
+
+<section id="build" class="band"></section>
+
+<section id="roadmap" class="band soft" style="--bg:var(--soft)">
+  <h2>Where vorqify is going</h2>
+  <p class="lead dim">We show no dates, because the speed depends on how many GPUs are shared.</p>
+  <ol id="road"></ol>
+</section>
+
+<section id="join" class="band two">
+  <div class="stack"><h2>One install, then you’re in</h2>
+    <ol class="how">
+      <li><h3>Add vorqify to VS Code</h3><p class="dim">Register here, and you come straight back to your editor.</p></li>
+      <li><h3>Choose when to share</h3><p class="dim">“When I’m not using my computer”, or “Always”. Games and other heavy programs come first, and you can stop at any time.</p></li>
+      <li><h3>Ask for code</h3><p class="dim">You see every change first, and accept or reject it. The work your GPU does earns credits, and puts you ahead in the queue when it is busy.</p></li>
+    </ol>
+  </div>
+  <div class="stack"><h3>The same meter, small, in VS Code</h3>
+    <div id="vs"></div><p class="dim sm">Members always see what the network is doing without leaving their code.</p></div>
+</section>
+
+<section class="band soft faq">
+  <h2 style="margin-bottom:24px">Questions people ask first</h2>
+  <details open><summary>Does vorqify open my files?</summary><p>Sharing uses only your GPU. It doesn’t open your personal files. When you ask for code, VS Code shows which files go with your question.</p></details>
+  <details><summary>Is my code used to train the model?</summary><p>No, not unless you allow it. The new model learns from practice tasks that the network solves and tests check.</p></details>
+  <details><summary>Which computer do I need to share?</summary><p>Windows or Linux and an NVIDIA card with 8 GB of memory or more. On a Mac or a smaller card you can still ask for code, with the daily limit.</p></details>
+  <details><summary>What does “free” mean?</summary><p>If you share, you use vorqify with the credits your GPU earned. They never expire, and they have no cash value. If you don’t share, you get a free amount every day.</p></details>
+  <details><summary>Can other people see who I am?</summary><p>This page shows totals only: never names, places or internet addresses. Computers that work directly together do need each other’s address to connect.</p></details>
+</section>
+
+<section id="end" class="band plum"><h2 id="endt"></h2><div class="wrap"><a href="#register" class="b p out">Join vorqify</a><button class="b p in" data-do="vscode">Open VS Code</button></div></section>
+<footer><span>vorqify</span><button class="l" data-doc="agreement">User agreement</button><button class="l" data-doc="privacy">Privacy notice</button></footer>
+</div>
+
+<main id="auth" hidden><a class="logo" href="#top"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M5 6l7 12 7-12"/><g fill="currentColor"><circle cx="5" cy="5" r="2.500"/><circle cx="19" cy="5" r="2.500"/><circle cx="12" cy="19" r="2.500"/></g></svg>vorqify</a><div id="card"></div></main>
+<dialog id="dlg"><div id="dlgb"></div></dialog>
+
+<script>
+{
+const $ = id => document.getElementById(id), fmt = n => Math.round(n).toLocaleString('en-US'), pct = (a, b) => Math.round(100 * a / b);
+const still = matchMedia('(prefers-reduced-motion:reduce)');
+
+// Made-up data. vorqify-server would supply these numbers.
+const NETS = {
+  small: {gpus: 9, mem: 104, asked: 212, solved: 250, title: 'Nine GPUs so far, and every one counts'},
+  mid:   {gpus: 128, mem: 1536, asked: 3412, solved: 3200, title: 'The network doubled in 30 days'},
+  large: {gpus: 480, mem: 6240, asked: 14870, solved: 6100, title: 'The network doubled in 30 days'}};
+const PER_GPU = 10.5, GOAL = 10000, EXAM = 200, AREAS = [['Fix a bug', 80], ['Add a feature', 70], ['Write tests', 50]];
+const V = {
+  base: {name: 'Starting model', ok: 92},
+  c1:   {name: 'Coder 1', ok: 112, by: [44, 39, 29]},
+  c11:  {name: 'Coder 1.1', ok: 122, by: [52, 42, 28]},
+  bad:  {name: 'Coder 2, first try', ok: 118},
+  c2:   {name: 'Coder 2', ok: 134, by: [58, 47, 29]}};
+const DOCS = {
+  agreement: ['User agreement', ['Who may join, and how an account is closed', 'What credits are: they never expire and have no cash value', 'What is not allowed, such as harmful use or cheating', 'That answers can be wrong, and the service can be offline']],
+  privacy: ['Privacy notice', ['Which account details we keep, why, and for how long', 'That questions, and the files you choose to send with them, are processed on other members’ computers', 'What sharing a GPU shows about your computer', 'How to get or delete your data']]};
+
+const S = {who: 'visitor', net: 'mid', mod: 'build', res: 30, range: 24, more: 40, builder: false, wob: 0, email: '', err: '', tick: false};
+let hover = null;
+
+// How many GPUs do what. Answers always keep at least half, because the reserve stops at 50%.
+function split(n, res, wob = 0) {
+  const b = Math.min(Math.round(n * res / 100), Math.floor(n / 2)), a = Math.min(n - b, Math.max(Math.ceil(n / 2), Math.round((n - b) * (.78 + wob))));
+  return {n, a, b, s: n - a - b};
+}
+const reserve = () => S.mod === 'done' ? 0 : S.res;
+const now = () => split(NETS[S.net].gpus, reserve(), S.wob);
+
+function history() {
+  const N = NETS[S.net].gpus, out = [];
+  if (S.range === 24) for (let i = 24; i > 0; i--) {
+    const h = (11 - i + 24) % 24; // the prototype's clock stands at 11:00
+    out.push({l: String(h).padStart(2, '0') + ':00', ...split(Math.round(N * (.86 + .13 * Math.sin((h - 5) / 24 * 2 * Math.PI) + .02 * Math.sin(i * 2.3))), S.mod === 'done' ? 0 : 30, .05 * Math.sin(i))});
+  } else for (let i = 30; i > 0; i--) {
+    const d = new Date(2026, 11, 27 - i), on = S.mod === 'done' ? i > 2 && i < 27 : i <= 8 || S.mod === 'fail';
+    out.push({l: d.toLocaleDateString('en-GB', {day: 'numeric', month: 'short'}), ...split(Math.max(1, Math.round(N * (1 - .5 * i / 30 + .02 * Math.sin(i * 1.7)))), on ? 30 : 0, .05 * Math.sin(i * 2))});
+  }
+  out.push({l: 'Now', ...now()});
+  return out;
+}
+
+function meter() {
+  const d = now(), net = NETS[S.net], unit = d.n > 200 ? 4 : 1, shows = Math.round(d.n / unit), cols = d.n < 20 ? 5 : 16;
+  const b = Math.round(d.b / unit), a = Math.round(d.a / unit);
+  $('gpus').textContent = fmt(d.n);
+  $('facts').innerHTML = `${fmt(net.mem)} GB of GPU memory together<br>${fmt(net.asked)} questions answered today`;
+  const c = $('cells'); c.style.gridTemplateColumns = `repeat(${cols},minmax(0,1fr))`;
+  c.setAttribute('aria-label', `${d.a} GPUs answering members, ${d.b} building the new model, ${d.s} spare`);
+  if (c.children.length !== shows) c.innerHTML = '<i></i>'.repeat(shows);
+  const mine = S.who === 'member' ? (S.builder && b ? a : 0) : -1;
+  [...c.children].forEach((e, i) => e.className = (i < a ? 'a' : i < a + b ? 'n' : 's') + (i === mine ? ' you' : ''));
+  $('unit').textContent = `One square is ${unit === 1 ? 'one GPU' : unit + ' GPUs'}. ${S.who === 'member' ? (unit === 1 ? 'The outlined one is yours.' : 'Yours is in the outlined one.') : 'Updated every minute.'}`;
+  const pa = pct(d.a, d.n), pb = pct(d.b, d.n);
+  $('split').innerHTML = [['a', pa, 'answering members'], ['n', pb, S.mod === 'done' ? 'building: nothing now' : 'building vorqify Coder 2'], ['s', 100 - pa - pb, 'spare']].map(([k, v, t]) => `<div class="${k}"><div class="num"><i class="key"></i>${v}%</div><span class="sm">${t}</span></div>`).join('');
+  $('vs').innerHTML = `<header>vorqify</header><div><b>${fmt(d.n)} GPUs online</b><div class="m"><i class="a" style="flex:${d.a}"></i><i class="n" style="flex:${d.b}"></i><i class="s" style="flex:${d.s}"></i></div><p>${S.mod === 'done' ? 'New: vorqify Coder 2 is ready' : `${pb}% is building vorqify Coder 2`}</p><p class="dim">${S.who === 'member' ? 'Your GPU added 3.2 hours today' : 'Your GPU is not sharing yet'}</p></div><footer><button class="l" data-go="power" style="color:inherit">See the full dashboard</button></footer>`;
+}
+
+function you() {
+  const build = S.mod !== 'done';
+  $('you').innerHTML = S.who === 'new'
+    ? `<h2>Welcome. Your GPU isn’t sharing yet.</h2><p style="grid-column:1/-2">Add vorqify to VS Code and press <b>Share my GPU</b>. Your part appears here.</p><button class="b p act" data-do="vscode">Open VS Code</button>`
+    : `<h2>Your part</h2>${[['3.2 h', 'shared today'], ['41', 'credits today'], ['86 h', 'shared in total'], ['1,240', 'credits to use']].map(([n, t]) => `<div><div class="num">${n}</div><span class="dim">${t}</span></div>`).join('')}
+      <div class="act stack">${!build ? '<p>Your GPU helped to build vorqify Coder 2.</p>' : S.builder ? '<p><b>Your GPU is building Coder 2.</b> You earn the Model builder badge.</p><button class="b" data-do="builder">Go back to automatic</button>' : '<button class="b p" data-do="builder">Give my GPU to the new model</button>'}<span class="dim sm">Only you see this part.</span></div>`;
+}
+
+let H = [];
+function chart() {
+  H = history();
+  const net = NETS[S.net], svg = $('svg'), W = svg.clientWidth || 700, HT = 300, L = 40, R = 12, T = 12, B = 30;
+  $('ptitle').textContent = net.title;
+  $('plead').textContent = S.mod === 'done' ? 'Coder 2 is ready, so nothing is reserved. All the power is for answers until the next model starts.' : `${S.res}% of the power is reserved for vorqify Coder 2. Answers always keep at least half, so building a model never stops the people who are coding.`;
+  const raw = Math.max(...H.map(d => d.n)), step = [1, 2, 5, 10, 20, 50, 100, 200, 500].find(s => raw / s <= 4) || 1000, max = Math.ceil(raw / step) * step;
+  const x = i => L + i * (W - L - R) / (H.length - 1), y = v => T + (HT - T - B) * (1 - v / max);
+  const area = (lo, hi, c) => `<path d="M${H.map((d, i) => `${x(i)},${y(hi(d))}`).join('L')}L${H.map((d, i) => `${x(i)},${y(lo(d))}`).reverse().join('L')}Z" fill="var(${c})" stroke="var(--bg)" stroke-width="2"/>`;
+  let g = '';
+  for (let v = 0; v <= max; v += step) g += `<line x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}" stroke="var(--line)"/><text x="${L - 8}" y="${y(v) + 5}" text-anchor="end">${v}</text>`;
+  const every = W < 520 ? 10 : 5, last = H.length - 1;
+  H.forEach((d, i) => { if ((last - i) % every === 0) g += `<text x="${x(i)}" y="${HT - 6}" text-anchor="${i === last ? 'end' : i ? 'middle' : 'start'}">${d.l}</text>`; });
+  svg.setAttribute('viewBox', `0 0 ${W} ${HT}`);
+  svg.innerHTML = g + area(() => 0, d => d.a, '--ans') + area(d => d.a, d => d.a + d.b, '--new') + area(d => d.a + d.b, d => d.n, '--free') + (hover === null ? '' : `<line x1="${x(hover)}" x2="${x(hover)}" y1="${T}" y2="${HT - B}" stroke="var(--ink)" stroke-width="1.500"/>`);
+  const tip = $('tip'); tip.hidden = hover === null;
+  if (hover !== null) { const d = H[hover]; tip.innerHTML = `<p>${d.l}<b>${d.n} online</b></p><p class="a"><i class="key"></i>Answering<b>${d.a}</b></p><p class="n"><i class="key"></i>Building<b>${d.b}</b></p><p class="s"><i class="key"></i>Spare<b>${d.s}</b></p>`; const px = x(hover); tip.style.left = (px > W / 2 ? px - 202 : px + 12) + 'px'; }
+  $('tbl').innerHTML = '<thead><tr><th>Time</th><th>Answering</th><th>Building</th><th>Spare</th><th>Online</th></tr></thead>' + [...H].reverse().map(d => `<tr><td>${d.l}</td><td>${d.a}</td><td>${d.b}</td><td>${d.s}</td><td>${d.n}</td></tr>`).join('');
+  document.querySelectorAll('[data-range]').forEach(b => b.setAttribute('aria-pressed', +b.dataset.range === S.range));
+}
+
+function model() {
+  const cur = S.mod === 'done' ? V.c2 : V.c11, old = S.mod === 'done' ? V.c11 : V.c1, list = S.mod === 'done' ? [V.base, V.c1, V.c11, V.c2] : S.mod === 'fail' ? [V.base, V.c1, V.c11, V.bad] : [V.base, V.c1, V.c11];
+  $('mbox').innerHTML = `<div class="stack"><h2>In use now: vorqify ${cur.name}</h2><div class="num hero2">${pct(cur.ok, EXAM)}%</div>
+     <p>It solves <b>${cur.ok} of ${EXAM}</b> coding tasks in our exam. The last version solved ${old.ok}.</p>
+     <p class="dim sm">The exam is in Python, our first language. Each answer must pass the task’s own tests. The tasks stay secret, so a model can’t learn them by heart.</p></div>
+   <div class="stack"><h3>Every version’s score</h3><div class="bars">${list.map(v => `<div class="${v === cur ? 'now' : ''}"><div class="r"><span>${v.name}${v === cur ? ', in use' : v === V.bad ? ', not released' : ''}</span><b>${pct(v.ok, EXAM)}%</b></div><div class="bar"><i style="width:${100 * v.ok / EXAM}%"></i></div></div>`).join('')}</div></div>
+   <div style="grid-column:1/-1"><h3>What ${cur.name} is good at</h3><p class="dim sm" style="margin:4px 0 20px">The thin line is ${old.name}. We also show where a new version got worse.</p>
+     <div class="bars" style="grid-template-columns:repeat(auto-fit,minmax(min(260px,100%),1fr));gap:24px 40px">${AREAS.map(([t, n], i) => { const c = pct(cur.by[i], n), o = pct(old.by[i], n); return `<div class="now"><div class="r"><span>${t}</span><b>${c}%</b></div><div class="bar"><i style="width:${c}%"></i><u style="left:calc(${o}% - 1px)"></u></div><p class="dim sm" style="margin-top:8px">${c === o ? 'Same as before' : c > o ? `▲ ${c - o} points better` : `▼ ${o - c} points worse`}</p></div>`; }).join('')}</div></div>`;
+}
+
+const days = n => n < 1.5 ? 'about 1 day' : n < 60 ? `about ${Math.round(n)} days` : `about ${Math.round(n / 30)} months`;
+function build() {
+  const el = $('build'), net = NETS[S.net];
+  if (S.mod === 'done') { el.innerHTML = `<h2>vorqify Coder 2 is ready</h2><p class="lead">It solves 12 more exam tasks than Coder 1.1, so it’s now the model everyone uses. Members who helped to build it have the <b>Model builder</b> badge.</p><p class="lead dim">When we start the next model, its power and progress appear here.</p>`; return; }
+  const fail = S.mod === 'fail', goal = fail ? 4000 : GOAL, done = fail ? Math.round(net.solved * .3) : net.solved, p = 100 * done / goal;
+  const st = [['Solve practice tasks', `${fmt(done)} of ${fmt(goal)}${fail ? ' extra' : ''} solutions checked`, 'cur'], ['Train', 'The model learns from the working solutions', ''], ['Exam', `${EXAM} secret tasks`, ''], ['Release', 'Only if it’s better', '']];
+  el.innerHTML = `<h2>${fail ? 'Coder 2 wasn’t better, so we didn’t release it' : 'Being built now: vorqify Coder 2'}</h2>
+   <p class="lead">${fail ? 'Its first try solved 118 exam tasks, and Coder 1.1 solves 122. You keep the better model while the network makes more practice solutions.' : 'Shared GPUs write solutions to practice tasks, and tests check each one. The new model learns from those that work.'}</p>
+   <ol id="steps">${st.map(([t, d, c]) => `<li class="${c}" style="--w:${p}%"><h3>${t}</h3><p class="dim sm">${d}</p></li>`).join('')}</ol>
+   <div class="two" style="align-items:center"><div class="stack" style="gap:6px"><p class="dim">Practice solutions finished in</p><div class="num" id="eta" style="font-size:clamp(34px,4.500vw,52px)"></div><p id="etad" class="dim"></p></div>
+   <label class="stack" style="gap:4px"><b>What if more people joined?</b><input type="range" id="more" min="0" max="200" step="5" value="${S.more}"><span id="moret"></span></label></div>`;
+  eta();
+}
+function eta() {
+  if (!$('eta')) return;
+  const net = NETS[S.net], fail = S.mod === 'fail', left = fail ? 4000 - Math.round(net.solved * .3) : GOAL - net.solved, t = n => left / (n * S.res / 100 * PER_GPU);
+  $('eta').textContent = days(t(net.gpus + S.more));
+  $('etad').textContent = S.more ? `Instead of ${days(t(net.gpus))} with today’s ${net.gpus} GPUs.` : `With today’s ${net.gpus} GPUs.`;
+  $('moret').textContent = S.more ? `${S.more} more GPUs online` : 'Move to add GPUs';
+}
+function road() {
+  const d = S.mod === 'done';
+  $('road').innerHTML = [['done', 'Coder 1', 'Released', 'Our first model, tuned for Python.'], ['done', 'Coder 1.1', d ? 'Released' : 'In use now', 'Better at fixing bugs.'],
+    [d ? 'done' : 'cur', 'Coder 2', d ? 'In use now' : S.mod === 'fail' ? 'Second try' : 'Being built', 'Learns from thousands of checked solutions.'],
+    ['', 'A bigger model', 'Next', 'Too big for one card, so it’s split over many members’ GPUs.']].map(([c, t, s, x]) => `<li class="${c}"><span class="sm dim">${s}</span><h3>${t}</h3><p class="dim sm">${x}</p></li>`).join('');
+}
+
+function auth(v) {
+  const reg = v === 'register';
+  $('card').innerHTML = v === 'welcome' ? `<h1>${S.who === 'member' ? 'You’re logged in' : 'You’re registered'}</h1><p>Go back to VS Code to continue.</p><button class="b p" data-do="vscode">Open VS Code</button><a class="b" href="#top">See the dashboard</a>`
+   : `<h1>${reg ? 'Create your account' : 'Log in'}</h1><form id="f" novalidate><label>Email<input id="email" type="email" autocomplete="off" placeholder="you@example.com"></label><label>Password<input id="pass" type="password" autocomplete="off"></label>
+     ${reg ? `<div class="chk"><input type="checkbox" id="tick" ${S.tick ? 'checked' : ''}><span><label for="tick">I accept the</label> <button type="button" class="l" data-doc="agreement">user agreement</button> and have read the <button type="button" class="l" data-doc="privacy">privacy notice</button></span></div>` : ''}
+     <p class="err" role="alert" id="err"></p><button class="b p">${reg ? 'Register' : 'Log in'}</button></form>
+     <p>${reg ? 'Already have an account? <a href="#login">Log in</a>' : 'New to vorqify? <a href="#register">Register</a>'}</p><p class="dim sm">Prototype: nothing you type is sent. Don’t use a real password.</p>`;
+  if ($('email')) $('email').value = S.email;
+}
+let page = '';
+function route() {
+  const h = location.hash.slice(1), a = ['register', 'login', 'welcome'].includes(h);
+  $('main').hidden = a; $('auth').hidden = !a;
+  if (a) { auth(h); scrollTo(0, 0); } else if (page || h) { chart(); (h && h !== 'top' && $(h) || document.body).scrollIntoView(); }
+  page = a ? h : '';
+}
+const go = h => { if (location.hash === '#' + h) route(); else location.hash = h; };
+
+function draw() {
+  ['who', 'net', 'mod', 'res'].forEach(k => $(k).value = S[k]);
+  $('reslab').hidden = S.mod === 'done';
+  const inn = S.who !== 'visitor';
+  document.querySelectorAll('.in').forEach(e => e.hidden = !inn); document.querySelectorAll('.out').forEach(e => e.hidden = inn);
+  $('endt').textContent = inn ? 'Your GPU makes the next model come sooner.' : 'Bring your GPU. Every square counts.';
+  meter(); if (inn) you(); chart(); model(); build(); road();
+}
+const say = (t, html) => { $('dlgb').innerHTML = `<h2>${t}</h2>${html}<button class="b p" data-do="close">Close</button>`; if (!$('dlg').open) $('dlg').showModal(); };
+
+$('ctl').addEventListener('change', e => { const k = e.target.id; S[k] = k === 'res' ? +e.target.value : e.target.value; hover = null; draw(); if (k === 'who' && page) go('top'); });
+document.addEventListener('click', e => {
+  const b = e.target.closest('button,a'); if (!b) return;
+  const {do: act, doc, range, go: to} = b.dataset;
+  if (b.matches('a[href^="#"]')) { e.preventDefault(); go(b.getAttribute('href').slice(1)); }
+  if (to) go(to);
+  if (range) { S.range = +range; hover = null; chart(); }
+  if (doc) say(DOCS[doc][0], `<p><b>Placeholder for the prototype.</b> A lawyer must write or check the real text. It would cover:</p><ul>${DOCS[doc][1].map(t => `<li>${t}</li>`).join('')}</ul>`);
+  if (act === 'close') $('dlg').close();
+  if (act === 'logout') { S.who = 'visitor'; S.builder = false; draw(); go('top'); }
+  if (act === 'builder') { S.builder = !S.builder; draw(); }
+  if (act === 'vscode') say('Your editor would open now', '<p>On the real website this takes you back to VS Code. In this prototype, the VS Code screens are a separate page.</p>');
+});
+document.addEventListener('input', e => { if ($('err')) $('err').textContent = ''; if (e.target.id === 'more') { S.more = +e.target.value; eta(); } if (e.target.id === 'email') S.email = e.target.value; if (e.target.id === 'tick') S.tick = e.target.checked; });
+document.addEventListener('submit', e => {
+  e.preventDefault(); const reg = page === 'register';
+  const err = !/^\S+@\S+\.\S+$/.test(S.email) ? 'Enter your email address.' : !$('pass').value ? 'Enter a password.' : reg && !S.tick ? 'Tick the box to continue.' : '';
+  $('err').textContent = err; if (err) return;
+  S.who = reg ? 'new' : 'member'; S.email = ''; S.tick = false; draw(); go('welcome');
+});
+const at = i => { hover = Math.max(0, Math.min(H.length - 1, i)); chart(); };
+$('svg').addEventListener('pointermove', e => { const r = $('svg').getBoundingClientRect(); at(Math.round((e.clientX - r.left - 40) / (r.width - 52) * (H.length - 1))); });
+$('svg').addEventListener('pointerleave', () => { hover = null; chart(); });
+$('svg').addEventListener('blur', () => { hover = null; chart(); });
+$('svg').addEventListener('keydown', e => { const d = {ArrowLeft: -1, ArrowRight: 1}[e.key]; if (d) { e.preventDefault(); at((hover ?? H.length) + d); } });
+addEventListener('hashchange', route);
+let width = 0; const ro = new ResizeObserver(() => { const w = $('svg').clientWidth; if (w && w !== width) { width = w; chart(); } }); ro.observe($('svg'));
+// The real page would refresh once a minute. The prototype does it faster, so it can be seen.
+setInterval(() => { if (still.matches || page || document.hidden) return; S.wob = (Math.random() - .5) * .1; meter(); if (hover === null) chart(); }, 5000);
+
+function start(d) { Object.assign(S, d || {}); draw(); route(); }
+const hot = window.claude?.hot; hot?.snapshot?.(() => ({...S}));
+if (hot?.ready) hot.ready(start); else start(hot?.data);
+}
+</script>
+</body>
+</html>

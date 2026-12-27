@@ -2,7 +2,7 @@
 
 Last updated: 27 December 2026. The details of each step are in the [architecture](ARCHITECTURE.md), section 12.
 
-**Now:** yucelz approved the [clickable screens](../prototype/screens/README.md) (A6).
+**Now:** yucelz approved the [clickable screens](../prototype/screens/README.md) (A6). The [main page mock-up](../prototype/website/README.md) is ready to try (A7).
 
 **Next:** yucelz reads the architecture (A4). After that, coding can start with B1.
 
@@ -14,7 +14,7 @@ Last updated: 27 December 2026. The details of each step are in the [architectur
 | 4 | None | **yucelz:** read the architecture, then ask for changes or say "start" | A4 | `docs/ARCHITECTURE.md` | Free | yucelz says "start" | 👤 Waiting for yucelz |
 | 5 | None | Clickable screens with made-up data: side panel, sharing view and tray icon | A5 | `prototype/screens/` | 1 to 2 hours, free | Every screen can be clicked through in a browser | ✅ Done, sixth version after yucelz's comments |
 | 6 | A5 | **yucelz:** try the screens, then ask for changes or approve them | A6 | `prototype/screens/` | About 15 minutes, free | yucelz says the screens are right | ✅ Done |
-| 7 | A6 | Mock-up of the public dashboard: live GPU power and how it is used, the model being built with its progress and test scores, the roadmap, and a member's own part. A small meter in the VS Code panel | A7 | `prototype/screens/` | 1 to 2 hours, free | yucelz can click through it with made-up data and says it is right. The real one will be in `vorqify-website` | 🟢 Ready to start |
+| 7 | A6 | Mock-up of the public dashboard: live GPU power and how it is used, the model being built with its progress and test scores, the roadmap, and a member's own part. With a drawing of the small meter for the VS Code panel | A7 | `prototype/website/` | 1 to 2 hours, free | yucelz can click through it with made-up data and says it is right. The real one will be in `vorqify-website` | 👤 Waiting for yucelz to try it |
 | 8 | A4 | Try the current engine with the test router on Ubuntu | B1 | `prototype/` | 1 to 2 hours, free | We know which engine version to use | ⛔ Blocked |
 | 9 | B1 | Try the split engine on GitHub's Windows, without a GPU | B2 | `.github/workflows/` | 1 to 3 hours, inside GitHub's free amount | A tiny model in 8 parts answers on Windows | ⛔ Blocked |
 | 10 | A4 | Check that a program keeps running after VS Code closes | B3 | `prototype/` | About 1 hour, free | It works on Windows and Ubuntu | ⛔ Blocked |
