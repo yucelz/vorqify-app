@@ -80,6 +80,8 @@ export interface PanelState {
   file: { name: string; lines: string; sent: boolean; blocked: string } | null;
   /** Free questions left today. Null when we don't know. */
   left: { questions: number; limit: number; resetsAt: string } | null;
+  /** What the member's computers have earned. Null when we don't know. */
+  earned: Earned | null;
   sharing: ShownSharing;
 }
 
@@ -106,3 +108,16 @@ export type FromPanel =
   | { type: 'accept'; id: number }
   | { type: 'reject'; id: number }
   | { type: 'newFile'; id: number };
+
+/** What the member's computers have done. */
+export interface Earned {
+  credits: number;
+  /** They pay for nothing yet. */
+  trial: boolean;
+  /** For other members. */
+  answers: number;
+  tokens: number;
+  /** For the member's own questions, which earn nothing. */
+  own_answers: number;
+  own_tokens: number;
+}

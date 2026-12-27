@@ -1,8 +1,9 @@
 //! Takes questions from vorqify-server, if we hold the first part, and sends the
 //! answers of our engine back. The text is never saved or shown.
 
-use std::collections::VecDeque;
+use std::collections::{BTreeSet, VecDeque};
 use std::net::SocketAddr;
+use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime};
 
 use anyhow::{Context, Result, bail};
@@ -10,7 +11,7 @@ use reqwest::{Client, Url};
 use serde::Deserialize;
 use serde_json::json;
 use tokio::sync::mpsc::{Sender, UnboundedReceiver, UnboundedSender, channel, unbounded_channel};
-use tokio::sync::watch;
+use tokio::sync::{Mutex, oneshot, watch};
 use tokio::task::JoinSet;
 use tokio::time::{sleep, timeout};
 use vorqify_network::members::seconds;
@@ -20,12 +21,15 @@ use vorqify_network::questions::{
 use vorqify_network::{SecretKey, http};
 
 use crate::engine::model_name;
+use crate::router::Status;
 use crate::server;
 
 const FIRST_RETRY: Duration = Duration::from_millis(500);
 const LAST_RETRY: Duration = Duration::from_secs(10);
 /// Short problems are normal, for example until the server knows that we are ready.
 const PATIENCE: Duration = Duration::from_secs(5);
+/// So long the router may take to show a new question.
+const APPEARS_WITHIN: Duration = Duration::from_secs(20);
 /// One word is a few letters, so a longer line is not from a working engine.
 const LONGEST_LINE: usize = 1024 * 1024;
 
@@ -33,7 +37,62 @@ const LONGEST_LINE: usize = 1024 * 1024;
 enum Piece {
     /// One token.
     Text(String),
+    /// It has read so many tokens of the question.
+    Read(u32),
     End(Progress),
+}
+
+/// Finds out which computers work on an answer. The engine does not tell us which question
+/// of the router is which of the server, so we start one after the other, and look which
+/// new one the router shows.
+#[derive(Clone)]
+struct Paths {
+    router: watch::Receiver<Status>,
+    starting: Arc<Mutex<()>>,
+}
+
+impl Paths {
+    /// Start the work, and send the path to `path` whenever it changes, until the work ends.
+    async fn follow(mut self, path: watch::Sender<Vec<String>>, start: impl FnOnce()) {
+        let number = {
+            let _only_one = self.starting.lock().await;
+            let numbers = |status: &Status| -> BTreeSet<u64> {
+                status.questions.iter().map(|q| q.request).collect()
+            };
+            let before = numbers(&self.router.borrow_and_update());
+            start();
+            let new = self.router.wait_for(|now| !numbers(now).is_subset(&before));
+            match timeout(APPEARS_WITHIN, new).await {
+                Ok(Ok(now)) => {
+                    let mut new = numbers(&now)
+                        .difference(&before)
+                        .copied()
+                        .collect::<Vec<_>>();
+                    // Two at once must not happen. If so, nobody knows which is ours.
+                    if new.len() == 1 { new.pop() } else { None }
+                }
+                _ => None,
+            }
+        };
+        let Some(number) = number else { return };
+        loop {
+            {
+                let now = self.router.borrow_and_update();
+                if let Some(ours) = now.questions.iter().find(|q| q.request == number) {
+                    path.send_if_modified(|path| {
+                        let differs = *path != ours.path && !ours.path.is_empty();
+                        if differs {
+                            path.clone_from(&ours.path);
+                        }
+                        differs
+                    });
+                }
+            }
+            if self.router.changed().await.is_err() {
+                return;
+            }
+        }
+    }
 }
 
 /// Answer every question that the server has for us. When `leave` becomes true, finish
@@ -42,12 +101,17 @@ pub async fn serve(
     server: Url,
     me: SecretKey,
     engine: SocketAddr,
+    router: watch::Receiver<Status>,
     mut leave: watch::Receiver<bool>,
 ) {
+    let paths = Paths {
+        router,
+        starting: Arc::default(),
+    };
     // Every running answer holds a sender.
     let (running, mut finished) = channel::<()>(1);
     tokio::select! {
-        () = answer_all(server, me, engine, &running) => {}
+        () = answer_all(server, me, engine, paths, &running) => {}
         // The server gives a question that we miss here to another computer.
         Ok(_) = leave.wait_for(|leave| *leave) => {}
     }
@@ -55,7 +119,13 @@ pub async fn serve(
     finished.recv().await;
 }
 
-async fn answer_all(server: Url, me: SecretKey, engine: SocketAddr, running: &Sender<()>) {
+async fn answer_all(
+    server: Url,
+    me: SecretKey,
+    engine: SocketAddr,
+    paths: Paths,
+    running: &Sender<()>,
+) {
     let (mut retry, mut reported) = (FIRST_RETRY, false);
     let mut failing_since = None;
     loop {
@@ -65,7 +135,8 @@ async fn answer_all(server: Url, me: SecretKey, engine: SocketAddr, running: &Se
                 (retry, reported, failing_since) = (FIRST_RETRY, false, None);
                 if let Some(question) = question {
                     // It ends by itself when the engine stops.
-                    let answer = answer(server.clone(), me.clone(), engine, question);
+                    let answer =
+                        answer(server.clone(), me.clone(), engine, paths.clone(), question);
                     let running = running.clone();
                     tokio::spawn(async move {
                         answer.await;
@@ -94,11 +165,16 @@ async fn fetch(server: &Url, me: &SecretKey) -> Result<Option<Question>> {
     server::post(&server.join("question")?, &request).await
 }
 
-async fn answer(server: Url, me: SecretKey, engine: SocketAddr, question: Question) {
+async fn answer(server: Url, me: SecretKey, engine: SocketAddr, paths: Paths, question: Question) {
     let id = question.id.clone();
     let (pieces, said) = unbounded_channel();
+    let (start, started) = oneshot::channel();
+    let path = watch::Sender::new(Vec::new());
+    let shown = path.subscribe();
     let mut work = JoinSet::new(); // ends with this function
+    work.spawn(paths.follow(path, || _ = start.send(())));
     work.spawn(async move {
+        let _ = started.await;
         let end = ask(engine, &question, &pieces).await;
         let end = end.unwrap_or_else(|error| {
             eprintln!("The engine could not finish an answer: {error:#}");
@@ -106,7 +182,7 @@ async fn answer(server: Url, me: SecretKey, engine: SocketAddr, question: Questi
         });
         let _ = pieces.send(Piece::End(end)); // fails if nobody waits any more
     });
-    if let Err(error) = pass_on(&server, &me, id, said).await {
+    if let Err(error) = pass_on(&server, &me, id, said, shown).await {
         eprintln!("Cannot send an answer: {error:#}");
     }
 }
@@ -117,6 +193,7 @@ async fn pass_on(
     me: &SecretKey,
     question: String,
     mut said: UnboundedReceiver<Piece>,
+    path: watch::Receiver<Vec<String>>,
 ) -> Result<()> {
     let url = server.join("answer")?;
     let mut client = server::client(&url)?;
@@ -129,6 +206,8 @@ async fn pass_on(
         number: 0,
         text: String::new(),
         tokens: 0,
+        read: 0,
+        path: Vec::new(),
         state: Progress::Working,
     };
     loop {
@@ -137,7 +216,8 @@ async fn pass_on(
         }
         update.number += 1;
         update.text.clear();
-        update.tokens = 0;
+        (update.tokens, update.read) = (0, 0);
+        update.path.clear();
         if waiting.is_empty() {
             match timeout(UPDATE_EVERY, said.recv()).await {
                 Ok(piece) => waiting.extend(piece),
@@ -153,6 +233,7 @@ async fn pass_on(
                     update.text += &text;
                     update.tokens += 1;
                 }
+                Piece::Read(tokens) => update.read = tokens,
                 Piece::Text(text) if text.len() > MOST_TEXT => update.state = Progress::Lost,
                 Piece::Text(_) => {
                     waiting.push_front(piece); // in the next update
@@ -167,6 +248,7 @@ async fn pass_on(
                 Piece::End(state) => update.state = state,
             }
         }
+        update.path.clone_from(&path.borrow());
     }
 }
 
@@ -198,7 +280,12 @@ async fn ask(
     struct Line {
         #[serde(default)]
         choices: Vec<Choice>,
+        usage: Option<Usage>,
         error: Option<serde::de::IgnoredAny>,
+    }
+    #[derive(Deserialize)]
+    struct Usage {
+        prompt_tokens: u32,
     }
     #[derive(Deserialize)]
     struct Choice {
@@ -212,6 +299,7 @@ async fn ask(
         "max_tokens": question.max_tokens,
         "temperature": question.temperature,
         "stream": true,
+        "stream_options": { "include_usage": true },
     });
     let client: Client = http::client(&url)?.build()?;
     let request = client.post(url).header("content-type", "application/json");
@@ -246,6 +334,9 @@ async fn ask(
                 .context("its answer makes no sense")?;
             if line.error.is_some() {
                 bail!("it stopped in the middle");
+            }
+            if let Some(usage) = line.usage {
+                pieces.send(Piece::Read(usage.prompt_tokens))?;
             }
             for choice in line.choices {
                 if let Some(text) = choice.text.filter(|text| !text.is_empty()) {

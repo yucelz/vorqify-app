@@ -27,7 +27,13 @@ export class Panel implements vscode.WebviewViewProvider {
     this.sharing = sharing;
     login.onDidChange(() => this.draw());
     chat.onDidChange(() => this.draw());
-    sharing.onDidChange(() => this.draw());
+    let questions = 0;
+    sharing.onDidChange(() => {
+      this.draw();
+      // The server writes the work down when the answer is over.
+      if (questions && !sharing.shown.questions) setTimeout(() => void chat.count(), 1000);
+      questions = sharing.shown.questions;
+    });
   }
 
   resolveWebviewView(view: vscode.WebviewView) {
@@ -62,7 +68,7 @@ export class Panel implements vscode.WebviewViewProvider {
     else view = 'main';
     return {
       view, tab: this.tab, email: member?.email ?? '', notice: this.problem || notice, loggingIn: working,
-      messages: member ? this.chat.messages : [], busy: this.chat.busy, file: this.chat.file, left: this.chat.left,
+      messages: member ? this.chat.messages : [], busy: this.chat.busy, file: this.chat.file, left: this.chat.left, earned: this.chat.earned,
       sharing: this.sharing.shown,
     };
   }
@@ -104,7 +110,10 @@ export class Panel implements vscode.WebviewViewProvider {
       case 'pauseSharing': this.sharing.pause(message.pause); break;
       case 'sharingMode': this.sharing.setMode(message.mode); break;
       case 'agreed': await this.remember('agreed'); break;
-      case 'tab': this.tab = message.tab; break;
+      case 'tab':
+        this.tab = message.tab;
+        if (message.tab === 'share') void this.chat.count();
+        break;
       case 'ask': {
         if (this.state.view !== 'main') break;
         this.problem = await this.chat.ask(message.text);

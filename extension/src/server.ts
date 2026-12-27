@@ -1,4 +1,5 @@
 /** Talks to vorqify-server. */
+import type { Earned } from './protocol.ts';
 import { createHash, randomBytes } from 'node:crypto';
 
 export interface Member {
@@ -108,6 +109,7 @@ export interface Usage {
   limit: number;
   /** When the count starts again, such as 2026-12-28T00:00:00Z. */
   resets_at: string;
+  earned?: Earned;
 }
 
 export const getUsage = (server: string, key: string) => ask<Usage>(server, '/v1/usage', { key });

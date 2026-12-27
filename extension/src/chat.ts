@@ -84,8 +84,13 @@ export class Chat implements vscode.Disposable {
     return { questions: newDay ? limit : Math.max(0, limit - asked), limit, resetsAt: resets_at };
   }
 
+  /** What the member's computers have earned, if we know it. */
+  get earned(): PanelState['earned'] {
+    return this.usage?.earned ?? null;
+  }
+
   /** Asks the server, because questions from other computers count too. */
-  private async count() {
+  async count() {
     const member = this.usageOf;
     const connection = member ? await this.login.connection() : null;
     if (!connection) return;

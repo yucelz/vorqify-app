@@ -60,7 +60,19 @@ pub struct Update {
     pub text: String,
     /// How many tokens they are.
     pub tokens: u32,
+    /// How many tokens of the question it has read, once it knows. Only in one update.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub read: u32,
+    /// The IDs of the computers that worked on these words, one for each part, with this
+    /// one first. Empty if it does not know.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub path: Vec<String>,
     pub state: Progress,
+}
+
+#[expect(clippy::trivially_copy_pass_by_ref, reason = "serde wants it so")]
+fn is_zero(number: &u32) -> bool {
+    *number == 0
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -137,6 +149,8 @@ mod tests {
             number: 0,
             text: "Hello".into(),
             tokens: 1,
+            read: 0,
+            path: Vec::new(),
             state: Progress::Working,
         };
         let signed = update.sign(&me).unwrap();

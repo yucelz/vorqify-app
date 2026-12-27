@@ -761,7 +761,8 @@ impl Agent {
                         let server = self.sharing.server.clone();
                         let (key, leave) = (self.key.clone(), self.leave.clone());
                         self.working.send_modify(|w| w.answers = true);
-                        questions::serve(server, key, ports.answers, leave).await;
+                        let status = status.subscribe();
+                        questions::serve(server, key, ports.answers, status, leave).await;
                         self.working.send_modify(|w| w.answers = false);
                     }
                     std::future::pending().await

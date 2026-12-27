@@ -86,7 +86,7 @@ const terms = (): Child[] => [
 /** Why to share, and the button. */
 function intro({ card, message }: ShownSharing): Child[] {
   return [
-    p(`Your ${card} can run a part of a big model for other members. Later, its work will earn you credits that never expire, and move you forward in the queue. This test version has no credits yet.`),
+    p(`Your ${card} can run a part of a big model for other members. Later, its work will earn you credits that never expire, and move you forward in the queue. This test version only counts trial credits, which pay for nothing yet.`),
     p('Sharing uses only your GPU. vorqify doesn’t open your personal files.', 'note'),
     button('Share my GPU', { type: 'share' }, 'primary huge'),
     message && p(message, 'bad'),
@@ -178,6 +178,16 @@ function sharing(shown: ShownSharing): Child[] {
   ];
 }
 
+function earned({ earned: work, sharing: { state } }: PanelState): Child {
+  if (!work || (state === 'off' && !work.answers && !work.own_answers)) return null;
+  const answers = (count: number) => `${count.toLocaleString()} ${count === 1 ? 'answer' : 'answers'}`;
+  return el('div', { class: 'box' },
+    el('h3', {}, `${work.trial ? 'Trial credits' : 'Credits'}: ${work.credits.toLocaleString(undefined, { maximumFractionDigits: 2 })}`),
+    p(`Your computers worked on ${answers(work.answers)} for other members.`),
+    !!work.own_answers && p(`They also worked on ${answers(work.own_answers)} for yourself. Your own questions earn nothing.`, 'dim'),
+    work.trial && p('This is a trial. These credits pay for nothing yet, and the rules can still change.', 'dim small'));
+}
+
 const offer = ({ sharing }: PanelState): Child[] => [
   el('h2', {}, 'Share your GPU and get more from vorqify'),
   ...intro(sharing),
@@ -214,7 +224,7 @@ function message({ id, question, sent, answer, state, note, model, change, newCo
 }
 
 function main(state: PanelState): Child[] {
-  if (state.tab === 'share') return [el('h2', {}, 'Share my GPU'), ...sharing(state.sharing)];
+  if (state.tab === 'share') return [el('h2', {}, 'Share my GPU'), ...sharing(state.sharing), earned(state)];
   if (state.messages.length) return state.messages.map(message);
   return [
     el('h2', {}, 'Write code as you always do'),
