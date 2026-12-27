@@ -127,7 +127,7 @@ For the 80B model, each token sends about 8 KB from one computer to the next, or
 
 ## 7. Test results so far
 
-Both tests used a tiny model (SmolLM2 135M) on one computer **without GPUs**, with a simulated delay of 30 ms per trip. The engine was Skippy 0.80.0. The numbers in this section are **measured**, unless marked as an estimate.
+The first two tests used a tiny model (SmolLM2 135M) on one computer **without GPUs**, with a simulated delay of 30 ms per trip. The engine was Skippy 0.80.0. The numbers in this section are **measured**, unless marked as an estimate.
 
 ### Splitting, one copy of each part
 
@@ -159,6 +159,19 @@ Longest pause, with the links set to feel like the 80B model on a 20 Mbit/s uplo
 
 We repeated the three-copy tests with the tidied router in [prototype/](../prototype/README.md). Every answer finished, and the pauses were about the same, from 0.1 seconds longer to 1.3 seconds shorter. The wording changed in 2 of 4 tries after losing the first part, as before.
 
+### The 80B on three real GPUs
+
+Three rented RTX 3090 class cards, each in a different country, ran Qwen3-Coder-Next with unmodified Mesh LLM 0.81.0. Round trips were 45 to 73 ms. There were no copies and no router.
+
+| | Measured |
+|---|---|
+| One question | 9.6 to 11.9 tokens a second |
+| Six questions at once, total | 31 to 33, about 3.0 to 3.3 times more |
+| First word after an 8,000-token input | 3.3 s |
+| GPUs busy with six questions | about 10% |
+
+The network wait sets the speed, not the GPUs. More than six questions at once never loaded, so that is still open. These machines had much faster connections than most homes. Details, limits and scripts are in [prototype/gpu-test/](../prototype/gpu-test/README.md).
+
 ### Known weak spots
 
 1. **Long conversations pause longer.** We estimate 13 seconds or more at 8,000 tokens. A second computer that follows along from the start could avoid most of the wait, but doubles the work for that part.
@@ -167,14 +180,14 @@ We repeated the three-copy tests with the tidied router in [prototype/](../proto
 
 ### Not tested yet
 
-Any real GPU, any real home connection or router, uneven delay, and the 80B model. The speeds above will change on real GPUs.
+Any real home connection or router, more than six questions at once on the 80B, and losing a computer while real GPUs are answering.
 
 ## 8. Next validation steps
 
 | Step | What | Pass |
 |---|---|---|
 | 1 (done) | Move the test router into this project and tidy it | The tests with three copies in section 7 pass from here |
-| 2 | 80B split over 3 GPUs in different cities | 7 tokens a second for one question, and 3 times more in total with many |
+| 2 (done, both goals met) | 80B split over 3 GPUs in different cities | 7 tokens a second for one question, and 3 times more in total with many |
 | 3 | The same with 6 GPUs, two copies of each part | Answers continue after losing any part except the first, with a pause under 10 seconds at 1,500 tokens |
 
 The test router is written in Python. It is a throwaway prototype and will be rewritten in Rust.

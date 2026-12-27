@@ -8,5 +8,6 @@ vorqify-app will let many computers run an AI model that is too big for one of t
 
 - [Architecture](docs/ARCHITECTURE.md): how it works, what we measured, and what is still unproven.
 - [Test router](prototype/README.md): a Python prototype that shows answers surviving lost computers. The real router will be written in Rust.
+- [80B test](prototype/gpu-test/README.md): an 80B model running across three countries, with speeds and limits.
 
 License: [Apache 2.0](LICENSE)
