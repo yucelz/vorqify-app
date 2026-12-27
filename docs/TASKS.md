@@ -4,7 +4,7 @@ Last updated: 27 December 2026. The details of each step are in the [architectur
 
 **Now:** the first test version of the VS Code extension works in the real VS Code on Linux: register or log in on the website, ask about a file, accept or reject the change. A small model answers through our router. Sharing is not in it yet.
 
-**Next:** yucelz tries the extension (G5, [steps](../tests/local/README.md)). Then: prepare a model in separate parts (B4), which the agent (E1) needs. B3 is also ready. Windows checks wait until the extension works on Ubuntu.
+**Next:** yucelz tries the extension (G5, [steps](../tests/local/README.md)). Then: the agent (E1), which downloads one part, starts the engine and joins a group. B3 is also ready. Windows checks wait until the extension works on Ubuntu.
 
 | Order | Blocker | Task | Row | Where | Time / cost (estimate) | Done when | Status |
 |---|---|---|---|---|---|---|---|
@@ -18,7 +18,7 @@ Last updated: 27 December 2026. The details of each step are in the [architectur
 | 8 | A4 | Try the current engine with the test router on Ubuntu | B1 | `prototype/` | 1 to 2 hours, free | We know which engine version to use | ✅ Done, we use Skippy 0.80.18 |
 | 9 | B1 | **yucelz:** run the engine test on the Ubuntu computer's GTX 1660 Ti, with `bash gpu_check.sh` | B5 | `prototype/gpu_check.sh` | About 10 minutes, free | A small split model answers on the GPU, and survives losing a part | ✅ Done, every answer finished |
 | 10 | A4 | Check that a program keeps running after VS Code closes | B3 | `prototype/` | About 1 hour, free | It works on Ubuntu. Windows is checked in G3 | 🟢 Ready to start |
-| 11 | B1 | Prepare a model in separate parts | B4 | `prototype/` | 1 to 2 hours, free with the tiny model | A computer downloads only its own part | 🟢 Ready to start |
+| 11 | B1 | Prepare a model in separate parts | B4 | `crates/model/` | 1 to 2 hours, free with the tiny model | A computer downloads only its own part | ✅ Done, same answers as with the whole model. Not tried on the 80B yet |
 | 12 | B1 | Path choice in Rust | C1 | `crates/router/` | About 1 hour, free | It finds the best path in every simulated group | ✅ Done, right in 3,000 of 3,000 groups |
 | 13 | C1 | Recovery in Rust | C2 | `crates/router/`, `crates/engine/`, `crates/agent/` | 2 to 4 hours, free | It passes all the Python router's tests, and thousands of simulated losses. If the first part leaves, the user sees no error | ✅ Done, every answer right after more than 80,000 simulated losses |
 | 14 | C2 | Move the saved data of running questions from memory to encrypted files | C3 | `crates/router/`, `crates/agent/` | 1 to 2 hours, free | Long conversations use little memory, and a left-over file cannot be read | ✅ Done, 262 MB of data needs 10 MB of memory |
@@ -26,7 +26,7 @@ Last updated: 27 December 2026. The details of each step are in the [architectur
 | 16 | C2 | Encrypted connections and computer keys | D1 | `crates/network/` | 2 to 3 hours, free | Two routers connect, and a stranger is refused | ✅ Done, all failure tests pass with encrypted connections |
 | 17 | D1 | Signed member list, with a stand-in server | D2 | `crates/network/`, `tests/` | 1 to 2 hours, free | A removed member is refused within 10 minutes | ✅ Done, cut off after 0.2 seconds in the test |
 | 18 | D1 | **yucelz:** home test between the Ubuntu computer and the MacBook, first in one Wi-Fi, then with the MacBook on a phone hotspot. One command on each | D3 | `tests/home/` | About 30 minutes, free | A tiny model answers across both, and continues when the MacBook leaves | ✅ Done, 1.0 s pause when the MacBook left |
-| 19 | B4, D2 | Agent: checks with the memory minimum and speed test, download, start and stop the engine | E1 | `crates/agent/` | 2 to 4 hours, free | A new computer joins with one command on Ubuntu | ⛔ Blocked |
+| 19 | B4, D2 | Agent: checks with the memory minimum and speed test, download, start and stop the engine | E1 | `crates/agent/` | 2 to 4 hours, free | A new computer joins with one command on Ubuntu | 🟢 Ready to start |
 | 20 | E1 | Pause, the two sharing choices (when away, or always), and slowing down when the internet is busy | E2 | `crates/agent/` | 1 to 3 hours, free | The GPU memory is free within 2 seconds of *Stop*, or of the owner coming back | ⛔ Blocked |
 | 21 | E1 | Lock the sharing program away from personal files, first on Ubuntu with the GPU | E3 | `crates/agent/` | 2 to 4 hours, free if a member's NVIDIA card is available | The engine answers on the GPU, and opening a personal file is refused | ⛔ Blocked |
 | 22 | E1 | **yucelz:** approve the exact price of the 6 GPU test | F1 | Project chat | Price comes first | yucelz says yes to the price | ⛔ Blocked |

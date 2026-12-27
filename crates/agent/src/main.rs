@@ -9,9 +9,11 @@ mod server;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Result, bail};
+use vorqify_model::SignedModel;
 
 const USAGE: &str = "\
 Usage: vorqify-agent router --config FILE [--group FILE] [--events FILE]
+       vorqify-agent download --model FILE --maker KEY --part NUMBER --to FILE
        vorqify-agent key FILE
 
 router  Runs the router of this computer.
@@ -20,6 +22,12 @@ router  Runs the router of this computer.
   --group FILE    only for tests: the members of the group, without a server
   --events FILE   add one JSON line to this file for everything worth knowing
   Both files are described in crates/agent/src/router.rs.
+
+download  Gets one part of a model, or what is missing of it, and checks it.
+  --model FILE    the signed description of the model
+  --maker KEY     the public key that must have signed it
+  --part NUMBER   counted from 0
+  --to FILE       the model file. Everything outside this part stays empty.
 
 key     Shows the public key of this computer. Makes a new secret key in FILE if
         there is none. The secret key must never leave this computer.";
@@ -35,11 +43,39 @@ fn main() -> Result<()> {
             );
             Ok(())
         }
+        [
+            "download",
+            "--model",
+            model,
+            "--maker",
+            maker,
+            "--part",
+            part,
+            "--to",
+            file,
+        ] => {
+            let model: SignedModel = serde_json::from_slice(&std::fs::read(model)?)?;
+            let model = model.open(&maker.parse()?)?;
+            let part = part.parse()?;
+            let work = vorqify_model::download(&model, part, Path::new(file), show_progress());
+            tokio::runtime::Runtime::new()?.block_on(work)
+        }
         ["router", ref options @ ..] => {
             let options = parse(options)?;
             tokio::runtime::Runtime::new()?.block_on(router::run(options))
         }
         _ => bail!("{USAGE}"),
+    }
+}
+
+/// A line for every percent.
+fn show_progress() -> impl FnMut(u64, u64) {
+    let mut shown = None;
+    move |done, total| {
+        let percent = done * 100 / total.max(1);
+        if shown.replace(percent) != Some(percent) {
+            println!("{percent}% of {} MB", total / 1_000_000);
+        }
     }
 }
 

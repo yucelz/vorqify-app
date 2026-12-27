@@ -8,16 +8,18 @@ use std::net::SocketAddr;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use anyhow::{Context, Result, bail};
-use iroh::{PublicKey, SecretKey, Signature};
+use iroh::{PublicKey, SecretKey};
 use serde::{Deserialize, Serialize};
+
+use crate::signature::{sign, verify};
 
 /// No list is accepted for longer than this, whatever the server says.
 pub const LONGEST: Duration = Duration::from_secs(600);
 /// The clocks of two computers may differ by this much.
 const CLOCKS_DIFFER: Duration = Duration::from_secs(120);
-/// Signatures for one purpose must be useless for any other.
-const LIST: &str = "vorqify member list 1\n";
-const REQUEST: &str = "vorqify member list request 1\n";
+/// What we sign.
+const LIST: &str = "vorqify member list 1";
+const REQUEST: &str = "vorqify member list request 1";
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct MemberList {
@@ -117,30 +119,6 @@ pub fn seconds(time: SystemTime) -> u64 {
     time.duration_since(UNIX_EPOCH)
         .unwrap_or_default()
         .as_secs()
-}
-
-fn sign(key: &SecretKey, purpose: &str, text: &str) -> String {
-    let signature = key.sign(format!("{purpose}{text}").as_bytes());
-    signature
-        .to_bytes()
-        .iter()
-        .map(|b| format!("{b:02x}"))
-        .collect()
-}
-
-fn verify(key: &PublicKey, purpose: &str, text: &str, signature: &str) -> Result<()> {
-    let signature = from_hex(signature).context("the signature is damaged")?;
-    key.verify(format!("{purpose}{text}").as_bytes(), &signature)
-        .context("the signature is wrong")
-}
-
-fn from_hex(text: &str) -> Option<Signature> {
-    if text.len() != 2 * Signature::LENGTH || !text.is_ascii() {
-        return None;
-    }
-    let byte = |i: usize| u8::from_str_radix(text.get(2 * i..2 * i + 2)?, 16).ok();
-    let bytes: Vec<u8> = (0..Signature::LENGTH).map(byte).collect::<Option<_>>()?;
-    Signature::try_from(bytes.as_slice()).ok()
 }
 
 #[cfg(test)]

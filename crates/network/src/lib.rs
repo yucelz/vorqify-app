@@ -11,8 +11,10 @@
 //! [iroh](https://docs.rs/iroh) finds the way to the other computer: directly where
 //! possible, and through a relay until then. A relay sees only encrypted data.
 
+pub mod http;
 mod key;
 pub mod members;
+pub mod signature;
 mod wire;
 
 use std::collections::BTreeMap;

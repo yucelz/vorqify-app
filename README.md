@@ -12,6 +12,7 @@ vorqify-app will let many computers run an AI model that is too big for one of t
 - [Website](https://github.com/yucelz/vorqify-website/tree/dev): the main page with the public dashboard, in its own project.
 - [VS Code extension](extension/README.md): log in, ask for code, and accept or reject the change. [How to try it](tests/local/README.md).
 - [Router](crates/router/src/lib.rs): chooses the computers for each question, and replaces those that leave. In Rust.
+- [Model parts](crates/model/src/lib.rs): downloads only the part of a model that a computer needs. In Rust.
 - [Test router](prototype/README.md): the first version in Python, and the tests with the real engine.
 - [Home test](tests/home/README.md): one model over two real computers.
 - [80B test](prototype/gpu-test/README.md): an 80B model running across three countries, with speeds and limits.

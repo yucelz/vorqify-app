@@ -12,6 +12,7 @@ It splits a tiny model into 8 parts, runs 3 copies of each part on one computer,
 | `test_router.py` | Quick tests with a stand-in engine, nothing to install |
 | `cluster.py` | Starts and stops the real engine, 24 processes and the router |
 | `failure_tests.py` | Tests with the real engine and a tiny model |
+| `parts_test.py` | Downloads every part of a model by itself, and compares the answers |
 | `gpu_check.sh` | Tests a small split model on this computer's NVIDIA card, with one command |
 | `gpu_check.py` | The test that `gpu_check.sh` runs |
 
@@ -67,6 +68,8 @@ This tests the router in Python. To test the real one, build it first and name i
 
     cargo build --release --bins --examples --manifest-path ../Cargo.toml
     export VORQIFY_AGENT=../target/release/vorqify-agent
+
+    python3 parts_test.py /path/to/smol135.gguf   # less than 1 minute
 
 To try it by hand, run `python3 cluster.py up`. Each copy of the first part then answers on its own port, 9337 to 9339, at `/v1/completions`. Stop it with `python3 cluster.py down`.
 

@@ -3935,13 +3935,13 @@ name = "vorqify-agent"
 version = "0.1.0"
 dependencies = [
  "anyhow",
- "iroh-relay",
  "reqwest",
  "ring",
  "serde",
  "serde_json",
  "tokio",
  "vorqify-engine",
+ "vorqify-model",
  "vorqify-network",
  "vorqify-router",
 ]
@@ -3955,6 +3955,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "vorqify-model"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "reqwest",
+ "ring",
+ "serde",
+ "serde_json",
+ "tokio",
+ "vorqify-network",
+]
+
+[[package]]
 name = "vorqify-network"
 version = "0.1.0"
 dependencies = [
@@ -3962,6 +3975,7 @@ dependencies = [
  "iroh",
  "iroh-relay",
  "postcard",
+ "reqwest",
  "serde",
  "serde_json",
  "tokio",

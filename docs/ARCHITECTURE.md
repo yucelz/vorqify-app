@@ -1,6 +1,6 @@
 # vorqify-app architecture
 
-Version 1.15, 27 December 2026. New in 1.15: saved data is in encrypted files, not in memory (sections 5.5 and 14). New in 1.14: the first test version of the extension, with login and code chat (sections 8.2 and 12). New in 1.13: the server's signed list of members (sections 6.2, 9 and 14). New in 1.12: a model answered across two real computers (section 14). New in 1.11: connections between computers are encrypted, and each computer has its own key (sections 6.2, 7 and 14). New in 1.10: the router exists in Rust and passed its tests (sections 5, 12 and 14), and the Mac has an Intel processor (sections 2 and 11). New in 1.9: results of losing parts on a real GPU (section 14). New in 1.8: the engine version is chosen, and Windows checks move to step 6 (sections 4, 11, 12 and 14). New in 1.7: the extension's code is in this project, and the website gets its own project (section 12). New in 1.6: two simple sharing choices instead of a power limit and hours, a minimum for sharing, and credits only for work done (section 8.5). New in 1.5: internet addresses are never shown, members and computers have random IDs (section 6.4), and members who do not share have a free daily limit (section 8.1). New in 1.4: members register and log in on the vorqify website, with no invitations (section 8.2). New in 1.3: a plan to lock the sharing program away from personal files (section 6.4). New in 1.2, after yucelz tried the [clickable screens](../prototype/screens/README.md): the extension asks about sharing right after sign-in, the warning before coding is one line, and there is no internet limit (sections 6 and 8). New in 1.1: members install only the VS Code extension. This version is for reading and approval before any app code is written.
+Version 1.16, 27 December 2026. New in 1.16: a computer downloads only its own part of a model, and we do not have to publish model files (sections 8.2, 12 and 14). New in 1.15: saved data is in encrypted files, not in memory (sections 5.5 and 14). New in 1.14: the first test version of the extension, with login and code chat (sections 8.2 and 12). New in 1.13: the server's signed list of members (sections 6.2, 9 and 14). New in 1.12: a model answered across two real computers (section 14). New in 1.11: connections between computers are encrypted, and each computer has its own key (sections 6.2, 7 and 14). New in 1.10: the router exists in Rust and passed its tests (sections 5, 12 and 14), and the Mac has an Intel processor (sections 2 and 11). New in 1.9: results of losing parts on a real GPU (section 14). New in 1.8: the engine version is chosen, and Windows checks move to step 6 (sections 4, 11, 12 and 14). New in 1.7: the extension's code is in this project, and the website gets its own project (section 12). New in 1.6: two simple sharing choices instead of a power limit and hours, a minimum for sharing, and credits only for work done (section 8.5). New in 1.5: internet addresses are never shown, members and computers have random IDs (section 6.4), and members who do not share have a free daily limit (section 8.1). New in 1.4: members register and log in on the vorqify website, with no invitations (section 8.2). New in 1.3: a plan to lock the sharing program away from personal files (section 6.4). New in 1.2, after yucelz tried the [clickable screens](../prototype/screens/README.md): the extension asks about sharing right after sign-in, the warning before coding is one line, and there is no internet limit (sections 6 and 8). New in 1.1: members install only the VS Code extension. This version is for reading and approval before any app code is written.
 
 - **Decided** means yucelz chose it.
 - **Measured** means we tested it ourselves.
@@ -309,7 +309,7 @@ The app does not show or log questions, but a member can change their own copy o
 | A stranger connects | Only approved keys are accepted, and all connections are encrypted |
 | Anyone can register, so a bad member can too | A new computer first gets test questions with known answers, and its work is checked more often (proposed). Accounts can be blocked |
 | A member sends broken data to crash or take over an engine | The router checks the type, size and order of each message first. The engine runs with as few permissions as each system allows |
-| Someone changes a model file | Every file's fingerprint is in a signed list |
+| Someone changes a model file | The fingerprint of every piece is in a signed description (section 8.2) |
 | Someone changes the app | The Marketplace signs the extension, and VS Code checks it. The agent checks our own signature on the engine. Our signing key is not kept on GitHub or on the server |
 | A member returns wrong results | The server sends test questions with known answers through different paths, and repeats some work on other computers |
 | The model writes harmful code | **The app never runs code that a model writes** |
@@ -434,7 +434,9 @@ The website is its own project, `vorqify-website`, and has the pages for email c
 6. **Download** only that part. It can stop and continue. For the 80B, an 8 GB card needs about 6 GB.
 7. **Load and test** one question, then join the group.
 
-**A gap to close:** in the 80B test, every computer needed the full 48.4 GB file, because nobody had published it in separate parts. We must prepare and publish those files, with fingerprints.
+**How only one part is downloaded:** in the 80B test, every computer needed the full 48.4 GB file. Now we use the original model file, where its makers or others have already published it, and each computer asks the web server only for the pieces it needs. It writes them to the same places in a file of its own. The rest of that file stays empty and takes no space on the disk. The engine reads only its own part, so it needs no change.
+
+We publish only a small description of the model: which pieces each part needs, the fingerprint of every piece, and the engine's settings. We sign it, so neither the web server nor vorqify-server can change a model. We make it once per model, on a computer with the full file. The code is in `crates/model/`.
 
 ### 8.3 States
 
@@ -600,6 +602,7 @@ vorqify-app/
     router/              path choice and recovery, without any network code
     network/             iroh connections, keys, messages between routers
     engine/              the six commands, and the Skippy version of them
+    model/               splits a model into parts, and downloads one part
     agent/               the background program and the command line
     tray/                tray icon
   extension/             the VS Code extension, in TypeScript
@@ -779,6 +782,24 @@ Not covered: a real server over the internet, and members whose clock is wrong.
 - A saved file showed nothing of the question in it, and could not be opened with the key of another start.
 
 Not covered: Windows, and slow hard disks.
+
+### A model in separate parts
+
+`prototype/parts_test.py` downloads every part by itself from a web server on the same computer, and gives the engine nothing else.
+
+| Model | Split into | Whole file | Each part |
+|---|---|---|---|
+| Tiny model | 8 parts, 3 copies | 105 MB | 9 to 42 MB |
+| Qwen3 1.7B | 3 parts, 2 copies | 1,107 MB | 301 to 539 MB |
+
+- **The answers were the same** as with the whole model, for six questions one after the other. Six at the same time all finished.
+- **Every download was stopped in the middle** and continued. The web server also closed every connection after 30 MB.
+- **Each part took only its own size on the disk.**
+- A damaged piece is repaired by downloading that piece again. A changed file on the web server is refused, and so is a description that is not signed by us.
+
+In these models the first and the last part both need the same large table of words, which makes them bigger than the others.
+
+Not covered: a real download server on the internet, the 80B, models that are published in several files, and Windows, where the empty places may need an extra step to take no space.
 
 ### Two real computers
 
