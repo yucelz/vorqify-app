@@ -63,7 +63,7 @@ SmolLM2 135M, Q4_K_M, 105 MB. We take it from the Docker Hub image `ai/smollm2`:
 
 To try it by hand, run `python3 cluster.py up`. Each copy of the first part then answers on its own port, 9337 to 9339, at `/v1/completions`. Stop it with `python3 cluster.py down`.
 
-The results are in [section 7 of the architecture](../docs/ARCHITECTURE.md#7-test-results-so-far).
+The results are in [section 14 of the architecture](../docs/ARCHITECTURE.md#14-test-results-so-far).
 
 ## Known limits
 
