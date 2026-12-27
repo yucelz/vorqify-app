@@ -83,6 +83,8 @@ def made_up_card(name, free_mb):
     program.parent.mkdir(parents=True)
     programs = program.parent / "programs"
     programs.touch()
+    (program.parent / "heat").write_text("60")
+    (program.parent / "clock").write_text("1800")
     # The agent starts it inside its own lock, so it can also try to open other files.
     (FOLDER / "personal").write_text("secret")
     program.write_text(f"""#!/bin/sh
@@ -90,6 +92,11 @@ cat {FOLDER}/personal > {program.parent}/personal 2> {program.parent}/refused
 if [ "$1" = pmon ]; then
   echo "# gpu         pid   type     sm    mem    command"
   while cat {programs}; do sleep 1; done
+elif [ "$1" = dmon ]; then
+  echo "# gpu    pwr  gtemp  mtemp   mclk   pclk"
+  while echo "    0     90     $(cat {program.parent}/heat)      -   6000   $(cat {program.parent}/clock)"; do sleep 1; done
+elif [ "$1" = --query-gpu=clocks.max.sm ]; then
+  echo 2100
 else
   echo 'GPU-0, {free_mb}, Made-up card'
 fi

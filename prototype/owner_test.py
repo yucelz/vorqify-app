@@ -42,7 +42,7 @@ def main(report, model):
         wait_for("paused", pause)
         check(what, took < limits.get(pause, 2), f"the engine is gone after {took:.1f} s")
 
-    limits = {"card_in_use": 5}   # a short peak must not count
+    limits = {"card_in_use": 5, "hot": 13}   # a short peak must not count
     shutil.rmtree(FOLDER, ignore_errors=True)
     cluster.plan(model, quiet=True)
     join_test.publish(model, model)
@@ -96,11 +96,31 @@ def main(report, model):
     tell("always")
     took = wait_for("ready")
     check("Always: it shares while the owner works", True, f"after {took:.1f} s")
+    clock = programs.parent / "clock"
+    # as on a real GTX 1660 Ti with nothing but the desktop
+    clock.write_text("435")
+    programs.write_text("    0    1    G    35    2    Xorg\n    0    2    G    30    2    firefox\n")
+    time.sleep(5)
+    check("it shares next to a normal desktop", status("a")["state"] == "ready")
+    clock.write_text("1800")
     programs.write_text("    0    1    G    60    10    game\n")
     stops("a game starts", "card_in_use")
     programs.write_text("    0    1    G    3    10    game\n")
     took = wait_for("ready")
     check("it goes on after the game", took > IDLE_AFTER - 1.5, f"after {took:.1f} s")
+    programs.write_text("    0    3    C    97    40    python3\n")
+    stops("another AI program starts", "card_in_use")
+    programs.write_text("")
+    wait_for("ready")
+    heat = programs.parent / "heat"
+    heat.write_text("86")
+    stops("the card is too hot", "hot")
+    heat.write_text("80")
+    time.sleep(3)
+    check("a little cooler is not enough", status("a")["pause"] == "hot")
+    heat.write_text("69")
+    took = wait_for("ready")
+    check("it goes on when the card has cooled down", True, f"after {took:.1f} s")
     tell("pause")
     stops("Pause", "asked")
     tell("resume")

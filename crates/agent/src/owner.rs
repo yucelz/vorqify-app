@@ -2,7 +2,7 @@
 //!
 //! It looks twice a second whether the owner uses the computer, and once a second
 //! whether another program works on the card. After any of that, the computer must be
-//! left alone for a few minutes before it shares again.
+//! left alone for a few minutes before it shares again. A hot card has to cool down.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -11,8 +11,8 @@ use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
-use tokio::io::{AsyncBufReadExt, BufReader};
-use tokio::process::Command;
+use tokio::io::{AsyncBufReadExt, BufReader, Lines};
+use tokio::process::{Child, ChildStdout, Command};
 use tokio::sync::watch;
 use tokio::time::{sleep, timeout};
 
@@ -20,13 +20,20 @@ use tokio::time::{sleep, timeout};
 pub const IDLE_AFTER: Duration = Duration::from_secs(300);
 const LOOK_EVERY: Duration = Duration::from_millis(500);
 const DESKTOP_ANSWERS: Duration = Duration::from_secs(2);
-/// Another program that uses more of the card than this, in percent, needs it.
+/// Another program that uses more of the card than this, in percent, needs it. Counted
+/// at full speed: a card with little to do slows down, and then even an empty desktop
+/// uses a third of its time.
 const BUSY: f64 = 25.0;
 /// For so many seconds. A short peak, like opening a window, does not count.
 const BUSY_SECONDS: u32 = 2;
-/// They draw the desktop itself. They can look busy when the card has slowed down to save
-/// power, and they do not need all of it.
+/// They draw the desktop itself, and do not need all of the card.
 const DESKTOPS: [&str; 4] = ["Xorg", "Xwayland", "gnome-shell", "kwin_wayland"];
+/// In degrees Celsius. Most cards slow down by themselves a little above this.
+const HOT: f64 = 85.0;
+/// For so many looks. The fans need a moment.
+const HOT_LOOKS: u32 = 10;
+const COOL: f64 = 70.0;
+const SILENT: &str = "the NVIDIA driver does not tell us any more";
 const POWER: &str = "/sys/class/power_supply";
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -46,6 +53,8 @@ pub enum Pause {
     Asked,
     /// A game, or another program that works on the card.
     CardInUse,
+    /// The card is too hot.
+    Hot,
     Battery,
     /// The owner uses the computer.
     InUse,
@@ -57,13 +66,14 @@ impl Pause {
     /// While the owner only uses the computer, we can still download, and test the
     /// speed for a minute after they have pressed *Share my GPU*.
     pub fn stops_everything(self) -> bool {
-        matches!(self, Self::Asked | Self::CardInUse | Self::Battery)
+        !matches!(self, Self::InUse | Self::Unknown)
     }
 
     pub fn message(self) -> &'static str {
         match self {
             Self::Asked => "paused by you",
             Self::CardInUse => "another program is using the card",
+            Self::Hot => "the graphics card is too hot and has to cool down",
             Self::Battery => "the computer runs on battery",
             Self::InUse => "starts when you are not using this computer",
             Self::Unknown => {
@@ -109,6 +119,8 @@ pub async fn watch(
     pause: watch::Sender<Option<Pause>>,
 ) {
     let busy = watch::Sender::new(None);
+    let hot = watch::Sender::new(false);
+    let pace = watch::Sender::new(1.0);
     let look = async {
         let mut desktop = Desktop::default();
         loop {
@@ -118,6 +130,8 @@ pub async fn watch(
                 Some(Pause::Asked)
             } else if busy.borrow().as_ref().is_some_and(recently) {
                 Some(Pause::CardInUse)
+            } else if *hot.borrow() {
+                Some(Pause::Hot)
             } else if on_battery(Path::new(POWER)) {
                 Some(Pause::Battery)
             } else if now.mode == Mode::Always {
@@ -136,7 +150,13 @@ pub async fn watch(
             }
         }
     };
-    tokio::join!(look, watch_card(card, &busy));
+    let others = follow(card.clone(), "whether other programs use the card", |id| {
+        follow_card(id, &busy, &pace)
+    });
+    let heat = follow(card, "how hot the card is", |id| {
+        follow_heat(id, &hot, &pace)
+    });
+    tokio::join!(look, others, heat);
 }
 
 /// The connection to the desktop of the owner.
@@ -193,43 +213,55 @@ fn on_battery(folder: &Path) -> bool {
     battery && !power
 }
 
-/// Write down when another program last worked on our card.
-async fn watch_card(
+/// Do `work` with our card, for ever. It asks the driver, and the driver can fail.
+async fn follow<F: Future<Output = Result<()>>>(
     mut card: watch::Receiver<Option<String>>,
-    busy: &watch::Sender<Option<Instant>>,
+    what: &str,
+    work: impl Fn(String) -> F,
 ) {
     let mut reported = false;
     loop {
         let Ok(id) = card.wait_for(Option::is_some).await.map(|id| id.clone()) else {
             return std::future::pending().await;
         };
-        if let Err(error) = follow_card(&id.unwrap_or_default(), busy).await
+        if let Err(error) = work(id.unwrap_or_default()).await
             && !reported
         {
-            eprintln!("Cannot see whether other programs use the card: {error:#}");
+            eprintln!("Cannot see {what}: {error:#}");
             reported = true;
         }
         sleep(Duration::from_secs(10)).await;
     }
 }
 
-async fn follow_card(id: &str, busy: &watch::Sender<Option<Instant>>) -> Result<()> {
+/// The lines that the driver's program writes, until this is dropped.
+fn monitor(arguments: &[&str], id: &str) -> Result<(Child, Lines<BufReader<ChildStdout>>)> {
     let mut monitor = Command::new("nvidia-smi")
-        .args(["pmon", "-s", "u", "-d", "1", "-i", id])
+        .args(arguments)
+        .args(["-i", id])
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
         .kill_on_drop(true)
         .spawn()?;
     let output = monitor.stdout.take().context("no output")?;
-    let mut lines = BufReader::new(output).lines();
+    Ok((monitor, BufReader::new(output).lines()))
+}
+
+/// Write down when another program last worked on our card.
+async fn follow_card(
+    id: String,
+    busy: &watch::Sender<Option<Instant>>,
+    pace: &watch::Sender<f64>,
+) -> Result<()> {
+    let (_monitor, mut lines) = monitor(&["pmon", "-s", "u", "-d", "1"], &id)?;
     let mut columns = Columns::default();
     let mut clock = tokio::time::interval(Duration::from_secs(1));
     let (mut others, mut seconds) = (BTreeMap::new(), 0);
     loop {
         tokio::select! {
             line = lines.next_line() => {
-                let line = line?.context("the NVIDIA driver has stopped to tell us")?;
+                let line = line?.context(SILENT)?;
                 if let Some((process, share, name)) = columns.read(&line)
                     && !DESKTOPS.contains(&name.as_str())
                     && !is_ours(process)
@@ -238,7 +270,8 @@ async fn follow_card(id: &str, busy: &watch::Sender<Option<Instant>>) -> Result<
                 }
             }
             _ = clock.tick() => {
-                let busy_now = others.values().map(|(share, _)| share).sum::<f64>() > BUSY;
+                let share = others.values().map(|(share, _)| share).sum::<f64>();
+                let busy_now = needs_card(share, *pace.borrow());
                 seconds = if busy_now { seconds + 1 } else { 0 };
                 if seconds == BUSY_SECONDS {
                     // So that the owner can see why. This stays on this computer.
@@ -252,6 +285,72 @@ async fn follow_card(id: &str, busy: &watch::Sender<Option<Instant>>) -> Result<
                 }
             }
         }
+    }
+}
+
+/// `pace` is how fast the card runs now, from 0 to 1.
+fn needs_card(share: f64, pace: f64) -> bool {
+    share * pace > BUSY
+}
+
+/// Write down whether the card is too hot, and how fast it runs.
+async fn follow_heat(
+    id: String,
+    hot: &watch::Sender<bool>,
+    pace: &watch::Sender<f64>,
+) -> Result<()> {
+    pace.send_replace(1.0); // until we know better
+    let fastest = fastest_clock(&id).await;
+    let (_monitor, mut lines) = monitor(&["dmon", "-s", "pc", "-d", "1"], &id)?;
+    hot.send_replace(false); // if the driver tells us nothing, it still protects the card
+    let (mut columns, mut looks) = (CardColumns::default(), 0);
+    loop {
+        let line = lines.next_line().await?.context(SILENT)?;
+        let (heat, clock) = columns.read(&line);
+        if let (Some(clock), Some(fastest)) = (clock, fastest) {
+            pace.send_replace((clock / fastest).min(1.0));
+        }
+        let Some(heat) = heat else { continue };
+        looks = if heat >= HOT { looks + 1 } else { 0 };
+        let now = if *hot.borrow() {
+            heat > COOL
+        } else {
+            looks >= HOT_LOOKS
+        };
+        hot.send_replace(now);
+    }
+}
+
+/// In MHz, if the driver knows it.
+async fn fastest_clock(id: &str) -> Option<f64> {
+    let output = Command::new("nvidia-smi")
+        .args(["--query-gpu=clocks.max.sm", "--format=csv,noheader,nounits"])
+        .args(["-i", id])
+        .output();
+    let output = output.await.ok()?.stdout;
+    let clock = String::from_utf8_lossy(&output).trim().parse().ok()?;
+    (clock > 0.0).then_some(clock)
+}
+
+/// Where to find what in the table of `nvidia-smi dmon`, which has a line for the card
+/// every second.
+#[derive(Default)]
+struct CardColumns {
+    heat: Option<usize>,
+    clock: Option<usize>,
+}
+
+impl CardColumns {
+    /// The temperature, and the speed in MHz.
+    fn read(&mut self, line: &str) -> (Option<f64>, Option<f64>) {
+        if let Some(names) = line.trim().strip_prefix('#') {
+            let find = |name| names.split_whitespace().position(|n| n == name);
+            self.heat = find("gtemp").or(self.heat);
+            self.clock = find("pclk").or(self.clock);
+            return (None, None);
+        }
+        let number = |at: Option<usize>| line.split_whitespace().nth(at?)?.parse().ok();
+        (number(self.heat), number(self.clock))
     }
 }
 
@@ -322,6 +421,41 @@ mod tests {
             read("    0          -     -      -      -      -      -    -"),
             None
         );
+    }
+
+    #[test]
+    fn heat_and_speed_of_the_card_are_understood() {
+        let mut columns = CardColumns::default();
+        let mut read = |line| columns.read(line);
+        assert_eq!(
+            read("    0     90     86      -   6000   1770"),
+            (None, None)
+        );
+        assert_eq!(
+            read("# gpu    pwr  gtemp  mtemp   mclk   pclk"),
+            (None, None)
+        );
+        assert_eq!(
+            read("# Idx      W      C      C    MHz    MHz"),
+            (None, None)
+        );
+        let line = "    0     90     86      -   6000   1770";
+        assert_eq!(read(line), (Some(86.0), Some(1770.0)));
+        assert_eq!(
+            read("    0      -      -      -      -      -"),
+            (None, None)
+        );
+    }
+
+    #[test]
+    fn only_real_work_counts() {
+        // a desktop on a GTX 1660 Ti that has slowed down
+        assert!(!needs_card(35.0, 435.0 / 2100.0));
+        // a video in a browser
+        assert!(!needs_card(60.0, 600.0 / 2100.0));
+        // a light game, and an AI program
+        assert!(needs_card(40.0, 1500.0 / 2100.0));
+        assert!(needs_card(98.0, 1900.0 / 2100.0));
     }
 
     #[test]

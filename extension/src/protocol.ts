@@ -34,7 +34,7 @@ export interface AgentState {
   state: 'checking' | 'testing' | 'waiting' | 'downloading' | 'loading' | 'ready' | 'paused' | 'problem' | 'off';
   mode: SharingMode;
   /** Why it is paused. */
-  pause: 'asked' | 'card_in_use' | 'battery' | 'in_use' | 'unknown' | null;
+  pause: 'asked' | 'card_in_use' | 'hot' | 'battery' | 'in_use' | 'unknown' | null;
   message: string;
   model: { name: string; part: number; parts: number } | null;
   download: { done_mb: number; total_mb: number } | null;
