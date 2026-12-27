@@ -86,7 +86,7 @@ const terms = (): Child[] => [
 /** Why to share, and the button. */
 function intro({ card, message }: ShownSharing): Child[] {
   return [
-    p(`Your ${card} can run a part of a big model for other members. Later, its work will earn you credits that never expire, and move you forward in the queue. This test version only counts trial credits, which pay for nothing yet.`),
+    p(`Your ${card} can run a part of a big model for other members. Later, its work will earn you credits that never expire, and move you forward in the queue. This test version only counts trial credits.`),
     p('Sharing uses only your GPU. vorqify doesn’t open your personal files.', 'note'),
     button('Share my GPU', { type: 'share' }, 'primary huge'),
     message && p(message, 'bad'),
@@ -178,14 +178,18 @@ function sharing(shown: ShownSharing): Child[] {
   ];
 }
 
+const amount = (credits: number) => credits.toLocaleString(undefined, { maximumFractionDigits: 2 });
+
 function earned({ earned: work, sharing: { state } }: PanelState): Child {
   if (!work || (state === 'off' && !work.answers && !work.own_answers)) return null;
   const answers = (count: number) => `${count.toLocaleString()} ${count === 1 ? 'answer' : 'answers'}`;
   return el('div', { class: 'box' },
-    el('h3', {}, `${work.trial ? 'Trial credits' : 'Credits'}: ${work.credits.toLocaleString(undefined, { maximumFractionDigits: 2 })}`),
+    el('h3', {}, `${work.trial ? 'Trial credits' : 'Credits'}: ${amount(work.pay ? work.left : work.credits)}${work.pay ? ' left' : ''}`),
     p(`Your computers worked on ${answers(work.answers)} for other members.`),
     !!work.own_answers && p(`They also worked on ${answers(work.own_answers)} for yourself. Your own questions earn nothing.`, 'dim'),
-    work.trial && p('This is a trial. These credits pay for nothing yet, and the rules can still change.', 'dim small'));
+    work.pay && p('After your free questions of the day, credits pay for more. One credit is about 1,000 tokens, read or written.', 'dim'),
+    work.goes_first && p('When it is busy, your questions go first.'),
+    work.trial && p(`This is a trial. ${work.pay ? 'The' : 'These credits pay for nothing yet, and the'} rules can still change.`, 'dim small'));
 }
 
 const offer = ({ sharing }: PanelState): Child[] => [
@@ -234,9 +238,11 @@ function main(state: PanelState): Child[] {
   ];
 }
 
-function drawComposer({ file, busy, messages, left }: PanelState) {
+function drawComposer({ file, busy, messages, left, earned: work }: PanelState) {
   const again = left && new Date(left.resetsAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-  const count = !left ? '' : left.questions ? `Free today: ${left.questions} of ${left.limit} questions left` : `Free limit used for today. New questions from ${again}.`;
+  const count = !left ? '' : left.questions ? `Free today: ${left.questions} of ${left.limit} questions left`
+    : work?.pay && work.left > 0 ? `Free limit used for today. Your credits pay now: ${amount(work.left)} left.`
+    : `Free limit used for today. New questions from ${again}.`;
   if (limit.textContent !== count) limit.textContent = count;
   const name = file && [file.name, file.lines].filter(Boolean).join(', ');
   if (!file) chip.replaceChildren(el('span', { class: 'dim' }, 'No file is open'));

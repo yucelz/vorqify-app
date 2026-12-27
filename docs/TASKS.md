@@ -2,7 +2,7 @@
 
 Last updated: 27 December 2026. The details of each step are in the [architecture](ARCHITECTURE.md), section 12.
 
-**Now:** the first test version of the VS Code extension works, also on yucelz's Ubuntu computer: register or log in on the website, ask about a file, accept or reject the change. Questions now go through vorqify-server, which counts them for a daily limit. A small model answers through our router. *Share my GPU* works on Linux: vorqify-server gives the computer one part of the model, and sharing continues after VS Code closes. It is not tested with a real card yet (G8).
+**Now:** the first test version of the VS Code extension works, also on yucelz's Ubuntu computer: register or log in on the website, ask about a file, accept or reject the change. Questions now go through vorqify-server, which counts them for a daily limit. A small model answers through our router. *Share my GPU* works on Linux: vorqify-server gives the computer one part of the model, and sharing continues after VS Code closes. The real card of yucelz holds its part, and Stop sharing frees it (G8).
 
 **Next:** the real server and *Share my GPU* are being connected (H1, G1). yucelz can try the agent on the NVIDIA card again (E4), now also locked away from personal files. Windows checks wait until the extension works on Ubuntu.
 
@@ -46,7 +46,7 @@ Last updated: 27 December 2026. The details of each step are in the [architectur
 | 36 | F2 | Later: test a Mixture of Experts (MoE) model that is bigger than 80B | F3 | Rented computers | Price comes first, not approved | We know its speed, the memory for each part, and how many computers it needs | ⛔ Blocked |
 | 37 | E1 | **yucelz:** let a new computer join on the NVIDIA card: `bash tests/join/ubuntu.sh` | E4 | [tests/join](../tests/join/README.md) | About 15 minutes, free | It says *All good.* | 👤 Waiting for yucelz. *All good* once, but the engine did not use the card, because of the lock (E3). That is fixed, and `tests/join/card.sh` says that the card works inside the lock. Left: see the engine write at full speed on the card, with this test or *Share my GPU* |
 | 38 | E2 | Slow down when the owner needs the internet, leave politely before an update, notice a hot card | E5 | `crates/agent/` | 1 to 3 hours, free | A video call is not disturbed while sharing | 🔄 In progress: built, and tested on Linux with a made-up call. Left: a real video call while the card answers questions |
-| 39 | None | **yucelz:** share the NVIDIA card from VS Code, steps 7 to 13 | G8 | [tests/local](../tests/local/README.md) | About 20 minutes, free | The card answers, and yucelz says it is right, or what to change | 👤 Waiting for yucelz. First try on 2026-12-27: the card got ready, but then sharing hung in Loading and Stopping. Fixed the same day |
+| 39 | None | **yucelz:** share the NVIDIA card from VS Code, steps 7 to 13 | G8 | [tests/local](../tests/local/README.md) | About 20 minutes, free | The card answers, and yucelz says it is right, or what to change | 👤 Waiting for yucelz. First try on 2026-12-27: the card got ready, but then sharing hung in Loading and Stopping. Fixed the same day. 22:06: the card held its part (`skippy` with 1,072 MB), two questions were answered, and *Stop sharing* freed everything. Left: see in *Sharing*, under *Trial credits*, that the card worked on the answers, and press *Pause* during an answer |
 
 ## How to read it
 

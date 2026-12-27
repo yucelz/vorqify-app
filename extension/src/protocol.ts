@@ -111,9 +111,16 @@ export type FromPanel =
 
 /** What the member's computers have done. */
 export interface Earned {
+  /** All that were ever earned. */
   credits: number;
-  /** They pay for nothing yet. */
+  /** What is left of them. */
+  left: number;
+  /** Nobody checks the work yet. */
   trial: boolean;
+  /** Whether they pay for questions after the free ones. */
+  pay: boolean;
+  /** When it is busy, because these computers did enough for others in the last days. */
+  goes_first: boolean;
   /** For other members. */
   answers: number;
   tokens: number;
