@@ -1,0 +1,216 @@
+//! Locks this program, and everything it starts, away from the owner's files.
+//!
+//! On Linux with [Landlock](https://landlock.io): a program gives up access to all
+//! files except those it names, for ever, and without administrator rights. We do this
+//! before we talk to anybody. The engine gets a second, smaller lock: it sees only
+//! itself and its part of the model, not our secret key, and it can open connections
+//! only to our router. A filter for system calls closes the other ways out: packets
+//! without a connection, and the desktop, which would start programs for it that are
+//! not locked.
+//!
+//! What this does not stop: a program can still learn that a file exists if it knows
+//! the path. And the agent itself has to talk to the desktop, to ask whether somebody
+//! uses the computer.
+
+use std::path::PathBuf;
+
+use anyhow::Result;
+
+/// Programs, libraries and settings of the system, without anything personal.
+const SYSTEM: [&str; 9] = [
+    "/usr", "/bin", "/sbin", "/lib", "/lib64", "/etc", "/sys", "/proc", "/opt",
+];
+/// Where the system keeps the addresses of its name servers, and the driver its socket.
+const RUNNING: [&str; 3] = [
+    "/run/systemd/resolve",
+    "/run/resolvconf",
+    "/run/nvidia-persistenced",
+];
+/// The graphics card, and a few devices that hold nothing.
+const DEVICES: [&str; 7] = ["nvidia", "null", "zero", "full", "random", "urandom", "tty"];
+
+/// What a program may use besides the system and the graphics card.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Allowed {
+    /// Files and folders to read. Programs in them may be started.
+    pub read: Vec<PathBuf>,
+    /// Folders to read, change, and start programs from.
+    pub change: Vec<PathBuf>,
+    /// Restrict connections to these. `None` leaves the network open.
+    pub ports: Option<Ports>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Ports {
+    pub listen: Vec<u16>,
+    pub connect: Vec<u16>,
+}
+
+impl Allowed {
+    /// As options for the guard.
+    pub fn to_words(&self) -> Vec<String> {
+        let path = |name: &str, p: &PathBuf| [name.to_owned(), p.display().to_string()];
+        let port = |name: &str, p: &u16| [name.to_owned(), p.to_string()];
+        let mut words: Vec<[String; 2]> = Vec::new();
+        words.extend(self.read.iter().map(|p| path("--read", p)));
+        words.extend(self.change.iter().map(|p| path("--change", p)));
+        if let Some(ports) = &self.ports {
+            words.extend(ports.listen.iter().map(|p| port("--listen", p)));
+            words.extend(ports.connect.iter().map(|p| port("--connect", p)));
+        }
+        words.into_iter().flatten().collect()
+    }
+
+    /// Takes the options off, and returns the rest.
+    pub fn from_words<'a>(mut words: &'a [&'a str]) -> Result<(Self, &'a [&'a str])> {
+        let mut allowed = Self::default();
+        let mut ports = Ports::default();
+        while let [name, value, rest @ ..] = words {
+            match *name {
+                "--read" => allowed.read.push(value.into()),
+                "--change" => allowed.change.push(value.into()),
+                "--listen" => ports.listen.push(value.parse()?),
+                "--connect" => ports.connect.push(value.parse()?),
+                _ => break,
+            }
+            words = rest;
+        }
+        allowed.ports = Some(ports);
+        Ok((allowed, words))
+    }
+}
+
+/// Lock this program in, for ever. Returns whether the files are really locked: old
+/// systems cannot do it. Must be called before there are other threads.
+#[cfg(target_os = "linux")]
+pub fn lock(allowed: &Allowed) -> Result<bool> {
+    use landlock::{
+        ABI, Access, AccessFs, AccessNet, NetPort, PathBeneath, PathFd, Ruleset, RulesetAttr,
+        RulesetCreatedAttr, RulesetStatus,
+    };
+    // Files since Linux 5.13 to 6.2, connections since 6.7. What an older system does
+    // not know is left out.
+    let abi = ABI::V4;
+    let (all, read) = (AccessFs::from_all(abi), AccessFs::from_read(abi));
+    let mut rules = Ruleset::default().handle_access(all)?;
+    if allowed.ports.is_some() {
+        rules = rules.handle_access(AccessNet::from_all(abi))?;
+    }
+    let mut rules = rules.create()?;
+
+    let system = SYSTEM.iter().chain(&RUNNING).map(PathBuf::from);
+    let mut paths: Vec<(PathBuf, _)> = system.map(|p| (p, read)).collect();
+    paths.extend(allowed.read.iter().map(|p| (p.clone(), read)));
+    paths.extend(allowed.change.iter().map(|p| (p.clone(), all)));
+    paths.extend(devices().into_iter().map(|p| (p, all)));
+    // To find the devices again, when the engine gets its own lock.
+    paths.push(("/dev".into(), AccessFs::ReadDir.into()));
+    for (path, mut access) in paths {
+        let Ok(place) = PathFd::new(&path) else {
+            continue; // not every system has all of them
+        };
+        if !path.is_dir() {
+            access &= AccessFs::from_file(abi);
+        }
+        rules = rules.add_rule(PathBeneath::new(place, access))?;
+    }
+    if let Some(ports) = &allowed.ports {
+        for port in &ports.listen {
+            rules = rules.add_rule(NetPort::new(*port, AccessNet::BindTcp))?;
+        }
+        for port in &ports.connect {
+            rules = rules.add_rule(NetPort::new(*port, AccessNet::ConnectTcp))?;
+        }
+    }
+    let result = rules.restrict_self()?;
+    Ok(result.ruleset != RulesetStatus::NotEnforced)
+}
+
+#[cfg(target_os = "linux")]
+fn devices() -> Vec<PathBuf> {
+    let Ok(entries) = std::fs::read_dir("/dev") else {
+        return Vec::new();
+    };
+    let ours = |path: &PathBuf| {
+        let name = path.file_name().unwrap_or_default().to_string_lossy();
+        DEVICES.contains(&name.as_ref()) || name.starts_with(DEVICES[0])
+    };
+    let mut found: Vec<PathBuf> = entries.flatten().map(|e| e.path()).filter(ours).collect();
+    found.push("/dev/shm".into()); // the driver shares memory between programs here
+    found
+}
+
+/// For the engine: no sockets except TCP, which [`lock`] restricts. For ever, too.
+#[cfg(target_os = "linux")]
+pub fn only_tcp() -> Result<()> {
+    use seccompiler::{
+        SeccompAction, SeccompCmpArgLen, SeccompCmpOp, SeccompCondition, SeccompFilter, SeccompRule,
+    };
+    let is = |argument, mask: i32, value: i32| {
+        let op = SeccompCmpOp::MaskedEq(mask as u64);
+        SeccompCondition::new(argument, SeccompCmpArgLen::Dword, op, value as u64)
+    };
+    let family = |value| is(0, 0xffff, value);
+    let packets = |value| is(1, 0xf, value);
+    let forbidden = [
+        // the desktop, and other programs on this computer
+        vec![family(libc::AF_UNIX)?],
+        vec![family(libc::AF_INET)?, packets(libc::SOCK_DGRAM)?],
+        vec![family(libc::AF_INET6)?, packets(libc::SOCK_DGRAM)?],
+    ];
+    let forbidden: Result<Vec<_>, _> = forbidden.into_iter().map(SeccompRule::new).collect();
+    let filter = SeccompFilter::new(
+        [
+            (libc::SYS_socket, forbidden?),
+            (libc::SYS_io_uring_setup, Vec::new()), // could open sockets in another way
+        ]
+        .into(),
+        SeccompAction::Allow,
+        SeccompAction::Errno(libc::EPERM as u32),
+        std::env::consts::ARCH.try_into()?,
+    )?;
+    let program: seccompiler::BpfProgram = filter.try_into()?;
+    Ok(seccompiler::apply_filter(&program)?)
+}
+
+#[cfg(not(target_os = "linux"))]
+pub fn only_tcp() -> Result<()> {
+    Ok(())
+}
+
+#[cfg(not(target_os = "linux"))]
+pub fn lock(_: &Allowed) -> Result<bool> {
+    let _ = (SYSTEM, RUNNING, DEVICES);
+    Ok(false)
+}
+
+/// The driver creates its devices when a program needs them for the first time, with a
+/// helper that needs administrator rights. After the lock, that is not possible.
+pub fn wake_card() {
+    let mut helper = std::process::Command::new("nvidia-modprobe");
+    helper.args(["-u", "-c", "0"]);
+    let _ = helper.stderr(std::process::Stdio::null()).status();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_guard_understands_what_is_allowed() {
+        let allowed = Allowed {
+            read: vec!["/a b".into()],
+            change: vec!["/c".into()],
+            ports: Some(Ports {
+                listen: vec![1, 2],
+                connect: vec![3],
+            }),
+        };
+        let mut words = allowed.to_words();
+        words.extend(["/engine".into(), "--read".into(), "x".into()]);
+        let words: Vec<&str> = words.iter().map(String::as_str).collect();
+        let (read, rest) = Allowed::from_words(&words).unwrap();
+        assert_eq!(read, allowed);
+        assert_eq!(rest, ["/engine", "--read", "x"]);
+    }
+}

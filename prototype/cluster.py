@@ -60,6 +60,11 @@ def engine():
     return str(Path(path).resolve())
 
 
+def libraries():
+    """The engine must use the libraries that come with it, and not download others."""
+    return ["--runtime-selection", "cuda" if GPU else "cpu"]
+
+
 def spawn(name, command):
     """Start one process, and remember it so that `down` can stop it."""
     # normally one thread each, so that many engines can share one computer
@@ -173,7 +178,7 @@ def restart_copy(part, copy):
 def start_copy(part, copy):
     command = [engine(), "serve", "--config", str(RUN / f"part-{part}-{copy}.json"),
                "--stage-transport", "binary", "--max-inflight", str(LANES),
-               "--threads", THREADS, "--threads-batch", THREADS, "--prefix-cache", "off"]
+               "--threads", THREADS, "--threads-batch", THREADS, "--prefix-cache", "off", *libraries()]
     if part == 0:
         command += ["--bind-addr", f"127.0.0.1:{FIRST_PORT + copy}",
                     "--generation-concurrency", str(LANES),
@@ -192,7 +197,7 @@ def plan(model, quiet=False):
     subprocess.run([engine_path, "plan-split", "--model-path", str(Path(model).resolve()),
                     "--model-id", MODEL_ID, *workers, "--ctx-size", str(CONTEXT),
                     "--lanes", str(LANES), "--n-gpu-layers", "-1" if GPU else "0",
-                    "--output-dir", str(PLAN)], check=True,
+                    *libraries(), "--output-dir", str(PLAN)], check=True,
                    stdout=subprocess.DEVNULL if quiet else None,
                    env=dict(os.environ, SKIPPY_ANALYTICS="0"))
 
@@ -301,6 +306,38 @@ def down():
                 pass
         PIDS.unlink()
         time.sleep(0.5)
+
+
+def check_ports(*others):
+    """Stops with a clear message if another program already uses a port of the group."""
+    down()   # what an earlier test left behind
+    cfg = Config(PARTS, COPIES)
+    ports = {MEMBER_PORT, *others}
+    for copy in range(COPIES):
+        ports.add(FIRST_PORT + copy)
+        for part in range(PARTS):
+            ports |= {cfg.copy_port(part, copy), cfg.hop_port(part + 1, copy),
+                      ROUTER_BASE + part * 10 + copy, STATUS_BASE + part * 10 + copy}
+    busy = []
+    for port in sorted(ports):
+        with socket.socket() as s:
+            s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            try:
+                s.bind(("127.0.0.1", port))
+            except OSError:
+                busy.append(port)
+    if not busy:
+        return
+    lines = ["Another program already uses a port that this test needs:"]
+    for port in busy:
+        found = subprocess.run(["lsof", "-nP", f"-iTCP:{port}", "-sTCP:LISTEN", "-Fpc"],
+                               capture_output=True, text=True).stdout if shutil.which("lsof") else ""
+        fields = {line[0]: line[1:] for line in found.splitlines()}
+        name = f"{fields['c']}, process {fields['p']}" if "p" in fields else "unknown program"
+        lines.append(f"    port {port}: {name}")
+    lines += ["If tests/local/start.sh is running in another window, stop it there with Ctrl+C.",
+              "Otherwise stop the program above, then start this test again."]
+    sys.exit("\n".join(lines))
 
 
 def ask(port, timeout=5):

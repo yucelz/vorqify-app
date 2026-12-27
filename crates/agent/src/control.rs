@@ -37,6 +37,9 @@ pub struct Shown {
     /// More about the state, for people. Often empty.
     pub message: String,
     pub mode: Mode,
+    /// The system keeps this program away from the owner's files. If not, we must not
+    /// say that vorqify cannot open them.
+    pub locked: bool,
     /// Why it does not share now, if the state is `paused`.
     pub pause: Option<Pause>,
     pub computer: Option<Computer>,

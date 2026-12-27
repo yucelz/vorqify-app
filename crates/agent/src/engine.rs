@@ -22,6 +22,8 @@ use tokio::time::{sleep, timeout};
 use vorqify_network::http;
 use vorqify_network::orders::Speed;
 
+use crate::lock::{self, Allowed};
+
 /// The program inside the packed engine.
 pub const PROGRAM: &str = "skippy";
 /// A part of 6 GB from a slow disk takes minutes.
@@ -46,6 +48,20 @@ impl Device {
         match self {
             Self::Card(_) => -1, // all
             Self::Processor => 0,
+        }
+    }
+
+    /// The engine must use the libraries that come with it. Without this choice it could
+    /// take others from an old folder, or download gigabytes by itself.
+    fn choose(&self, command: &mut Command) {
+        command.args(["--runtime-selection", self.runtime()]);
+        command.args(["--startup-timeout-secs", &LOADING.as_secs().to_string()]);
+    }
+
+    fn runtime(&self) -> &'static str {
+        match self {
+            Self::Card(_) => "cuda",
+            Self::Processor => "cpu",
         }
     }
 
@@ -134,7 +150,16 @@ impl Engine {
         let file = folder.join("engine.json");
         std::fs::write(&file, serde_json::to_vec(&settings)?)?;
 
-        let mut command = guarded(program, device, folder)?;
+        let allowed = Allowed {
+            read: vec![model.into(), file.clone()],
+            ports: Some(lock::Ports {
+                listen: vec![ports.engine.port(), ports.answers.port()],
+                // The engine of the first part asks itself whether it is ready.
+                connect: vec![ports.out.port(), ports.answers.port()],
+            }),
+            ..Allowed::default()
+        };
+        let mut command = guarded(program, device, folder, allowed)?;
         command.args([
             "serve",
             "--stage-transport",
@@ -144,6 +169,7 @@ impl Engine {
         ]);
         command.arg("--config").arg(file);
         command.args(["--max-inflight", &lanes.to_string()]);
+        device.choose(&mut command);
         let ready = if first {
             command.args(["--bind-addr", &ports.answers.to_string()]);
             command.args(["--generation-concurrency", &lanes.to_string()]);
@@ -159,7 +185,15 @@ impl Engine {
     /// Start a small model that is not split.
     fn start_whole(program: &Path, model: &Path, device: &Device, folder: &Path) -> Result<Self> {
         let at = Ports::free()?.answers;
-        let mut command = guarded(program, device, folder)?;
+        let allowed = Allowed {
+            read: vec![model.into()],
+            ports: Some(lock::Ports {
+                listen: vec![at.port()],
+                connect: vec![at.port()], // it asks itself whether it is ready
+            }),
+            ..Allowed::default()
+        };
+        let mut command = guarded(program, device, folder, allowed)?;
         command.args([
             "serve",
             "--prefix-cache",
@@ -169,6 +203,7 @@ impl Engine {
         ]);
         command.arg("--model-path").arg(model);
         command.args(["--n-gpu-layers", &device.layers().to_string()]);
+        device.choose(&mut command);
         command.args(["--ctx-size", &TEST_CONTEXT.to_string()]);
         command.args(["--bind-addr", &at.to_string()]);
         Self::start(command, Ready::Web(at))
@@ -233,15 +268,26 @@ impl Ready {
     }
 }
 
-/// The start of a command that runs the engine under a guard.
-fn guarded(program: &Path, device: &Device, folder: &Path) -> Result<Command> {
+/// The start of a command that runs the engine under a guard, with access to nothing
+/// but itself and what is `allowed`.
+fn guarded(
+    program: &Path,
+    device: &Device,
+    folder: &Path,
+    mut allowed: Allowed,
+) -> Result<Command> {
+    let itself = program.parent().context("the engine has no folder")?;
+    let home = folder.join("engine-home"); // in place of the owner's
+    std::fs::create_dir_all(&home)?;
+    allowed.read.push(itself.into());
+    allowed.change.push(home.clone());
     let log = folder.join("engine.log");
     if log.exists() {
         std::fs::rename(&log, folder.join("engine.old.log"))?;
     }
     let log = File::create(log)?;
     let mut command = Command::new(std::env::current_exe()?);
-    command.arg("guard").arg(program);
+    command.arg("guard").args(allowed.to_words()).arg(program);
     #[cfg(unix)]
     command.process_group(0); // Ctrl+C is for us, and we stop the engine
     let threads = device.threads().to_string();
@@ -250,6 +296,11 @@ fn guarded(program: &Path, device: &Device, folder: &Path) -> Result<Command> {
         .stdout(log.try_clone()?)
         .stderr(log)
         .env("SKIPPY_ANALYTICS", "0")
+        .env("LD_LIBRARY_PATH", itself)
+        .env("HOME", &home)
+        .env("XDG_CACHE_HOME", &home)
+        .env("CUDA_CACHE_PATH", home.join("cuda"))
+        .env("TMPDIR", &home)
         .env("SKIPPY_LAST_STAGE_DECODE_BATCH", "1")
         .env("RAYON_NUM_THREADS", &threads)
         .env("OMP_NUM_THREADS", &threads);
@@ -259,16 +310,13 @@ fn guarded(program: &Path, device: &Device, folder: &Path) -> Result<Command> {
     Ok(command)
 }
 
-/// The guard itself: runs a program until it ends, or until our input closes.
+/// The guard itself: runs a program inside the lock until it ends, or until our input
+/// closes.
 pub fn guard(words: &[&str]) -> Result<()> {
-    let [program, arguments @ ..] = words else {
-        bail!("the guard needs a program");
-    };
-    let mut engine = std::process::Command::new(program)
-        .args(arguments)
-        .stdin(Stdio::null())
-        .spawn()
-        .with_context(|| format!("cannot start {program}"))?;
+    let mut engine = std::process::Command::new(std::env::current_exe()?);
+    engine.args(["locked", &std::process::id().to_string()]);
+    engine.args(words).stdin(Stdio::null());
+    let mut engine = engine.spawn().context("cannot start the engine")?;
     let (closed, input) = channel();
     std::thread::spawn(move || {
         let _ = std::io::stdin().read_to_end(&mut Vec::new());
@@ -286,10 +334,43 @@ pub fn guard(words: &[&str]) -> Result<()> {
     }
 }
 
+/// Between the guard and the engine: locks itself in, and then becomes the engine.
+pub fn locked(guard: &str, words: &[&str]) -> Result<()> {
+    #[cfg(target_os = "linux")]
+    {
+        // The system stops the engine if somebody kills the guard.
+        use rustix::process::{Signal, getppid, set_parent_process_death_signal};
+        set_parent_process_death_signal(Some(Signal::KILL))?;
+        let parent = getppid().map(|p| p.as_raw_nonzero().to_string());
+        if parent.as_deref() != Some(guard) {
+            bail!("the guard has already ended");
+        }
+    }
+    let _ = guard;
+    let (allowed, words) = Allowed::from_words(words)?;
+    lock::lock(&allowed)?;
+    lock::only_tcp()?;
+    let [program, arguments @ ..] = words else {
+        bail!("the guard needs a program");
+    };
+    let mut engine = std::process::Command::new(program);
+    engine.args(arguments);
+    #[cfg(unix)]
+    let failed = std::os::unix::process::CommandExt::exec(&mut engine);
+    #[cfg(not(unix))]
+    let failed = match engine.status() {
+        Ok(status) => std::process::exit(status.code().unwrap_or(1)),
+        Err(error) => error,
+    };
+    Err(failed).with_context(|| format!("cannot start {program}"))
+}
+
 /// Does it start on this computer at all?
 pub async fn check(program: &Path) -> Result<()> {
+    let itself = program.parent().context("the engine has no folder")?;
     let output = Command::new(program)
         .arg("--version")
+        .env("LD_LIBRARY_PATH", itself)
         .env("SKIPPY_ANALYTICS", "0")
         .output();
     let output = output.await.context("the engine cannot be started")?;
