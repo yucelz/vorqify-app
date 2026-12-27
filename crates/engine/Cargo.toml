@@ -1,0 +1,20 @@
+[package]
+name = "vorqify-engine"
+description = "Connects the router to the Skippy engine on the same computer"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license-file.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+# The message format must match the engine exactly, so the version is pinned.
+skippy-protocol = { version = "=0.80.18", default-features = false }
+vorqify-router.workspace = true
+
+[dev-dependencies]
+skippy-protocol = { version = "=0.80.18", default-features = false }
+
+[lints]
+workspace = true

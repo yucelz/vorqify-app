@@ -1,0 +1,21 @@
+[package]
+name = "vorqify-agent"
+description = "The background program that shares a member's GPU"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license-file.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+anyhow = "1"
+postcard = { version = "1", features = ["alloc"] }
+serde.workspace = true
+serde_json = "1"
+tokio = { version = "1", features = ["io-util", "macros", "net", "rt-multi-thread", "sync", "time"] }
+vorqify-engine.workspace = true
+vorqify-router.workspace = true
+
+[lints]
+workspace = true

@@ -63,6 +63,11 @@ SmolLM2 135M, Q4_K_M, 105 MB. We take it from the Docker Hub image `ai/smollm2`:
     python3 failure_tests.py recovery    # about 3 minutes
     python3 failure_tests.py length      # about 5 minutes
 
+This tests the router in Python. To test the real one, build it first and name it. Every copy then gets its own router, and the user asks through a stand-in server:
+
+    cargo build --release --manifest-path ../Cargo.toml
+    export VORQIFY_AGENT=../target/release/vorqify-agent
+
 To try it by hand, run `python3 cluster.py up`. Each copy of the first part then answers on its own port, 9337 to 9339, at `/v1/completions`. Stop it with `python3 cluster.py down`.
 
 The results are in [section 14 of the architecture](../docs/ARCHITECTURE.md#14-test-results-so-far).
@@ -79,7 +84,7 @@ It downloads the released engine and a 1.1 GB model, checks both files, and runs
 ## Known limits
 
 - Everything runs on one computer, with a simulated and steady delay.
-- The router is one central program. The real one should run on the members' computers.
+- The Python router is one central program. The one in Rust runs once for each computer.
 - Saved data stays in memory until the question ends, and grows with the conversation.
-- If the first part is lost, the whole conversation is read again and the wording can change.
+- If the first part is lost, the whole conversation is read again and the wording can change. With the Python router, the connection to the user also breaks.
 - Only temperature 0 was tested, so every answer should be repeatable.

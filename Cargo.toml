@@ -1,0 +1,22 @@
+[workspace]
+resolver = "3"
+members = ["crates/*"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.91"
+license-file = "LICENSE"
+repository = "https://github.com/yucelz/vorqify-app"
+publish = false
+
+[workspace.dependencies]
+vorqify-engine = { path = "crates/engine" }
+vorqify-router = { path = "crates/router" }
+serde = { version = "1", features = ["derive"] }
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+[profile.dev]
+opt-level = 1

@@ -8,6 +8,10 @@
 Everything it writes goes to the `run` folder next to this file. These optional
 settings are read from the environment: VORQIFY_PARTS (8), VORQIFY_COPIES (3),
 VORQIFY_CONTEXT (2048 tokens) and VORQIFY_GPU (0, or 1 to use the GPU).
+
+VORQIFY_AGENT is the path of the vorqify-agent program. With it, every copy gets
+its own router in Rust, like a real computer. Without it, one central router in
+Python (router.py) serves all of them.
 """
 import argparse
 import json
@@ -36,6 +40,10 @@ FIRST_PORT = 9337   # copy c of the first part answers users on FIRST_PORT + c
 LANES = 6           # questions each copy can hold at once
 MODEL_ID = "test-model"
 LOADING_SECONDS = 240
+AGENT = os.environ.get("VORQIFY_AGENT")
+GROUP = RUN / "group.json"      # for the routers in Rust
+ROUTER_BASE = 12000             # they talk to each other here
+STATUS_BASE = 13000             # and tell their state here
 running = {}        # name -> process, for those started by this program
 
 
@@ -62,7 +70,15 @@ def spawn(name, command):
 
 
 def send_signal(part, copy, number):
-    os.kill(json.loads(PIDS.read_text())[f"part-{part}-{copy}"], number)
+    """To the engine, and to its router if it has its own."""
+    pids = json.loads(PIDS.read_text())
+    for name in (f"router-{part}-{copy}", f"part-{part}-{copy}"):
+        if name in pids:
+            os.kill(pids[name], number)
+
+
+def kill_engine(part, copy):
+    os.kill(json.loads(PIDS.read_text())[f"part-{part}-{copy}"], signal.SIGKILL)
 
 
 def kill(part, copy):
@@ -75,6 +91,43 @@ def freeze(part, copy):
 
 def thaw(part, copy):
     send_signal(part, copy, signal.SIGCONT)
+
+
+def member(part, copy):
+    """The name of a copy among the routers in Rust."""
+    return f"{part * 16 + copy + 1:x}"
+
+
+def copy_of(member_id):
+    return divmod(int(member_id, 16) - 1, 16)
+
+
+def write_group(cfg, delay_ms, mbps):
+    members = []
+    for part in range(PARTS):
+        for copy in range(cfg.copies):
+            at = part * 10 + copy
+            members.append(dict(
+                id=member(part, copy), part=part,
+                router=f"{cfg.host}:{ROUTER_BASE + at}",
+                engine=f"{cfg.host}:{cfg.copy_port(part, copy)}",
+                engine_out=f"{cfg.host}:{cfg.hop_port(part + 1, copy)}",
+                status=f"{cfg.host}:{STATUS_BASE + at}"))
+    GROUP.write_text(json.dumps(dict(members=members, places=LANES, delay_ms=delay_ms,
+                                     mbps=mbps)))
+
+
+def start_router(part, copy):
+    spawn(f"router-{part}-{copy}", [
+        str(Path(AGENT).resolve()), "router", "--group", str(GROUP),
+        "--member", member(part, copy), "--events", str(EVENTS)])
+
+
+def restart_copy(part, copy):
+    """Bring a copy back after `kill`."""
+    if AGENT:
+        start_router(part, copy)
+    start_copy(part, copy)
 
 
 def start_copy(part, copy):
@@ -112,8 +165,9 @@ def write_configs(cfg):
             stage["bind_addr"] = f"{cfg.host}:{cfg.copy_port(part, copy)}"
             stage["upstream"] = None
             if part == PARTS - 1:   # answers go back to the first part
+                port = cfg.hop_port(PARTS, copy) if AGENT else cfg.return_port
                 stage["upstream"] = dict(stage_id="stage-0", stage_index=0,
-                                         endpoint=f"{cfg.host}:{cfg.return_port}",
+                                         endpoint=f"{cfg.host}:{port}",
                                          persistent_lane_marker=False)
             else:
                 stage["downstream"]["endpoint"] = f"{cfg.host}:{cfg.hop_port(part + 1, copy)}"
@@ -177,14 +231,22 @@ def up(copies=COPIES, delay_ms=30, mbps=0):
     for part in range(1, PARTS):
         for copy in range(copies):
             wait_loaded(lambda: part_ready(cfg, part, copy), f"copy {copy} of part {part}")
-    spawn("router", [sys.executable, str(HERE / "router.py"), "--parts", str(PARTS),
-                     "--copies", str(copies), "--delay-ms", str(delay_ms),
-                     "--mbps", str(mbps), "--events", str(EVENTS)])
+    if AGENT:
+        write_group(cfg, delay_ms, mbps)
+        for part in range(PARTS):
+            for copy in range(copies):
+                start_router(part, copy)
+    else:
+        spawn("router", [sys.executable, str(HERE / "router.py"), "--parts", str(PARTS),
+                         "--copies", str(copies), "--delay-ms", str(delay_ms),
+                         "--mbps", str(mbps), "--events", str(EVENTS)])
     wait_loaded(router_ready, "the router")
     for copy in range(copies):
         start_copy(0, copy)
     for copy in range(copies):
         wait_loaded(lambda: first_part_ready(copy), f"copy {copy} of the first part")
+    if AGENT:
+        wait_loaded(lambda: not state()["down"], "the routers to find each other")
 
 
 def down():
@@ -200,13 +262,34 @@ def down():
         time.sleep(0.5)
 
 
-def state():
-    """Ask the router for the running paths and the copies that are down."""
+def ask(port, timeout=5):
+    """The state of one router."""
     data = b""
-    with socket.create_connection(("127.0.0.1", Config.control_port), timeout=5) as s:
+    with socket.create_connection(("127.0.0.1", port), timeout=timeout) as s:
         while piece := s.recv(65536):
             data += piece
     return json.loads(data)
+
+
+def state():
+    """The running paths, and the copies that are down."""
+    if not AGENT:
+        return ask(Config.control_port)
+    paths, down = {}, set()
+    copies = [copy_of(m["id"]) for m in json.loads(GROUP.read_text())["members"]]
+    for part, copy in copies:
+        try:
+            answer = ask(STATUS_BASE + part * 10 + copy, timeout=1)
+        except (OSError, ValueError):
+            down.add((part, copy))
+            continue
+        down |= {copy_of(name) for name in answer["down"]}
+        if part == 0:   # the leader knows the whole path
+            for question in answer["questions"]:
+                path = map(copy_of, question["path"])
+                if question["path"]:
+                    paths[str(question["request"])] = {str(p): c for p, c in path}
+    return dict(paths=paths, down=[list(c) for c in sorted(down)])
 
 
 def router_ready():
