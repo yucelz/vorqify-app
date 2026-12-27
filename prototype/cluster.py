@@ -1,11 +1,13 @@
-"""Run a split model on this computer: 8 parts, several copies of each.
+"""Run a split model on this computer: several parts, several copies of each.
 
     export SKIPPY=/path/to/skippy
     python3 cluster.py plan model.gguf    # split the model, once
     python3 cluster.py up                 # start the engines and the router
     python3 cluster.py down
 
-Everything it writes goes to the `run` folder next to this file.
+Everything it writes goes to the `run` folder next to this file. These optional
+settings are read from the environment: VORQIFY_PARTS (8), VORQIFY_COPIES (3),
+VORQIFY_CONTEXT (2048 tokens) and VORQIFY_GPU (0, or 1 to use the GPU).
 """
 import argparse
 import json
@@ -26,7 +28,10 @@ RUN = HERE / "run"
 PLAN = RUN / "plan"
 PIDS = RUN / "pids.json"
 EVENTS = RUN / "events.jsonl"
-PARTS = 8
+PARTS = int(os.environ.get("VORQIFY_PARTS", 8))
+COPIES = int(os.environ.get("VORQIFY_COPIES", 3))
+CONTEXT = int(os.environ.get("VORQIFY_CONTEXT", 2048))
+GPU = os.environ.get("VORQIFY_GPU") == "1"
 FIRST_PORT = 9337   # copy c of the first part answers users on FIRST_PORT + c
 LANES = 6           # questions each copy can hold at once
 MODEL_ID = "test-model"
@@ -43,7 +48,8 @@ def spawn(name, command):
     """Start one process, and remember it so that `down` can stop it."""
     # one thread each, so that many engines can share one computer
     env = dict(os.environ, RAYON_NUM_THREADS="1", OMP_NUM_THREADS="1",
-               SKIPPY_LAST_STAGE_DECODE_BATCH="1")
+               SKIPPY_LAST_STAGE_DECODE_BATCH="1",
+               SKIPPY_ANALYTICS="0")   # released engines report usage unless told not to
     with open(RUN / f"{name}.log", "w") as log:
         process = subprocess.Popen(command, cwd=HERE, env=env, stdout=log, stderr=log,
                                    start_new_session=True)
@@ -88,8 +94,10 @@ def plan(model):
     RUN.mkdir(exist_ok=True)
     workers = [arg for i in range(PARTS) for arg in ("--worker", f"127.0.0.1:{9400 + i}")]
     subprocess.run([engine_path, "plan-split", "--model-path", str(Path(model).resolve()),
-                    "--model-id", MODEL_ID, *workers, "--ctx-size", "2048",
-                    "--lanes", str(LANES), "--output-dir", str(PLAN)], check=True)
+                    "--model-id", MODEL_ID, *workers, "--ctx-size", str(CONTEXT),
+                    "--lanes", str(LANES), "--n-gpu-layers", "-1" if GPU else "0",
+                    "--output-dir", str(PLAN)], check=True,
+                   env=dict(os.environ, SKIPPY_ANALYTICS="0"))
 
 
 def write_configs(cfg):
@@ -125,7 +133,7 @@ def wait_until(check, what, seconds=60):
         time.sleep(0.2)
 
 
-def up(copies=3, delay_ms=30, mbps=0):
+def up(copies=COPIES, delay_ms=30, mbps=0):
     engine()
     if not PLAN.is_dir():
         sys.exit("Run `python3 cluster.py plan model.gguf` first.")
@@ -182,9 +190,9 @@ def events(since=0):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Run a split model on this computer")
     commands = parser.add_subparsers(dest="command", required=True)
-    commands.add_parser("plan", help="split a model into 8 parts").add_argument("model")
+    commands.add_parser("plan", help="split a model into parts").add_argument("model")
     start = commands.add_parser("up", help="start the engines and the router")
-    start.add_argument("--copies", type=int, default=3)
+    start.add_argument("--copies", type=int, default=COPIES)
     start.add_argument("--delay-ms", type=float, default=30)
     start.add_argument("--mbps", type=float, default=0, help="0 = no limit")
     commands.add_parser("down", help="stop everything")

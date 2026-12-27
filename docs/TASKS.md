@@ -4,39 +4,40 @@ Last updated: 27 December 2026. The details of each step are in the [architectur
 
 **Now:** yucelz approved the [clickable screens](../prototype/screens/README.md) (A6). The [main page mock-up](../prototype/website/README.md) is ready to try (A7).
 
-**Next:** yucelz reads the architecture (A4). After that, coding can start with B1.
+**Next:** yucelz runs the GPU test on the Ubuntu computer (B5). Claude can start B3 and B4. Step 2, the first real app code (C1), needs a yes from yucelz. Windows checks wait until the extension works on Ubuntu.
 
 | Order | Blocker | Task | Row | Where | Time / cost (estimate) | Done when | Status |
 |---|---|---|---|---|---|---|---|
 | 1 | None | Test router in Python, with a first architecture document | A1 | `prototype/`, `docs/` | Free | Answers continue after a copy is lost | ✅ Done, PR 1 |
 | 2 | A1 | 80B model split over 3 rented GPUs | A2 | `prototype/gpu-test/` | $2.77 (real cost) | 7 tokens a second for one question, and 3 times more in total with many | ✅ Done, PR 2 |
-| 3 | A2 | Full architecture, with one install through VS Code | A3 | `docs/ARCHITECTURE.md` | Free | Version 1.7 is on `dev` | ✅ Done |
-| 4 | None | **yucelz:** read the architecture, then ask for changes or say "start" | A4 | `docs/ARCHITECTURE.md` | Free | yucelz says "start" | 👤 Waiting for yucelz |
+| 3 | A2 | Full architecture, with one install through VS Code | A3 | `docs/ARCHITECTURE.md` | Free | Version 1.8 is on `dev` | ✅ Done |
+| 4 | None | **yucelz:** read the architecture, then ask for changes or say "start" | A4 | `docs/ARCHITECTURE.md` | Free | yucelz says "start" | ✅ Done for step 1, yucelz said it looks OK |
 | 5 | None | Clickable screens with made-up data: side panel, sharing view and tray icon | A5 | `prototype/screens/` | 1 to 2 hours, free | Every screen can be clicked through in a browser | ✅ Done, sixth version after yucelz's comments |
 | 6 | A5 | **yucelz:** try the screens, then ask for changes or approve them | A6 | `prototype/screens/` | About 15 minutes, free | yucelz says the screens are right | ✅ Done |
 | 7 | A6 | Mock-up of the public dashboard: live GPU power and how it is used, the model being built with its progress and test scores, the roadmap, and a member's own part. With a drawing of the small meter for the VS Code panel | A7 | `prototype/website/` | 1 to 2 hours, free | yucelz can click through it with made-up data and says it is right. The real one will be in `vorqify-website` | 👤 Waiting for yucelz to try it |
-| 8 | A4 | Try the current engine with the test router on Ubuntu | B1 | `prototype/` | 1 to 2 hours, free | We know which engine version to use | ⛔ Blocked |
-| 9 | B1 | Try the split engine on GitHub's Windows, without a GPU | B2 | `.github/workflows/` | 1 to 3 hours, inside GitHub's free amount | A tiny model in 8 parts answers on Windows | ⛔ Blocked |
-| 10 | A4 | Check that a program keeps running after VS Code closes | B3 | `prototype/` | About 1 hour, free | It works on Windows and Ubuntu | ⛔ Blocked |
-| 11 | B1 | Prepare a model in separate parts | B4 | `prototype/` | 1 to 2 hours, free with the tiny model | A computer downloads only its own part | ⛔ Blocked |
-| 12 | B1 | Path choice in Rust | C1 | `crates/router/` | About 1 hour, free | It finds the best path in every simulated group | ⛔ Blocked |
+| 8 | A4 | Try the current engine with the test router on Ubuntu | B1 | `prototype/` | 1 to 2 hours, free | We know which engine version to use | ✅ Done, we use Skippy 0.80.18 |
+| 9 | B1 | **yucelz:** run the engine test on the Ubuntu computer's GTX 1660 Ti, with `bash gpu_check.sh` | B5 | `prototype/gpu_check.sh` | About 10 minutes, free | A small split model answers on the GPU, and survives losing a part | 👤 Waiting for yucelz |
+| 10 | A4 | Check that a program keeps running after VS Code closes | B3 | `prototype/` | About 1 hour, free | It works on Ubuntu. Windows is checked in G3 | 🟢 Ready to start |
+| 11 | B1 | Prepare a model in separate parts | B4 | `prototype/` | 1 to 2 hours, free with the tiny model | A computer downloads only its own part | 🟢 Ready to start |
+| 12 | B1 | Path choice in Rust | C1 | `crates/router/` | About 1 hour, free | It finds the best path in every simulated group | 👤 Waiting for yucelz to say yes to step 2 |
 | 13 | C1 | Recovery in Rust | C2 | `crates/router/`, `crates/engine/` | 2 to 4 hours, free | It passes all the Python router's tests, and thousands of simulated losses | ⛔ Blocked |
 | 14 | C2 | Encrypted connections and computer keys | D1 | `crates/network/` | 2 to 3 hours, free | Two routers connect, and a stranger is refused | ⛔ Blocked |
 | 15 | D1 | Signed member list, with a stand-in server | D2 | `crates/network/`, `tests/` | 1 to 2 hours, free | A removed member is refused within 10 minutes | ⛔ Blocked |
 | 16 | D2 | **With yucelz:** test between the Ubuntu computer and the Mac | D3 | yucelz's two computers | About 1 hour together, free | A tiny model answers across both | ⛔ Blocked |
-| 17 | B4, D2 | Agent: checks with the memory minimum and speed test, download, start and stop the engine | E1 | `crates/agent/` | 2 to 4 hours, free | A new computer joins with one command, on Linux and Windows | ⛔ Blocked |
+| 17 | B4, D2 | Agent: checks with the memory minimum and speed test, download, start and stop the engine | E1 | `crates/agent/` | 2 to 4 hours, free | A new computer joins with one command on Ubuntu | ⛔ Blocked |
 | 18 | E1 | Pause, the two sharing choices (when away, or always), and slowing down when the internet is busy | E2 | `crates/agent/` | 1 to 3 hours, free | The GPU memory is free within 2 seconds of *Stop*, or of the owner coming back | ⛔ Blocked |
 | 19 | E1 | Lock the sharing program away from personal files, first on Ubuntu with the GPU | E3 | `crates/agent/` | 2 to 4 hours, free if a member's NVIDIA card is available | The engine answers on the GPU, and opening a personal file is refused | ⛔ Blocked |
 | 20 | E1 | **yucelz:** approve the exact price of the 6 GPU test | F1 | Project chat | Price comes first | yucelz says yes to the price | ⛔ Blocked |
 | 21 | F1 | 80B on 6 rented GPUs, two copies of each part | F2 | Rented computers | About 4 hours, $5 to $15 | Answers continue after losing any part except the first, with a pause under 10 seconds at 1,500 tokens. We can set the speed minimum | ⛔ Blocked |
 | 22 | A6, B3, E2 | *Share my GPU* in the VS Code extension, and the tray icon | G1 | `extension/`, `crates/tray/` | 2 to 4 hours, free | One install works on Ubuntu, including update and uninstall | ⛔ Blocked |
-| 23 | A4, A6 | Code chat in the VS Code extension: ask, see the change, accept or reject | G4 | `extension/` | Not estimated | A question about a real file gives a change that can be accepted | ⛔ Blocked |
-| 24 | G1 | Find a real Windows computer with an NVIDIA card | G2 | A first member, or rented | Free, or a price to approve | We can use one for a few hours | ⛔ Blocked |
-| 25 | B2, E3, G2, G4 | Test everything on that Windows computer | G3 | Real Windows computer | 2 to 4 hours | One install works, and the GPU is freed when a game starts. We know if it can be locked away from personal files | ⛔ Blocked |
-| 26 | A4 | Website with *Register*, *Log in* and the way back to VS Code | W1 | `vorqify-website`, not created yet | Not estimated | A new member registers and returns to VS Code, logged in | ⛔ Blocked |
-| 27 | F2, G3, W1 | Connect to the real server | H1 | `vorqify-server`, `crates/agent/` | Not estimated, the server is not started | Members register or log in on the website, return to VS Code, and get work from it | ⛔ Blocked |
-| 28 | None | **yucelz:** have a lawyer write or check the user agreement and the privacy notice | H3 | Outside the project | Price comes from the lawyer | Both texts are ready to accept | 🟢 Ready to start |
-| 29 | H1, H3 | First members | H2 | Members' homes | 2 weeks | About 10 members run it for two weeks | ⛔ Blocked |
+| 23 | G1 | Try the split engine on GitHub's Windows, without a GPU | B2 | `.github/workflows/` | 1 to 3 hours, inside GitHub's free amount | A tiny model in 8 parts answers on Windows | ⛔ Blocked |
+| 24 | A4, A6 | Code chat in the VS Code extension: ask, see the change, accept or reject | G4 | `extension/` | Not estimated | A question about a real file gives a change that can be accepted | ⛔ Blocked |
+| 25 | G1 | Find a real Windows computer with an NVIDIA card | G2 | A first member, or rented | Free, or a price to approve | We can use one for a few hours | ⛔ Blocked |
+| 26 | B2, E3, G2, G4 | Test everything on that Windows computer | G3 | Real Windows computer | 2 to 4 hours | One install works, and the GPU is freed when a game starts. We know if it can be locked away from personal files | ⛔ Blocked |
+| 27 | A4 | Website with *Register*, *Log in* and the way back to VS Code | W1 | `vorqify-website`, not created yet | Not estimated | A new member registers and returns to VS Code, logged in | ⛔ Blocked |
+| 28 | E3, F2, G1, G4, W1 | Connect to the real server | H1 | `vorqify-server`, `crates/agent/` | Not estimated, the server is not started | Members register or log in on the website, return to VS Code, and get work from it | ⛔ Blocked |
+| 29 | None | **yucelz:** have a lawyer write or check the user agreement and the privacy notice | H3 | Outside the project | Price comes from the lawyer | Both texts are ready to accept | 🟢 Ready to start |
+| 30 | H1, H3 | First members | H2 | Members' homes | 2 weeks | About 10 members run it for two weeks | ⛔ Blocked |
 
 ## How to read it
 

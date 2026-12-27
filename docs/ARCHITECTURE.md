@@ -1,6 +1,6 @@
 # vorqify-app architecture
 
-Version 1.7, 27 December 2026. New in 1.7: the extension's code is in this project, and the website gets its own project (section 12). New in 1.6: two simple sharing choices instead of a power limit and hours, a minimum for sharing, and credits only for work done (section 8.5). New in 1.5: internet addresses are never shown, members and computers have random IDs (section 6.4), and members who do not share have a free daily limit (section 8.1). New in 1.4: members register and log in on the vorqify website, with no invitations (section 8.2). New in 1.3: a plan to lock the sharing program away from personal files (section 6.4). New in 1.2, after yucelz tried the [clickable screens](../prototype/screens/README.md): the extension asks about sharing right after sign-in, the warning before coding is one line, and there is no internet limit (sections 6 and 8). New in 1.1: members install only the VS Code extension. This version is for reading and approval before any app code is written.
+Version 1.8, 27 December 2026. New in 1.8: the engine version is chosen, and Windows checks move to step 6 (sections 4, 11, 12 and 14). New in 1.7: the extension's code is in this project, and the website gets its own project (section 12). New in 1.6: two simple sharing choices instead of a power limit and hours, a minimum for sharing, and credits only for work done (section 8.5). New in 1.5: internet addresses are never shown, members and computers have random IDs (section 6.4), and members who do not share have a free daily limit (section 8.1). New in 1.4: members register and log in on the vorqify website, with no invitations (section 8.2). New in 1.3: a plan to lock the sharing program away from personal files (section 6.4). New in 1.2, after yucelz tried the [clickable screens](../prototype/screens/README.md): the extension asks about sharing right after sign-in, the warning before coding is one line, and there is no internet limit (sections 6 and 8). New in 1.1: members install only the VS Code extension. This version is for reading and approval before any app code is written.
 
 - **Decided** means yucelz chose it.
 - **Measured** means we tested it ourselves.
@@ -33,7 +33,7 @@ The app checks the computer, downloads one part of a model, runs it, and passes 
 
 | In the first version | Later |
 |---|---|
-| Windows 10 and 11, and Ubuntu, 64-bit | Mac and other Linux versions as supported platforms |
+| Windows 10 and 11, and Ubuntu 24.04 or newer, 64-bit | Mac and other Linux versions as supported platforms |
 | NVIDIA cards with 8 GB or more | AMD, Intel and Apple GPUs |
 | One model part per computer, or a whole small model | Several parts or models on one computer |
 | A new path for each question, and recovery | A second computer that follows along, so that long conversations do not pause |
@@ -129,6 +129,9 @@ We use [Skippy](https://github.com/Mesh-LLM/skippy), the engine inside [Mesh LLM
 - The engine is a **separate process**. If it crashes, the agent restarts it. Stopping it frees the GPU memory.
 - It listens only on `127.0.0.1`, so other computers cannot reach it. All outside traffic goes through the router.
 - The router sits where the engine expects the next part. In our tests this needed **no change to the engine** (measured).
+- **The version we use now is Skippy 0.80.18** (20 December 2026). It passed all our router tests (section 14).
+- The released engine sends anonymous usage statistics to its makers unless told not to. **We always switch that off.**
+- The released engine for Linux needs Ubuntu 24.04 or newer. For older versions we would have to build it ourselves.
 - Everyone in a group runs **exactly the same engine version**. The router depends on the engine's internal messages, and those can change.
 - The agent uses six simple commands: check, load, start, stop, health and usage. Another engine can be added behind the same commands.
 
@@ -520,14 +523,15 @@ The first members can start without a signature if the test goes well. **We need
 
 | Where | What we test | What it cannot show |
 |---|---|---|
-| **Ubuntu computer** | Everything on Linux. GPU tests if it has a suitable NVIDIA card | Windows |
+| **Ubuntu computer** | Everything on Linux. Its GTX 1660 Ti (6 GB) is below the minimum for sharing, but it can run small models for real GPU tests | Windows, big models |
 | **Mac** | The router between two different real computers | NVIDIA, Windows |
 | **GitHub's Windows computers** | Every change: build, all tests, and a tiny model in 8 parts without a GPU | GPU, games, sleep, real homes |
 | **Windows in a virtual machine** on the Ubuntu computer | Extension install, tray icon, closing VS Code, update, uninstall, firewall | GPU, in a normal setup |
 | **A real Windows computer with an NVIDIA card** | Loading, speed, freeing GPU memory, noticing games, sleep | |
 
 - **GitHub cost:** while the project is private, Windows time costs [$0.010 a minute](https://docs.github.com/en/billing/reference/actions-runner-pricing) and Linux $0.006. A free account includes [$12 a month](https://docs.github.com/en/billing/managing-billing-for-github-actions/about-billing-for-github-actions), enough for about 75 runs with 10 minutes on each. It is free once the project is public. GitHub's GPU computers need a paid organisation plan, so we do not count on them.
-- **The engine on Windows:** Mesh LLM says that [NVIDIA cards work on Windows](https://github.com/Mesh-LLM/mesh-llm). We found no statement about *split* models there, so we must test that ourselves, early.
+- **The engine on Windows:** Mesh LLM says that [NVIDIA cards work on Windows](https://github.com/Mesh-LLM/mesh-llm). Skippy publishes Windows versions for NVIDIA cards, but its notes say they are not yet tested with real answers. We found no statement about *split* models there, so we must test that ourselves.
+- **When:** yucelz decided that Windows checks wait. We build and test on Ubuntu and the Mac first. A Windows problem would then show up late, which is the price of moving faster now.
 - **The last row is the gap.** The best answer is a first member with a Windows gaming computer. The other is renting one for a few hours, which needs a price and a separate yes.
 
 **Rule: no Windows release until it passes on a real Windows computer with an NVIDIA card.**
@@ -545,15 +549,15 @@ Each step ends with something we can see working.
 
 | Step | What we build | Done when |
 |---|---|---|
-| **1. Engine check** | Try the current Skippy version with our test router, on Ubuntu and on GitHub's Windows. Prepare a model in separate parts. Test with a tiny extension that a program keeps running after VS Code closes | We know which version to use, that it splits on Windows, and that sharing survives closing VS Code |
+| **1. Engine check** | Try the current Skippy version with our test router on Ubuntu, then on a real GPU. Prepare a model in separate parts. Test with a tiny extension that a program keeps running after VS Code closes | We know which version to use, and that sharing survives closing VS Code on Ubuntu |
 | **2. Router core** | Path choice and recovery in Rust, one router per computer | It passes all the tests of the Python router, and thousands of simulated losses |
 | **3. Real connections** | iroh, computer keys, and the signed member list | A tiny model answers across the Ubuntu computer and the Mac, and a stranger is refused |
-| **4. Agent** | Checks, downloads, engine start and stop, pause and limits, from the command line | A new computer joins with one command, on Linux and Windows |
+| **4. Agent** | Checks, downloads, engine start and stop, pause and limits, from the command line | A new computer joins with one command on Ubuntu |
 | **5. GPU test** | The 80B on 6 rented GPUs with our router, two copies of each part | Answers continue after losing any part except the first, with a pause under 10 seconds at 1,500 tokens |
-| **6. Extension and Windows** | The extension with the code chat and the sharing part, the tray icon, updates and uninstall | One install works on Ubuntu and on a real Windows computer with an NVIDIA card |
+| **6. Extension and Windows** | The extension with the code chat and the sharing part, the tray icon, updates and uninstall. Then all the Windows checks | One install works on Ubuntu and on a real Windows computer with an NVIDIA card |
 | **7. First members** | Link to the real vorqify-server | About 10 members run it for two weeks |
 
-**Steps 5 and possibly 6 cost money,** and each needs its own yes. If step 1 shows that splitting does not work on Windows, we stop and decide together: help fix the engine, or release Linux first.
+**Steps 5 and possibly 6 cost money,** and each needs its own yes. If step 6 shows that splitting does not work on Windows, we stop and decide together: help fix the engine, or release Linux first.
 
 ### Folders
 
@@ -605,9 +609,9 @@ Approving this document means yes to all eleven, unless you say otherwise. It do
 
 | Question | Answered in |
 |---|---|
-| Does a split model work on Windows with NVIDIA cards? | Partly step 1, fully step 6 |
-| Does the current engine version still work with our router? We tested 0.80.0, and newer ones exist | Step 1 |
-| Does sharing continue on Windows after VS Code closes, and does Windows allow the unsigned program? | First part step 1, second part step 6 |
+| Does a split model work on Windows with NVIDIA cards? | Step 6 |
+| Does recovery work while a real GPU is answering? | Step 1, on yucelz's GTX 1660 Ti |
+| Does sharing continue on Windows after VS Code closes, and does Windows allow the unsigned program? | Step 6 |
 | Does the GPU still work when the sharing program is locked away from personal files? | Ubuntu in step 4, Windows in step 6 |
 | How fast must a computer be for live answers? | Step 5 |
 | Can different card types replace each other during an answer? | Step 5 |
@@ -647,6 +651,18 @@ Longest pause, with the links set to feel like the 80B model on a 20 Mbit/s uplo
 | About 1,560 tokens | 4.6 s | 5.8 s | 12.9 s |
 
 We repeated the three-copy tests with the tidied router in [prototype/](../prototype/README.md). Every answer finished, and the pauses were about the same, from 0.1 seconds longer to 1.3 seconds shorter. The wording changed in 2 of 4 tries after losing the first part, as before.
+
+### The newest engine, Skippy 0.80.18
+
+On 27 December 2026 we repeated the three-copy tests with the newest engine, without changing the router. **Every answer finished,** again without a GPU.
+
+| Conversation so far | App closed | Computer frozen | First part lost |
+|---|---|---|---|
+| About 25 tokens | 0.5 s | 1.9 s | 1.8 s |
+| About 430 tokens | 1.5 s | 2.8 s | 8.4 s |
+| About 1,560 tokens | 4.3 s | 5.7 s | 12.2 s |
+
+We also ran a bigger model (Qwen3 1.7B) in 3 parts with 2 copies. Answers survived losing each part, with pauses of 1.8 to 2.7 s on this slow computer without a GPU. `prototype/gpu_check.sh` runs the same test on a real NVIDIA card.
 
 ### The 80B on three real GPUs
 

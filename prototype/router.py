@@ -15,7 +15,7 @@ How the pieces connect (part 0 is the "first part", which talks to the user):
     last part           --> return port      --> router --> first part of the question
 
 The router does not understand the engine's messages. It relies on four facts
-about Skippy 0.80.0's stage connections:
+about the stage connections of Skippy 0.80.0 and 0.80.18:
 
     - a server sends a 4-byte ready word when a connection opens;
     - every message starts with a header of at least 80 bytes;

@@ -13,7 +13,7 @@ import time
 
 import cluster
 
-COPIES = 3
+COPIES = cluster.COPIES
 LAST = cluster.PARTS - 1
 TOPICS = ["a river", "a lamp", "the sea", "a horse", "a clock", "winter"]
 FILLER = "The old man walked along the road and looked at the hills. "
