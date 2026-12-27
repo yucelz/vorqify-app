@@ -135,7 +135,8 @@ def main():
         now = status()
         line = (now["state"], now.get("message"), now.get("connected"))
         if line != shown:
-            say(*line, (now.get("model") or {}).get("part"))
+            say(*line, (now.get("model") or {}).get("part"), "locked:", now.get("locked"),
+                "GPU % and MB:", card())
             shown = line
         report = dict(name=NAME, key=key, done=done, status=now, card=card(), events=events,
                       log=LOG.read_text(errors="replace")[-2000:] if LOG.exists() else "")
