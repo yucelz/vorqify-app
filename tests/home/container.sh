@@ -3,10 +3,11 @@
 cd /test
 export SKIPPY_ANALYTICS=0 LD_LIBRARY_PATH=/test/engine
 
-if ldd engine/skippy | grep -q "not found"; then
-  echo "Adding two system libraries"
-  apt-get update -qq && apt-get install -y -qq libgomp1 libstdc++6 > /dev/null
-fi
+# The engine expects these from the system, and this small Linux does not have them.
+echo "Adding three system libraries, about a minute"
+apt-get update -qq && apt-get install -y -qq libgomp1 libnuma1 libatomic1 > /dev/null 2>&1
+find engine -type f \( -name "*.so*" -o -name skippy \) -exec ldd {} + 2>/dev/null \
+  | grep "not found" | sort -u | sed "s/^/Still missing:/"
 
 # The router also runs without a working engine. Then we can still test the connection.
 (
