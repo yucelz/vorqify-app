@@ -1,6 +1,7 @@
 """New computers join a running group with one command, crash, come back and leave.
 
     python3 join_test.py MODEL.gguf [SPEED_TEST_MODEL.gguf]
+    python3 join_test.py ports     only checks that no other program uses its ports
 
 Each new computer is the real agent (`vorqify-agent share`) with a folder of its own.
 It downloads the engine and its part from a small web server here, and gets its orders
@@ -59,10 +60,15 @@ def publish(model, small):
     for file in {model, small}:
         (WEB / file.name).symlink_to(file)
     with tarfile.open(WEB / "engine.tar.gz", "w:gz", compresslevel=1) as archive:
-        folder = Path(cluster.engine()).parent
         archive.add(cluster.engine(), "skippy")
-        for library in folder.glob("*.so*"):
-            archive.add(library, library.name)
+        folders = os.environ.get("LD_LIBRARY_PATH", "").split(":")
+        for folder in [Path(cluster.engine()).parent, *map(Path, filter(None, folders))]:
+            for library in folder.glob("*.so*"):
+                archive.add(library.resolve(), library.name)
+        # a released engine has its libraries here
+        libraries = Path(cluster.engine()).parent / "native-runtimes"
+        if libraries.is_dir():
+            archive.add(libraries, libraries.name)
     (WEB / "card.tar.gz").symlink_to(CARD_ENGINE or WEB / "engine.tar.gz")
     describe("model", model, "--plan", cluster.PLAN)
     describe("speed", small)
@@ -72,11 +78,15 @@ def publish(model, small):
 def made_up_card(name, free_mb):
     """Something that looks like the program of NVIDIA's driver. The programs that use
     the card are in the file `programs` next to it."""
-    program = FOLDER / f"driver-{name}" / "nvidia-smi"
-    program.parent.mkdir()
+    # inside its own folder, because it cannot open anything else
+    program = FOLDER / name / "driver" / "nvidia-smi"
+    program.parent.mkdir(parents=True)
     programs = program.parent / "programs"
     programs.touch()
+    # The agent starts it inside its own lock, so it can also try to open other files.
+    (FOLDER / "personal").write_text("secret")
     program.write_text(f"""#!/bin/sh
+cat {FOLDER}/personal > {program.parent}/personal 2> {program.parent}/refused
 if [ "$1" = pmon ]; then
   echo "# gpu         pid   type     sm    mem    command"
   while cat {programs}; do sleep 1; done
@@ -120,6 +130,22 @@ def seconds_until(check, what, limit=120):
     return time.monotonic() - start
 
 
+def wait_for_computer(name):
+    """Shows what it does meanwhile, because a slow computer needs minutes."""
+    shown = []
+
+    def look():
+        state = status(name)["state"]
+        if state not in shown[-1:]:
+            shown.append(state)
+            print(f"     {time.strftime('%H:%M:%S')} computer {name}: {state}", flush=True)
+        if state == "problem":
+            raise RuntimeError(f"computer {name}: {status(name).get('message')}")
+        return ready(name)
+
+    return seconds_until(look, f"computer {name}", 900)
+
+
 def engines(name):
     """The engines that run from the folder of this computer."""
     found = subprocess.run(["pgrep", "-f", f"^{FOLDER / name}/engines/"],
@@ -154,7 +180,7 @@ def test(report, model, small):
 
     card = {} if CARD_ENGINE else dict(env=made_up_card("a", 8000))
     share("a", card=True, **card)
-    took = seconds_until(lambda: ready("a"), "the first new computer")
+    took = wait_for_computer("a")
     state = status("a")
     part = state["model"]["part"] - 1
     speed = state["computer"]["speed"]
@@ -162,6 +188,14 @@ def test(report, model, small):
           f"after {took:.1f} s, holds part {part + 1}, speed test {speed['writing']:.0f} "
           f"tokens a second")
     print(f"     {state['computer']['gpu']}, engine {state['computer']['system']}")
+    engine = Path(f"/proc/{engines('a')[0]}/status").read_text()
+    stolen = FOLDER / "a" / "driver"
+    check("the agent and its engine are locked away from personal files",
+          state["locked"] and "Seccomp:\t2" in engine and (CARD_ENGINE or (
+              (stolen / "personal").read_text() == ""
+              and "Permission denied" in (stolen / "refused").read_text())))
+    started = '"type":"ready"' in (FOLDER / "a" / "engine.log").read_text()
+    check("its engine is content with what it may reach", part > 0 or started)
     share("small", card=True, env=made_up_card("small", 300))
     cluster.wait_until(lambda: status("small")["state"] == "waiting" and
                        "memory" in status("small")["message"], "the small card")
@@ -172,7 +206,7 @@ def test(report, model, small):
     share("b")
     share("c")
     for name in "bc":
-        cluster.wait_until(lambda: ready(name), f"computer {name}", 120)
+        wait_for_computer(name)
     parts = {status(name)["model"]["part"] - 1: name for name in "abc"}
     check("three new computers take three different parts", len(parts) == 3)
 
@@ -219,6 +253,9 @@ if __name__ == "__main__":
     if len(sys.argv) not in (2, 3) or not cluster.AGENT:
         sys.exit(__doc__)
     result = Report()
+    cluster.check_ports(failure_tests.SERVER_PORT, WEB_PORT)
+    if sys.argv[1] == "ports":
+        sys.exit()
     models = [Path(m).resolve() for m in sys.argv[1:]]
     try:
         test(result, models[0], models[-1])

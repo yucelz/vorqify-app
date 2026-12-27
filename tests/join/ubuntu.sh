@@ -22,6 +22,7 @@ for need in "nvidia-smi:the driver of your NVIDIA card" "cc:sudo apt install -y 
   fi
 done
 nvidia-smi --query-gpu=name,memory.free --format=csv,noheader
+VORQIFY_AGENT=$PWD/target/release/vorqify-agent python3 prototype/join_test.py ports || exit 1
 
 mkdir -p "$RUN/downloads" "$RUN/engine-cpu"
 for KIND in cpu cuda12; do
@@ -48,7 +49,7 @@ fi
 say "Building vorqify, a few minutes the first time"
 cargo build --release --locked --bins --examples
 
-say "Testing, about 5 minutes. The first new computer uses your card"
+say "Testing, about 5 to 10 minutes. The first new computer uses your card"
 export SKIPPY=$RUN/engine-cpu/skippy VORQIFY_AGENT=$PWD/target/release/vorqify-agent
 export VORQIFY_CARD_ENGINE=$RUN/downloads/skippy-$VERSION-linux-x86_64-cuda12.tar.gz
 export VORQIFY_CONTEXT=512   # short conversations need less memory

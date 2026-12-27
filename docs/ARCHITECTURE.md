@@ -1,6 +1,6 @@
 # vorqify-app architecture
 
-Version 1.21, 27 December 2026. New in 1.21: vorqify-server gives questions to members' computers and moves them when a computer leaves (sections 9 and 14). New in 1.20: *Share my GPU* works in the extension, and vorqify-server tells each computer which part to hold (sections 8.1, 8.2, 9, 12 and 14). New in 1.19: the agent has the two sharing choices and pause (sections 8.4 and 14). New in 1.18: the agent exists, and a new computer joins a group with one command (sections 8.2, 9, 10, 12 and 14). A note about bigger models with Mixture of Experts (section 13). New in 1.17: questions from VS Code go through vorqify-server, which counts them (section 12). New in 1.16: a computer downloads only its own part of a model, and we do not have to publish model files (sections 8.2, 12 and 14). New in 1.15: saved data is in encrypted files, not in memory (sections 5.5 and 14). New in 1.14: the first test version of the extension, with login and code chat (sections 8.2 and 12). New in 1.13: the server's signed list of members (sections 6.2, 9 and 14). New in 1.12: a model answered across two real computers (section 14). New in 1.11: connections between computers are encrypted, and each computer has its own key (sections 6.2, 7 and 14). New in 1.10: the router exists in Rust and passed its tests (sections 5, 12 and 14), and the Mac has an Intel processor (sections 2 and 11). New in 1.9: results of losing parts on a real GPU (section 14). New in 1.8: the engine version is chosen, and Windows checks move to step 6 (sections 4, 11, 12 and 14). New in 1.7: the extension's code is in this project, and the website gets its own project (section 12). New in 1.6: two simple sharing choices instead of a power limit and hours, a minimum for sharing, and credits only for work done (section 8.5). New in 1.5: internet addresses are never shown, members and computers have random IDs (section 6.4), and members who do not share have a free daily limit (section 8.1). New in 1.4: members register and log in on the vorqify website, with no invitations (section 8.2). New in 1.3: a plan to lock the sharing program away from personal files (section 6.4). New in 1.2, after yucelz tried the [clickable screens](../prototype/screens/README.md): the extension asks about sharing right after sign-in, the warning before coding is one line, and there is no internet limit (sections 6 and 8). New in 1.1: members install only the VS Code extension. This version is for reading and approval before any app code is written.
+Version 1.22, 27 December 2026. New in 1.22: vorqify-server gives questions to members' computers and moves them when a computer leaves (sections 9 and 14). New in 1.21: on Linux the sharing program is locked away from personal files (sections 6.4 and 14). New in 1.20: *Share my GPU* works in the extension, and vorqify-server tells each computer which part to hold (sections 8.1, 8.2, 9, 12 and 14). New in 1.19: the agent has the two sharing choices and pause (sections 8.4 and 14). New in 1.18: the agent exists, and a new computer joins a group with one command (sections 8.2, 9, 10, 12 and 14). A note about bigger models with Mixture of Experts (section 13). New in 1.17: questions from VS Code go through vorqify-server, which counts them (section 12). New in 1.16: a computer downloads only its own part of a model, and we do not have to publish model files (sections 8.2, 12 and 14). New in 1.15: saved data is in encrypted files, not in memory (sections 5.5 and 14). New in 1.14: the first test version of the extension, with login and code chat (sections 8.2 and 12). New in 1.13: the server's signed list of members (sections 6.2, 9 and 14). New in 1.12: a model answered across two real computers (section 14). New in 1.11: connections between computers are encrypted, and each computer has its own key (sections 6.2, 7 and 14). New in 1.10: the router exists in Rust and passed its tests (sections 5, 12 and 14), and the Mac has an Intel processor (sections 2 and 11). New in 1.9: results of losing parts on a real GPU (section 14). New in 1.8: the engine version is chosen, and Windows checks move to step 6 (sections 4, 11, 12 and 14). New in 1.7: the extension's code is in this project, and the website gets its own project (section 12). New in 1.6: two simple sharing choices instead of a power limit and hours, a minimum for sharing, and credits only for work done (section 8.5). New in 1.5: internet addresses are never shown, members and computers have random IDs (section 6.4), and members who do not share have a free daily limit (section 8.1). New in 1.4: members register and log in on the vorqify website, with no invitations (section 8.2). New in 1.3: a plan to lock the sharing program away from personal files (section 6.4). New in 1.2, after yucelz tried the [clickable screens](../prototype/screens/README.md): the extension asks about sharing right after sign-in, the warning before coding is one line, and there is no internet limit (sections 6 and 8). New in 1.1: members install only the VS Code extension. This version is for reading and approval before any app code is written.
 
 - **Decided** means yucelz chose it.
 - **Measured** means we tested it ourselves.
@@ -336,13 +336,19 @@ The extension says: **"Sharing uses only your GPU. vorqify doesn't open your per
 
 This section is about sharing only. Asking for code does send the files shown next to the question.
 
-**A promise is not enough (proposed).** The agent runs as the logged-in user, so without more protection the system would let it read that user's files. We want the system itself to block this. We may only write "vorqify **cannot** open your files" when it is true on that system.
+**A promise is not enough.** The agent runs as the logged-in user, so without more protection the system would let it read that user's files. We want the system itself to block this. We may only write "vorqify **cannot** open your files" when it is true on that system.
 
-The plan: the agent and the engine give up access to everything except their own folder, the system's program files and the GPU driver, before they connect to anyone.
+The agent and the engine give up access to everything except their own folder, the system's program files and the GPU driver, before they connect to anyone. This is **built for Linux**:
+
+- **The agent** can use only its own folder.
+- **The engine** gets a second, smaller lock. It sees only itself, its part of the model and a folder for its temporary files, not even the secret key of the computer. It can connect only to our router on the same computer, so it cannot send anything to the internet or download anything.
+- `vorqify-agent status` says in the field `locked` if the system really blocks the files. It needs Linux 5.13 for files and 6.7 for connections. Ubuntu 24.04 has 6.8.
+
+**What stays open:** the agent itself needs the internet, and it talks to the desktop to ask if anybody uses the computer. The desktop could start other programs for it. The settings of the system in `/etc` stay readable.
 
 | System | How | What we know |
 |---|---|---|
-| **Ubuntu** | [Landlock](https://docs.kernel.org/7.0/userspace-api/landlock.html), built into Linux. A program can lock itself in, without administrator rights, and the programs it starts are locked in too | **The file part works.** In a small test without a GPU, it blocked reading a personal file and listing its folder (measured). A program that already knows a file's path can still learn that it exists and how big it is. NVIDIA's own [OpenShell](https://docs.nvidia.com/openshell/how-it-works/policies/default-policy.md) uses Landlock and opens the GPU devices, which suggests that the GPU part can work. We must test it with our engine |
+| **Ubuntu** | [Landlock](https://docs.kernel.org/7.0/userspace-api/landlock.html), built into Linux. A program can lock itself in, without administrator rights, and the programs it starts are locked in too | **Built, and it works without a GPU** (measured, section 14). A program that already knows a file's path can still learn that it exists and how big it is. NVIDIA's own [OpenShell](https://docs.nvidia.com/openshell/how-it-works/policies/default-policy.md) uses Landlock and opens the GPU devices, which suggests that the GPU part can work. The test on a real card is task E4 |
 | **Windows** | [AppContainer](https://learn.microsoft.com/en-us/windows/win32/secauthz/appcontainer-isolation), which limits a program to the files and connections it is given | **Unknown.** We found no NVIDIA statement that its cards work inside it, and [another project](https://github.com/super-libre/super-engine/pull/61) lists the same open question. If it fails, we keep the promise wording on Windows |
 | **Mac** (later, no sharing in the first version) | [App Sandbox](https://developer.apple.com/documentation/security/protecting-user-data-with-app-sandbox.md), which blocks free access to the home folder | It is switched on when the app is signed. Whether the engine can use the graphics chip inside it is not tested |
 
@@ -863,6 +869,25 @@ Not covered: a real card ([a test for it](../tests/join/README.md) is ready), th
 
 Not covered: a real desktop, a real card with a real game, and how long loading a 6 GB part takes.
 
+### Locked away from personal files
+
+`crates/agent/tests/lock.rs` starts a program inside the lock of the engine, which tries what a harmful engine would try. The same attempts work without the lock.
+
+| Attempt | Result |
+|---|---|
+| Read its part of the model, use its own folder, talk to our router | Works |
+| Read, list, create, change or delete other files | Refused |
+| Look into the memory or settings of other programs of the owner | Refused |
+| Start a program from another folder | Refused |
+| Connect to anything but our router, by any kind of connection | Refused |
+| Talk to the desktop | Refused |
+
+`join_test.py` and `owner_test.py` passed inside the lock too. If somebody kills the agent and its guard, the system stops the engine.
+
+The first try on yucelz's NVIDIA card, still without the lock, showed that the card joins and writes 147 tokens a second in the speed test. Then the test stopped, because of a mistake in the test: it packed the engine without its libraries, so the engine downloaded 1.9 GB of them by itself, for two computers into the same folder. Now we tell the engine which libraries to use, and it never downloads any. We also found that the engine gave up if loading took more than a minute.
+
+Not covered: a real card inside the lock, and Windows.
+
 ### Sharing from VS Code
 
 On 27 December 2026 the whole way ran on one computer: a real VS Code, vorqify-server, three test computers, and the member's own sharing program. The model was Qwen3 1.7B in 3 parts. There was no NVIDIA card: the card was made up, and its engine worked on the processor.
@@ -874,6 +899,14 @@ On 27 December 2026 the whole way ran on one computer: a real VS Code, vorqify-s
 | VS Code closes | Sharing continues |
 | The sharing program is killed, and VS Code opens again | Sharing starts again by itself |
 | *Pause* or *Stop sharing* during an answer | The answer continues on the test computer with the same part. The longest wait was 2.9 s, because that computer was resting and had to load the model first |
+
+**Losing the first part during an answer,** with vorqify-server handing out the questions, and two computers with that part. All answers ended with the same text as without a loss. Without a loss, the longest wait between two words was 0.1 s.
+
+| What happened to the working computer | Longest wait |
+|---|---|
+| *Pause* or *Stop sharing* | 1.5 s and 1.4 s |
+| Its engine crashed | 2.1 s |
+| It was gone without a word | 3.7 s |
 
 Not covered: a real card, a real desktop that tells when nobody is there, and computers in different homes that get their parts from the server.
 

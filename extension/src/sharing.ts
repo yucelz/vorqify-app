@@ -44,7 +44,7 @@ export class Sharing implements vscode.Disposable {
     return {
       card: card ?? null, possible: !!card, state: working ?? running?.state ?? 'off', message: problem || (running?.message ?? ''),
       mode: running?.mode ?? 'idle', pause: running?.pause ?? null,
-      model: running?.model ?? null, download: running?.download ?? null, questions: running?.questions ?? 0, connected: running?.connected ?? 0,
+      model: running?.model ?? null, download: running?.download ?? null, questions: running?.questions ?? 0, connected: running?.connected ?? 0, locked: running?.locked ?? false,
     };
   }
 

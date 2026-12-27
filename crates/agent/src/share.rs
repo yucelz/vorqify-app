@@ -27,6 +27,7 @@ use vorqify_network::{PublicKey, SecretKey, load_or_create_key};
 use crate::control::{self, Holding, Progress, Shown, Wishes};
 use crate::engine::{self, Device, Engine, Ports};
 use crate::files::Files;
+use crate::lock::{self, Allowed};
 use crate::owner::{self, Choice, Mode, Pause};
 use crate::questions;
 use crate::router::{self, Options, ThisComputer};
@@ -62,6 +63,8 @@ pub struct Sharing {
     pub mode: Option<Mode>,
     /// How long nobody must have used the computer.
     pub idle_after: Duration,
+    /// Filled in by [`lock_in`].
+    pub locked: bool,
     /// Write down what the router does, for tests.
     pub events: Option<PathBuf>,
 }
@@ -101,8 +104,45 @@ struct Agent {
     orders: watch::Receiver<Option<Task>>,
 }
 
+/// Give up access to everything else. Must be called before anything runs in the
+/// background, and before [`run`].
+pub fn lock_in(sharing: &mut Sharing) -> Result<()> {
+    sharing.folder = private_folder(&sharing.folder)?;
+    // The key can be somewhere else, and is made now if it is missing.
+    let key = sharing
+        .key
+        .get_or_insert_with(|| sharing.folder.join("key"));
+    load_or_create_key(key)?;
+    if !sharing.processor {
+        lock::wake_card();
+    }
+    // Some networks need certificates of their own for secure connections.
+    let certificates = ["SSL_CERT_FILE", "SSL_CERT_DIR"].map(std::env::var_os);
+    let certificates = certificates.into_iter().flatten().map(PathBuf::from);
+    if let Some(events) = &sharing.events {
+        // It must exist, so that we can name only this file and not its folder.
+        File::options().create(true).append(true).open(events)?;
+    }
+    let allowed = Allowed {
+        read: [key.clone(), std::env::current_exe()?]
+            .into_iter()
+            .chain(certificates)
+            .collect(),
+        change: [sharing.folder.clone()]
+            .into_iter()
+            .chain(sharing.events.clone())
+            .collect(),
+        ports: None,
+    };
+    sharing.locked = lock::lock(&allowed)?;
+    if !sharing.locked {
+        eprintln!("This system cannot lock vorqify away from your files");
+    }
+    Ok(())
+}
+
 pub async fn run(sharing: Sharing) -> Result<()> {
-    let folder = private_folder(&sharing.folder)?;
+    let folder = sharing.folder.clone();
     // Held until this program ends, however it ends.
     let lock = File::create(folder.join("agent.lock"))?;
     match lock.try_lock() {
@@ -111,11 +151,11 @@ pub async fn run(sharing: Sharing) -> Result<()> {
         Err(TryLockError::Error(error)) => return Err(error.into()),
     }
     let key_file = sharing.key.clone().unwrap_or_else(|| folder.join("key"));
-    let sharing = Sharing { folder, ..sharing };
 
     let (stop, stopped) = watch::channel(false);
     let (shown, watching) = watch::channel(Shown {
         version: env!("CARGO_PKG_VERSION"),
+        locked: sharing.locked,
         ..Shown::default()
     });
     let mut choice = Choice::load(&sharing.folder);

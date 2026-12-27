@@ -130,7 +130,7 @@ function when({ mode }: ShownSharing): HTMLElement {
 }
 
 function sharing(shown: ShownSharing): Child[] {
-  const { card, possible, state, message, pause, model, download, questions, connected } = shown;
+  const { card, possible, state, message, pause, model, download, questions, connected, locked } = shown;
   if (state === 'off') {
     if (possible) return intro(shown);
     return [p('This computer can’t share yet. Sharing needs Linux and an NVIDIA card with its driver. You can still ask for code.')];
@@ -141,6 +141,7 @@ function sharing(shown: ShownSharing): Child[] {
   const facts = [
     model && `Part ${model.part} of ${model.parts} of ${model.name}`,
     state === 'ready' && `Connected to ${connected} other ${connected === 1 ? 'computer' : 'computers'}`,
+    locked && 'Your files are locked: the sharing program can’t open them.',
   ];
   const bar = document.createElement('progress');
   if (download) [bar.max, bar.value] = [Math.max(download.total_mb, 1), download.done_mb];

@@ -6,6 +6,7 @@ mod computer;
 mod control;
 mod engine;
 mod files;
+mod lock;
 mod owner;
 mod questions;
 mod router;
@@ -80,6 +81,7 @@ fn main() -> Result<()> {
     };
     match (*command, words) {
         ("guard", words) => return engine::guard(words),
+        ("locked", [guard, words @ ..]) => return engine::locked(guard, words),
         ("key", [file]) => {
             let key = vorqify_network::load_or_create_key(Path::new(file))?;
             println!("{}", key.public());
@@ -88,9 +90,13 @@ fn main() -> Result<()> {
         _ => {}
     }
     let mut options = Options::read(words)?;
+    if *command == "share" {
+        let mut sharing = options.sharing()?;
+        share::lock_in(&mut sharing)?;
+        return tokio::runtime::Runtime::new()?.block_on(share::run(sharing));
+    }
     let work = async {
         match *command {
-            "share" => share::run(options.sharing()?).await,
             "status" => {
                 println!("{}", control::status(&options.folder()?).await?);
                 Ok(())
@@ -186,6 +192,7 @@ impl<'a> Options<'a> {
                 None => IDLE_AFTER,
                 Some(seconds) => Duration::from_secs(seconds.parse()?),
             },
+            locked: false,
             processor: self.take("--processor") == Some("yes"),
             folder: self.folder()?,
         })

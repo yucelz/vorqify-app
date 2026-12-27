@@ -40,6 +40,8 @@ export interface AgentState {
   download: { done_mb: number; total_mb: number } | null;
   questions: number;
   connected: number;
+  /** The system keeps the sharing program away from the member's files. */
+  locked: boolean;
 }
 
 export interface ShownSharing {
@@ -54,6 +56,8 @@ export interface ShownSharing {
   pause: AgentState['pause'];
   model: AgentState['model'];
   download: AgentState['download'];
+  /** The system keeps the sharing program away from the member's files. */
+  locked: boolean;
   /** Questions that this computer works on now. */
   questions: number;
   /** Other computers of the group that it is connected to. */

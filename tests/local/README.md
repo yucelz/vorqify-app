@@ -10,7 +10,7 @@ Everything runs on your own computer: the website, vorqify-server, and a small m
 
     bash tests/local/start.sh
 
-The first time it downloads the engine and a 1.1 GB model, unless the GPU check already did. It starts three test computers on your processor, each with one part of the model. Your card is not used yet.
+The first time it downloads a 1.1 GB model, and the engine for your NVIDIA card (1.8 GB), unless the GPU check or the [join test](../join/README.md) already did. It starts three test computers on your processor, each with one part of the model. Your card is not used yet.
 
 **3. The extension.** In a third terminal, in `vorqify-app`:
 

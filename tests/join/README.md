@@ -1,12 +1,12 @@
 # A new computer joins with one command
 
-This tests the agent, the program that shares a member's GPU, on your own Ubuntu computer with an NVIDIA card. It is free, and nothing leaves your computer. You need Ubuntu 24.04 or newer and about 4 GB of free memory. Close games first, and stop [tests/local](../local/README.md) if it is running, because both use the same ports.
+This tests the agent, the program that shares a member's GPU, on your own Ubuntu computer with an NVIDIA card. It is free, and nothing leaves your computer. You need Ubuntu 24.04 or newer and about 6 GB of free memory. Close games first, and stop [tests/local](../local/README.md) if it is running, because both use the same ports. If another program uses one of them, the test says which.
 
     bash tests/join/ubuntu.sh
 
 It starts a small group that runs a model in 3 parts on the processor. Then three new computers join, each played by one agent. The first one uses your card. The test checks that:
 
-1. each new computer tests its speed, downloads the engine and only its own part, and joins
+1. each new computer tests its speed, downloads the engine and only its own part, and joins, locked away from your personal files
 2. a card with too little memory gets nothing to do
 3. the new computers take over in the middle of an answer
 4. a crashed engine starts again, and a crashed agent leaves nothing running on the card

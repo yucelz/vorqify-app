@@ -55,7 +55,7 @@ def main(report, model):
     cluster.set_members([m for m in everybody if m["id"] != cluster.member(1, 0)])
 
     env = made_up_card("a", 8000)
-    programs = FOLDER / "driver-a" / "programs"
+    programs = FOLDER / "a" / "driver" / "programs"
     idle = FOLDER / "idle"
     desktop = Path(cluster.AGENT).parent / "examples" / "stand_in_desktop"
     bus = subprocess.Popen(["dbus-daemon", "--session", "--nofork", "--print-address"],
