@@ -54,6 +54,12 @@ export class Login implements vscode.Disposable {
     }
   }
 
+  /** What the chat needs to ask as this member. */
+  async connection(): Promise<{ server: string; key: string } | null> {
+    const key = await this.secrets.get(KEY);
+    return key ? { server: setting('serverUrl'), key } : null;
+  }
+
   async open(page: 'register' | 'login') {
     try {
       const website = server.checkAddress(setting('websiteUrl'));

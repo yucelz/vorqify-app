@@ -3,7 +3,10 @@
 Started by start.sh. The model is split into 3 parts. Each part has its own engine and
 its own router, so a question travels like it will between members' computers:
 
-    VS Code -> stand-in server -> part 1 -> part 2 -> part 3
+    VS Code -> vorqify-server -> stand-in server -> part 1 -> part 2 -> part 3
+
+vorqify-server checks who asks and counts the questions. The stand-in server gives
+the question to a computer. Later, vorqify-server does that too.
 """
 import os
 import signal
@@ -22,7 +25,9 @@ if os.environ.get("VORQIFY_GPU") != "1":
 import cluster  # noqa: E402  (the settings above must come first)
 from stand_in_server import StandInServer  # noqa: E402
 
-PORT = 9200      # the extension's setting vorqify.modelUrl
+PORT = 9200      # MODEL_URL in vorqify-server
+# vorqify-server runs in Docker, and can't reach programs that listen only on 127.0.0.1
+ADDRESS = os.environ.get("VORQIFY_ADDRESS") or "127.0.0.1"
 
 
 def say(text):
@@ -33,8 +38,8 @@ def main(model, name):
     cluster.plan(model, quiet=True)
     cluster.up(copies=1, delay_ms=0)
     StandInServer(PORT, [(cluster.FIRST_PORT, cluster.STATUS_BASE)],
-                  dict(id=cluster.MODEL_ID, name=name, context_window_tokens=CONTEXT))
-    say(f"Ready. {name} answers questions from VS Code, in 3 parts through 3 routers.")
+                  dict(id=cluster.MODEL_ID, name=name, context_window_tokens=CONTEXT), ADDRESS)
+    say(f"Ready. {name} answers questions from vorqify-server, in 3 parts through 3 routers.")
     say("Keep this window open. Ctrl+C stops the model.")
     while True:
         time.sleep(2)

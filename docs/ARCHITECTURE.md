@@ -1,6 +1,6 @@
 # vorqify-app architecture
 
-Version 1.16, 27 December 2026. New in 1.16: a computer downloads only its own part of a model, and we do not have to publish model files (sections 8.2, 12 and 14). New in 1.15: saved data is in encrypted files, not in memory (sections 5.5 and 14). New in 1.14: the first test version of the extension, with login and code chat (sections 8.2 and 12). New in 1.13: the server's signed list of members (sections 6.2, 9 and 14). New in 1.12: a model answered across two real computers (section 14). New in 1.11: connections between computers are encrypted, and each computer has its own key (sections 6.2, 7 and 14). New in 1.10: the router exists in Rust and passed its tests (sections 5, 12 and 14), and the Mac has an Intel processor (sections 2 and 11). New in 1.9: results of losing parts on a real GPU (section 14). New in 1.8: the engine version is chosen, and Windows checks move to step 6 (sections 4, 11, 12 and 14). New in 1.7: the extension's code is in this project, and the website gets its own project (section 12). New in 1.6: two simple sharing choices instead of a power limit and hours, a minimum for sharing, and credits only for work done (section 8.5). New in 1.5: internet addresses are never shown, members and computers have random IDs (section 6.4), and members who do not share have a free daily limit (section 8.1). New in 1.4: members register and log in on the vorqify website, with no invitations (section 8.2). New in 1.3: a plan to lock the sharing program away from personal files (section 6.4). New in 1.2, after yucelz tried the [clickable screens](../prototype/screens/README.md): the extension asks about sharing right after sign-in, the warning before coding is one line, and there is no internet limit (sections 6 and 8). New in 1.1: members install only the VS Code extension. This version is for reading and approval before any app code is written.
+Version 1.18, 27 December 2026. New in 1.18: the agent exists, and a new computer joins a group with one command (sections 8.2, 9, 10, 12 and 14). A note about bigger models with Mixture of Experts (section 13). New in 1.17: questions from VS Code go through vorqify-server, which counts them (section 12). New in 1.16: a computer downloads only its own part of a model, and we do not have to publish model files (sections 8.2, 12 and 14). New in 1.15: saved data is in encrypted files, not in memory (sections 5.5 and 14). New in 1.14: the first test version of the extension, with login and code chat (sections 8.2 and 12). New in 1.13: the server's signed list of members (sections 6.2, 9 and 14). New in 1.12: a model answered across two real computers (section 14). New in 1.11: connections between computers are encrypted, and each computer has its own key (sections 6.2, 7 and 14). New in 1.10: the router exists in Rust and passed its tests (sections 5, 12 and 14), and the Mac has an Intel processor (sections 2 and 11). New in 1.9: results of losing parts on a real GPU (section 14). New in 1.8: the engine version is chosen, and Windows checks move to step 6 (sections 4, 11, 12 and 14). New in 1.7: the extension's code is in this project, and the website gets its own project (section 12). New in 1.6: two simple sharing choices instead of a power limit and hours, a minimum for sharing, and credits only for work done (section 8.5). New in 1.5: internet addresses are never shown, members and computers have random IDs (section 6.4), and members who do not share have a free daily limit (section 8.1). New in 1.4: members register and log in on the vorqify website, with no invitations (section 8.2). New in 1.3: a plan to lock the sharing program away from personal files (section 6.4). New in 1.2, after yucelz tried the [clickable screens](../prototype/screens/README.md): the extension asks about sharing right after sign-in, the warning before coding is one line, and there is no internet limit (sections 6 and 8). New in 1.1: members install only the VS Code extension. This version is for reading and approval before any app code is written.
 
 - **Decided** means yucelz chose it.
 - **Measured** means we tested it ourselves.
@@ -438,6 +438,8 @@ The website is its own project, `vorqify-website`, and has the pages for email c
 
 We publish only a small description of the model: which pieces each part needs, the fingerprint of every piece, and the engine's settings. We sign it, so neither the web server nor vorqify-server can change a model. We make it once per model, on a computer with the full file. The code is in `crates/model/`.
 
+**Built so far:** steps 2, 3, 6 and 7, and a stand-in server for step 5. The code is in `crates/agent/`. The upload speed and the delay to other members are not checked yet, and joining does not ask a test question first. The result of the speed test is kept, so it runs once for each card.
+
 ### 8.3 States
 
 ```
@@ -515,6 +517,8 @@ The app always opens the connection, so members do not need to open ports.
 
 **How the list is fetched:** the app sends its public key, the time and the number of its last list, signed. The server answers with the new list, at once if something changed and otherwise after about 20 seconds. So a change reaches everybody in moments, and the list is always fresh. The exact messages are in `crates/network/src/members.rs`, and vorqify-server can use the same code.
 
+**How orders work:** every 10 seconds, and at once when something changes, the agent sends a signed report: its state, the card, free memory, the result of the speed test, and where other members can reach it. The server answers with a signed order: test your speed, hold this part, or wait, with the reason. If the server is away, the last order still counts. The messages are in `crates/messages/`, a small package that vorqify-server can use too.
+
 Until the real server exists, a small stand-in inside this project's tests plays its role.
 
 ## 10. Files and updates
@@ -525,6 +529,9 @@ Until the real server exists, a small stand-in inside this project's tests plays
 | Model parts | The same place, or a disk the owner chooses | The same |
 | Install | The VS Code extension | The same |
 
+- **One agent on each computer.** A second one with the same folder refuses to start.
+- **Watching and stopping:** the agent has a private socket in its folder that only the owner can open. The extension gets the state there, with a new line at each change, and can send *Stop*. The messages are described in `crates/agent/src/control.rs`.
+- **If the agent crashes,** a small guard program stops the engine, so the card is not kept busy.
 - **Logs** hold events and numbers, never questions or answers. They stay on the computer unless the owner sends them.
 - **Uninstall** removes everything, including model parts (section 8.1).
 - **App updates** come with the extension. If a new agent does not start, the old one returns. A computer whose agent is too old gets no work until VS Code is opened and updates it.
@@ -583,7 +590,7 @@ Each step ends with something we can see working.
 
 **Steps 5 and possibly 6 cost money,** and each needs its own yes. If step 6 shows that splitting does not work on Windows, we stop and decide together: help fix the engine, or release Linux first.
 
-**The code chat came early.** A test version of the extension already has login and code chat. The panel is our own, as in the approved screens. It asks a small model on the same computer through a stand-in server, not yet through vorqify-server. The extension:
+**The code chat came early.** A test version of the extension already has login and code chat. The panel is our own, as in the approved screens. It asks through vorqify-server, which checks the key, counts the question for the daily limit and passes it on. A small model on the same computer answers. A stand-in still plays the part of vorqify-server that chooses a computer and moves a question when that computer leaves. The extension:
 
 - sends the question, the last two questions with their answers, and the file shown next to the question or its selected lines
 - does not send questions or files that look like they contain a password or key. This finds common forms only
@@ -601,6 +608,7 @@ vorqify-app/
   crates/
     router/              path choice and recovery, without any network code
     network/             iroh connections, keys, messages between routers
+    messages/            what the agent and vorqify-server tell each other
     engine/              the six commands, and the Skippy version of them
     model/               splits a model into parts, and downloads one part
     agent/               the background program and the command line
@@ -809,6 +817,24 @@ Not covered: Windows, and slow hard disks.
 In these models the first and the last part both need the same large table of words, which makes them bigger than the others.
 
 Not covered: a real download server on the internet, the 80B, models that are published in several files, and Windows, where the empty places may need an extra step to take no space.
+
+### New computers join with one command
+
+`prototype/join_test.py` starts a small group on one computer, and then three agents, each like a new member's computer. We used the tiny model in 3 parts, **without a real graphics card**. The first agent saw a made-up one. The last 7 runs were all good:
+
+| What happened | Result |
+|---|---|
+| A new computer starts with nothing | It answers for the group after about 10 s: speed test, download on the same computer, loading |
+| A card with too little memory | It waits, and downloads nothing |
+| Two old computers leave in the middle of an answer | The new ones take over after 2 to 3 s, with the same text |
+| The engine crashes | It works again after 3 to 4 s |
+| The agent crashes | The engine stops at once. Started again, the agent holds the same part after about 2 s, without a new download |
+| Only new computers are left | The same answer as before |
+| *Stop* | The engine is gone within 1 s |
+
+The test found two mistakes, both fixed: neighbours refused a computer that came back within 6 seconds, and after an engine crash the old connections stayed and fought with the new ones.
+
+Not covered: a real card ([a test for it](../tests/join/README.md) is ready), the released engine downloaded by the agent itself, and Windows.
 
 ### Two real computers
 

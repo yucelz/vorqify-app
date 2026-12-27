@@ -57,7 +57,7 @@ export class Panel implements vscode.WebviewViewProvider {
     else view = 'main';
     return {
       view, tab: this.tab, email: member?.email ?? '', notice: this.problem || notice, loggingIn: working,
-      messages: member ? this.chat.messages : [], busy: this.chat.busy, file: this.chat.file,
+      messages: member ? this.chat.messages : [], busy: this.chat.busy, file: this.chat.file, left: this.chat.left,
     };
   }
 

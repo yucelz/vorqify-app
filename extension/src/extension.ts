@@ -8,7 +8,7 @@ const openPanel = () => vscode.commands.executeCommand(`${PANEL}.focus`);
 
 export function activate(context: vscode.ExtensionContext) {
   const login = new Login(context);
-  const chat = new Chat();
+  const chat = new Chat(login);
   const panel = new Panel(context, login, chat);
 
   const status = vscode.window.createStatusBarItem('vorqify.status', vscode.StatusBarAlignment.Left, 0);

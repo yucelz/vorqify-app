@@ -52,7 +52,15 @@ export function checkAddress(address: string): string {
   return address.replace(/\/+$/, '');
 }
 
-async function ask<T>(server: string, path: string, options: { key?: string; body?: object; method?: string }): Promise<T> {
+interface Options {
+  key?: string;
+  body?: object;
+  method?: string;
+  signal?: AbortSignal;
+}
+
+/** Sends one request. Every problem becomes a ServerError, except when the member stopped it. */
+export async function send(server: string, path: string, options: Options): Promise<Response> {
   const url = checkAddress(server) + path;
   let response: Response;
   try {
@@ -64,19 +72,43 @@ async function ask<T>(server: string, path: string, options: { key?: string; bod
       },
       ...(options.body && { body: JSON.stringify(options.body) }),
       redirect: 'error',
-      signal: AbortSignal.timeout(15_000),
+      ...(options.signal && { signal: options.signal }),
     });
-  } catch {
+  } catch (error) {
+    if (options.signal?.aborted && options.signal.reason?.name !== 'TimeoutError') throw error;
     throw new ServerError('unreachable', 'We can’t reach vorqify at the moment. Try again in a minute.');
   }
+  if (response.ok) return response;
   const answer = (await response.json().catch(() => null)) as { error?: string; message?: string } | null;
-  if (!response.ok) throw new ServerError(answer?.error ?? 'internal', answer?.message ?? 'Something went wrong on our side. Try again later.');
-  return answer as T;
+  throw new ServerError(answer?.error ?? 'internal', answer?.message ?? 'Something went wrong on our side. Try again later.');
+}
+
+async function ask<T>(server: string, path: string, options: Options): Promise<T> {
+  const timeout = AbortSignal.timeout(15_000);
+  const signal = options.signal ? AbortSignal.any([options.signal, timeout]) : timeout;
+  const response = await send(server, path, { ...options, signal });
+  return (await response.json().catch(() => null)) as T;
 }
 
 export const getMember = (server: string, key: string) => ask<Member>(server, '/v1/vscode/me', { key });
 
 export const getKey = async (server: string, code: string, verifier: string, name: string) =>
   (await ask<{ key: string }>(server, '/v1/vscode/key', { body: { code, verifier, name } })).key;
+
+/** The free questions of today, for the whole account. */
+export interface Usage {
+  asked: number;
+  limit: number;
+  /** When the count starts again, such as 2026-12-28T00:00:00Z. */
+  resets_at: string;
+}
+
+export const getUsage = (server: string, key: string) => ask<Usage>(server, '/v1/usage', { key });
+
+export interface Models {
+  data: { id: string; name: string | null; context_window_tokens: number | null }[];
+}
+
+export const getModels = (server: string, key: string, signal: AbortSignal) => ask<Models>(server, '/v1/models', { key, signal });
 
 export const endKey = (server: string, key: string) => ask<null>(server, '/v1/vscode/logout', { key, method: 'POST' });

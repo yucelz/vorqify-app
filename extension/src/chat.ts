@@ -1,13 +1,16 @@
 /** The conversation: what was asked, the answers, and the changes in them. */
 import * as vscode from 'vscode';
 import { codeBlock, countChanges, place, withChange, type Block } from './change.ts';
-import { answer, findModel, ModelError } from './model.ts';
+import type { Login } from './login.ts';
+import { answer, findModel } from './model.ts';
 import { hasSecret, isSecretFile, questionHasSecret } from './private.ts';
 import type { PanelState, ShownMessage } from './protocol.ts';
 import { prepare, type Attached } from './question.ts';
 import { Review, textOf, type Change } from './review.ts';
+import { getUsage, ServerError, type Usage } from './server.ts';
 
-const modelUrl = () => vscode.workspace.getConfiguration('vorqify').get<string>('modelUrl')!.replace(/\/+$/, '');
+/** In this test version, the member starts the model. */
+const START_MODEL = 'No model is running. In your vorqify-app folder, run bash tests/local/start.sh and wait for “Ready”. Then ask again.';
 
 interface Entry {
   shown: ShownMessage;
@@ -21,12 +24,16 @@ export class Chat implements vscode.Disposable {
   private running: AbortController | null = null;
   private editor: vscode.TextEditor | undefined;
   private sendFile = true;
+  private usage: Usage | null = null;
+  private usageOf = '';
+  private readonly login: Login;
   private readonly review = new Review();
   private readonly changed = new vscode.EventEmitter<void>();
   readonly onDidChange = this.changed.event;
   private readonly listeners: vscode.Disposable[];
 
-  constructor() {
+  constructor(login: Login) {
+    this.login = login;
     this.follow(vscode.window.activeTextEditor);
     this.listeners = [
       vscode.window.onDidChangeActiveTextEditor((editor) => this.follow(editor)),
@@ -35,6 +42,13 @@ export class Chat implements vscode.Disposable {
       }),
       vscode.workspace.onDidCloseTextDocument((document) => {
         if (document === this.editor?.document) this.follow(undefined);
+      }),
+      login.onDidChange(() => {
+        const id = login.member?.id ?? '';
+        if (id === this.usageOf) return;
+        this.usageOf = id;
+        this.usage = null;
+        void this.count();
       }),
     ];
   }
@@ -60,6 +74,26 @@ export class Chat implements vscode.Disposable {
     const lines = !selection ? '' : selection.start === selection.end ? `line ${selection.start + 1}` : `lines ${selection.start + 1} to ${selection.end + 1}`;
     const blocked = isSecretFile(document.fileName) ? 'is not sent, because files like this often hold passwords or keys' : '';
     return { name: nameOf(document), lines, sent: this.sendFile && !blocked, blocked };
+  }
+
+  /** The free questions that are left today, if we know it. */
+  get left(): PanelState['left'] {
+    if (!this.usage) return null;
+    const { asked, limit, resets_at } = this.usage;
+    const newDay = Date.now() >= Date.parse(resets_at);
+    return { questions: newDay ? limit : Math.max(0, limit - asked), limit, resetsAt: resets_at };
+  }
+
+  /** Asks the server, because questions from other computers count too. */
+  private async count() {
+    const member = this.usageOf;
+    const connection = member ? await this.login.connection() : null;
+    if (!connection) return;
+    // Without an answer the old number stays. The server decides anyway.
+    const usage = await getUsage(connection.server, connection.key).catch(() => null);
+    if (!usage || member !== this.usageOf) return;
+    this.usage = usage;
+    this.changed.fire();
   }
 
   setSendFile(send: boolean) {
@@ -93,15 +127,17 @@ export class Chat implements vscode.Disposable {
     const running = (this.running = new AbortController());
     this.changed.fire();
     try {
-      const model = await findModel(modelUrl(), running.signal);
+      const connection = await this.login.connection();
+      if (!connection) throw new ServerError('not_logged_in', 'Log in first.');
+      const model = await findModel(connection, running.signal);
       shown.model = model.name;
       const prepared = prepare(question, file, secretFile, earlier, model.context);
       if (!prepared) {
-        throw new ModelError(file && !selection
+        throw new ServerError('question_refused', file && !selection
           ? `${file.name} is too long for this small model. Select the lines you need and ask again.`
           : 'This is too long for this small model. Ask with less code.');
       }
-      const complete = await answer(modelUrl(), prepared, running.signal, (text) => {
+      const complete = await answer(connection, prepared, running.signal, (text) => {
         shown.answer += text;
         shown.state = 'writing';
         this.changed.fire();
@@ -115,12 +151,16 @@ export class Chat implements vscode.Disposable {
         shown.note = 'You stopped this answer.';
       } else {
         shown.state = 'failed';
-        shown.note = error instanceof ModelError ? error.message : 'Something went wrong. Try again.';
-        if (!(error instanceof ModelError)) console.error('vorqify:', error);
+        const known = error instanceof ServerError ? error : null;
+        shown.note = known?.code === 'model_offline' ? START_MODEL : known?.message ?? 'Something went wrong. Try again.';
+        if (!known) console.error('vorqify:', error);
+        // The panel then shows Log in, or the new texts.
+        if (known?.code === 'not_logged_in' || known?.code === 'terms_changed') void this.login.refresh();
       }
     }
     if (this.running === running) this.running = null;
     this.changed.fire();
+    void this.count();
     return '';
   }
 
