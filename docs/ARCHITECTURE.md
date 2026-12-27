@@ -1,6 +1,6 @@
 # vorqify-app architecture
 
-Version 1.8, 27 December 2026. New in 1.8: the engine version is chosen, and Windows checks move to step 6 (sections 4, 11, 12 and 14). New in 1.7: the extension's code is in this project, and the website gets its own project (section 12). New in 1.6: two simple sharing choices instead of a power limit and hours, a minimum for sharing, and credits only for work done (section 8.5). New in 1.5: internet addresses are never shown, members and computers have random IDs (section 6.4), and members who do not share have a free daily limit (section 8.1). New in 1.4: members register and log in on the vorqify website, with no invitations (section 8.2). New in 1.3: a plan to lock the sharing program away from personal files (section 6.4). New in 1.2, after yucelz tried the [clickable screens](../prototype/screens/README.md): the extension asks about sharing right after sign-in, the warning before coding is one line, and there is no internet limit (sections 6 and 8). New in 1.1: members install only the VS Code extension. This version is for reading and approval before any app code is written.
+Version 1.9, 27 December 2026. New in 1.9: results of losing parts on a real GPU (section 14). New in 1.8: the engine version is chosen, and Windows checks move to step 6 (sections 4, 11, 12 and 14). New in 1.7: the extension's code is in this project, and the website gets its own project (section 12). New in 1.6: two simple sharing choices instead of a power limit and hours, a minimum for sharing, and credits only for work done (section 8.5). New in 1.5: internet addresses are never shown, members and computers have random IDs (section 6.4), and members who do not share have a free daily limit (section 8.1). New in 1.4: members register and log in on the vorqify website, with no invitations (section 8.2). New in 1.3: a plan to lock the sharing program away from personal files (section 6.4). New in 1.2, after yucelz tried the [clickable screens](../prototype/screens/README.md): the extension asks about sharing right after sign-in, the warning before coding is one line, and there is no internet limit (sections 6 and 8). New in 1.1: members install only the VS Code extension. This version is for reading and approval before any app code is written.
 
 - **Decided** means yucelz chose it.
 - **Measured** means we tested it ourselves.
@@ -610,7 +610,6 @@ Approving this document means yes to all eleven, unless you say otherwise. It do
 | Question | Answered in |
 |---|---|
 | Does a split model work on Windows with NVIDIA cards? | Step 6 |
-| Does recovery work while a real GPU is answering? | Step 1, on yucelz's GTX 1660 Ti |
 | Does sharing continue on Windows after VS Code closes, and does Windows allow the unsigned program? | Step 6 |
 | Does the GPU still work when the sharing program is locked away from personal files? | Ubuntu in step 4, Windows in step 6 |
 | How fast must a computer be for live answers? | Step 5 |
@@ -662,7 +661,30 @@ On 27 December 2026 we repeated the three-copy tests with the newest engine, wit
 | About 430 tokens | 1.5 s | 2.8 s | 8.4 s |
 | About 1,560 tokens | 4.3 s | 5.7 s | 12.2 s |
 
-We also ran a bigger model (Qwen3 1.7B) in 3 parts with 2 copies. Answers survived losing each part, with pauses of 1.8 to 2.7 s on this slow computer without a GPU. `prototype/gpu_check.sh` runs the same test on a real NVIDIA card.
+We also ran a bigger model (Qwen3 1.7B) in 3 parts with 2 copies. Answers survived losing each part, with pauses of 1.8 to 2.7 s on this slow computer without a GPU.
+
+### Losing parts on a real GPU
+
+On 27 December 2026 yucelz ran `prototype/gpu_check.sh` on an Ubuntu 24.04 computer with a GTX 1660 Ti (6 GB). It ran Qwen3 1.7B in 3 parts with 2 copies each, so six engines shared one card. The delay between parts was simulated.
+
+| | No delay | 30 ms for each trip |
+|---|---|---|
+| One question | 120 tokens a second | 9.5 |
+| Six at once, total | 147 | 47, about 5 times more |
+| GPU busy with six, at most | 100% | 38% |
+
+| Closed during an answer, 30 ms for each trip | Longest pause | Text |
+|---|---|---|
+| Middle part | 0.4 s | Same |
+| Last part | 0.6 s | Same |
+| First part | 0.7 s | Different, but complete |
+
+- **Every answer finished.** This is our first proof of recovery while a real GPU is answering.
+- **Stopping the engines freed the GPU memory in 0.6 s,** from 4,684 MiB back to 115. Our goal is 2 s.
+- **Room for conversations costs much memory.** With 2,048 tokens for each of six questions, the six engines did not fit on the card. With 512 they did.
+- **The first part is still the weak spot.** The connection to the user broke, and the test had to ask another copy to continue. The Rust router and the server must handle this without the user seeing an error.
+
+This was one card and short answers. Different cards and long conversations are still open.
 
 ### The 80B on three real GPUs
 
@@ -685,7 +707,7 @@ The network wait sets the speed, not the GPUs. More than six questions at once n
 
 ### Not tested yet
 
-Any real home connection or router, more than six questions at once on the 80B, and losing a computer while real GPUs are answering.
+Any real home connection or router, more than six questions at once on the 80B, and losing a computer in a split between several real GPUs.
 
 ## 15. Validation steps
 
