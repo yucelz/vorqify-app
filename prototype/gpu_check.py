@@ -7,6 +7,7 @@ It checks speed, recovery, and how fast the GPU memory is free after stopping.
 It takes about 5 minutes and exits with 1 on a failure. Close games first.
 """
 import os
+import signal
 import subprocess
 import sys
 import time
@@ -22,6 +23,10 @@ TOKENS = 100
 LAST = cluster.PARTS - 1
 
 
+def say(text):
+    print(f"[{time.strftime('%H:%M:%S')}] {text}", flush=True)
+
+
 def gpu(field):
     """One number from nvidia-smi, or None without an NVIDIA card."""
     try:
@@ -35,6 +40,9 @@ def gpu(field):
 
 def speed(questions):
     """Total tokens a second, from the first word to the last."""
+    questions = [q for q in questions if len(q.times) > 1]
+    if not questions:
+        return 0
     start = min(q.times[0] for q in questions)
     end = max(q.times[-1] for q in questions)
     return sum(len(q.times) for q in questions) / (end - start)
@@ -53,8 +61,10 @@ def ask(count):
 
 
 def measure_speed(report, delay_ms):
+    print()
+    say(f"{delay_ms} ms for each trip: loading six engines")
     cluster.up(delay_ms=delay_ms)
-    print(f"\n{delay_ms} ms for each trip")
+    say("loaded, warming up")
     ask(1)   # the first question also warms up the GPU
     for count in (1, 6):
         questions, busy = ask(count)
@@ -64,6 +74,8 @@ def measure_speed(report, delay_ms):
 
 
 def lose_parts(report):
+    print()
+    say("closing parts during answers")
     time.sleep(16)   # the router starts its health checks after 15 seconds
     reference = Question(0, TOKENS).finish()
     report.check("no failure", reference)
@@ -97,15 +109,20 @@ def main():
     if before is None:
         print("No NVIDIA card found, so this run cannot show anything about a GPU.")
     report = Report()
+    # a closed terminal must also stop the engines
+    for number in (signal.SIGTERM, signal.SIGHUP):
+        signal.signal(number, lambda *_: sys.exit(1))
     try:
-        cluster.plan(sys.argv[1])
+        say("splitting the model into parts")
+        cluster.plan(sys.argv[1], quiet=True)
         measure_speed(report, delay_ms=0)
         measure_speed(report, delay_ms=30)
         lose_parts(report)
         free_memory(before)
     finally:
         cluster.down()
-    print("\nFAILED" if report.failed else "\nAll good")
+    print("\nFAILED. The reasons are in run/part-*.log and run/router.log"
+          if report.failed else "\nAll good")
     sys.exit(report.failed)
 
 

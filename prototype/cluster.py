@@ -87,7 +87,7 @@ def start_copy(part, copy):
     spawn(f"part-{part}-{copy}", command)
 
 
-def plan(model):
+def plan(model, quiet=False):
     engine_path = engine()
     down()
     shutil.rmtree(PLAN, ignore_errors=True)
@@ -97,6 +97,7 @@ def plan(model):
                     "--model-id", MODEL_ID, *workers, "--ctx-size", str(CONTEXT),
                     "--lanes", str(LANES), "--n-gpu-layers", "-1" if GPU else "0",
                     "--output-dir", str(PLAN)], check=True,
+                   stdout=subprocess.DEVNULL if quiet else None,
                    env=dict(os.environ, SKIPPY_ANALYTICS="0"))
 
 
