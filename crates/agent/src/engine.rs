@@ -4,10 +4,11 @@
 //! agent ends for any reason, even a crash, the guard's input closes and it stops the
 //! engine. So the engine never keeps the owner's GPU busy by itself.
 
+use std::collections::BTreeSet;
 use std::fs::File;
 use std::io::Read;
 use std::net::{Ipv4Addr, SocketAddr, TcpListener};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::{ExitStatus, Stdio};
 use std::sync::mpsc::{RecvTimeoutError, channel};
 use std::time::{Duration, Instant};
@@ -114,6 +115,7 @@ pub struct Engine {
     /// What it does when it is ready.
     ready: Ready,
     device: Device,
+    program: PathBuf,
 }
 
 #[derive(Clone, Copy)]
@@ -185,7 +187,7 @@ impl Engine {
             command.arg("--worker-only");
             Ready::Greeting(ports.engine)
         };
-        Self::start(command, ready, device)
+        Self::start(command, ready, device, program)
     }
 
     /// Start a small model that is not split.
@@ -212,10 +214,10 @@ impl Engine {
         device.choose(&mut command);
         command.args(["--ctx-size", &TEST_CONTEXT.to_string()]);
         command.args(["--bind-addr", &at.to_string()]);
-        Self::start(command, Ready::Web(at), device)
+        Self::start(command, Ready::Web(at), device, program)
     }
 
-    fn start(mut command: Command, ready: Ready, device: &Device) -> Result<Self> {
+    fn start(mut command: Command, ready: Ready, device: &Device, program: &Path) -> Result<Self> {
         let mut guard = command.spawn().context("cannot start the engine")?;
         let leash = guard.stdin.take();
         Ok(Self {
@@ -223,6 +225,7 @@ impl Engine {
             leash,
             ready,
             device: device.clone(),
+            program: program.into(),
         })
     }
 
@@ -240,6 +243,10 @@ impl Engine {
                 return Ok(());
             }
             if let Some(status) = self.guard.try_wait()? {
+                let missing = missing_libraries(&self.program).await.unwrap_or_default();
+                if !missing.is_empty() {
+                    bail!("the engine needs {}", missing.join(", "));
+                }
                 bail!("the engine ended while it was loading ({status})");
             }
             sleep(LOOK_EVERY).await;
@@ -395,6 +402,40 @@ pub async fn check(program: &Path) -> Result<()> {
     Ok(())
 }
 
+/// The libraries of the system that the engine needs and this computer does not have,
+/// for people. Asked only after it has failed, because it may not need all of them.
+async fn missing_libraries(program: &Path) -> Result<Vec<String>> {
+    let mut folders = vec![program.parent().context("no folder")?.to_path_buf()];
+    let (mut own, mut files) = (BTreeSet::new(), Vec::new());
+    while let Some(folder) = folders.pop() {
+        for entry in std::fs::read_dir(folder)? {
+            let path = entry?.path();
+            let name = path.file_name().unwrap_or_default().to_string_lossy();
+            if path.is_dir() {
+                folders.push(path);
+            } else if name.contains(".so") {
+                own.insert(name.into_owned());
+                files.push(path);
+            }
+        }
+    }
+    let output = Command::new("ldd").args(files).output().await?;
+    let mut missing = not_found(&String::from_utf8_lossy(&output.stdout));
+    missing.retain(|name| !own.contains(name));
+    let explain = |name: String| match name.as_str() {
+        "libgomp.so.1" => format!("{name}. On Ubuntu: sudo apt install libgomp1"),
+        "libcuda.so.1" => format!("{name}, a part of NVIDIA's driver"),
+        _ => name,
+    };
+    Ok(missing.into_iter().map(explain).collect())
+}
+
+/// Reads what `ldd` says, like `libgomp.so.1 => not found`.
+fn not_found(list: &str) -> BTreeSet<String> {
+    let name = |line: &str| line.trim().strip_suffix(" => not found").map(String::from);
+    list.lines().filter_map(name).collect()
+}
+
 /// How fast is this computer with a small model?
 pub async fn test_speed(
     program: &Path,
@@ -453,4 +494,20 @@ pub async fn model_name(at: SocketAddr) -> Result<String> {
     let list: Value = serde_json::from_slice(&answer.bytes().await?)?;
     let name = list["data"][0]["id"].as_str();
     Ok(name.context("the engine has no model")?.into())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_missing_library_is_found() {
+        let list = "/engine/libggml-base.so:\n\
+                    \tlinux-vdso.so.1 (0x00007ffd)\n\
+                    \tlibgomp.so.1 => not found\n\
+                    \tlibc.so.6 => /lib/x86_64-linux-gnu/libc.so.6 (0x00007f)\n\
+                    /engine/libggml-cpu.so:\n\
+                    \tlibgomp.so.1 => not found\n";
+        assert_eq!(Vec::from_iter(not_found(list)), ["libgomp.so.1"]);
+    }
 }
