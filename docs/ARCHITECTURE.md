@@ -483,6 +483,7 @@ Each step ends with something we can see working.
 ```
 vorqify-app/
   docs/ARCHITECTURE.md   this document
+  docs/TASKS.md          the task table
   crates/
     router/              path choice and recovery, without any network code
     network/             iroh connections, keys, messages between routers

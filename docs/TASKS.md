@@ -1,6 +1,6 @@
 # Tasks
 
-Last updated: 27 December 2026. The details of each step are in the [architecture](docs/ARCHITECTURE.md), section 12.
+Last updated: 27 December 2026. The details of each step are in the [architecture](ARCHITECTURE.md), section 12.
 
 **Next:** yucelz reads the architecture (A4). After that, coding can start with B1.
 
