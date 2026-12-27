@@ -1,26 +1,50 @@
 # vorqify-app architecture
 
-Status: early design, 26 December 2026. There is no usable release yet.
+Version 1.0, 27 December 2026. This version is for reading and approval before any app code is written.
 
+- **Decided** means yucelz chose it.
 - **Measured** means we tested it ourselves.
 - **Estimate** means we calculated it and have not tested it.
-- Everything else is a plan that can change.
+- Everything else is **proposed**. Section 13 lists the choices that need a yes.
+
+*A token is a piece of a word. About 7 tokens a second is comfortable reading speed.*
+
+| If you have | Read |
+|---|---|
+| 5 minutes | Sections 1, 2 and 13 |
+| 20 minutes | Add sections 4, 5, 6 and 12 |
+| More | Everything |
 
 ## 1. What this app does
 
 vorqify-app lets people share their GPU, so that many computers together can run an AI model that is too big for one of them. The first models are for coding, and text only.
 
-The app:
+The app checks the computer, downloads one part of a model, runs it, and passes results to the computers that hold the other parts. It keeps answers going when a computer leaves, and stops when the owner needs the GPU.
 
-- checks the computer's GPU, disk and connection;
-- downloads and runs one part of a model;
-- passes results to the computers that hold the next parts;
-- keeps answers going when a computer leaves;
-- stops when the owner needs the GPU.
+**It uses the GPU only** (decided). It does not load model parts into normal memory, because people use their computers at the same time.
 
-**It uses the GPU only.** It does not load model parts into normal memory, because people use their computers at the same time.
+## 2. The first version
 
-## 2. How a big model is split
+**Decided:** Windows is the first target. yucelz has an Ubuntu computer and a Mac for testing, but no Windows computer.
+
+**Proposed:** we develop on Ubuntu, and release for Windows and Linux together. Nearly all the code is the same. Section 11 explains how we test Windows.
+
+| In the first version | Later |
+|---|---|
+| Windows 10 and 11, and Ubuntu, 64-bit | Mac and other Linux versions as supported platforms |
+| NVIDIA cards with 8 GB or more | AMD, Intel and Apple GPUs |
+| One model part per computer, or a whole small model | Several parts or models on one computer |
+| A new path for each question, and recovery | A second computer that follows along, so that long conversations do not pause |
+| Up to 6 questions at once, with 16,000 tokens each | More at once, when tests show that it fits |
+| Pause, hours, and power and data limits | |
+| Invited members only | Open registration |
+| | Several words per trip, and reuse of text already read |
+
+The Mac runs development builds, because the engine supports Apple GPUs. That gives us two different real computers for free tests.
+
+"Several words per trip" waits because it changes how the engine keeps its memory. The first version leaves room for it.
+
+## 3. How a big model is split
 
 A model is a stack of layers that must run in order. Each computer holds some of the layers.
 
@@ -28,10 +52,10 @@ A model is a stack of layers that must run in order. Each computer holds some of
   Question
      |
      v
-  [Part 1] --> [Part 2] --> [Part 3] --> next words
+  [Part 1] --> [Part 2] --> [Part 3] --> next word
      ^                                       |
      +---------------------------------------+
-            repeated for each step
+            repeated for every word
 ```
 
 Our first big test model is Qwen3-Coder-Next (80B). It has 48 layers of about 1 GB each at 4-bit.
@@ -46,21 +70,75 @@ Our first big test model is Qwen3-Coder-Next (80B). It has 48 layers of about 1 
 
 *Estimates, with about 2 GB kept free on each card for conversations.*
 
-## 3. Components
+**Delay limits the speed of one answer,** so a path uses computers close to each other, with as few parts as possible:
+
+| Parts in a path | 30 ms per trip | 10 ms per trip | 10 ms, two words kept per trip (later) |
+|---|---|---|---|
+| 3 | 11 | 33 | 67 |
+| 8 | 4 | 12 | 25 |
+| 20 | 2 | 5 | 10 |
+
+*Best possible tokens a second for one answer, before GPU time. Estimates. Our first test came out 10 to 25% lower for one word per trip.*
+
+A **group** is the set of computers that run one model together. A model that fits on one GPU is a group with one part. The same code runs both.
+
+## 4. The parts of the app
+
+```
+  One member's computer
+  +----------------------------------------------------------+
+  |  Window and tray icon        command line                |
+  |            \                  /                          |
+  |             v                v                           |
+  |  +----------------------------------------------------+  |
+  |  | AGENT, one background program in Rust              |  |
+  |  |  checker    downloader    owner controls           |  |
+  |  |  server link              ROUTER                   |  |
+  |  +----------------------------|-----------------------+  |
+  |                               | this computer only       |
+  |                        +------v-------+                  |
+  |                        | ENGINE       |---> GPU          |
+  |                        | (Skippy)     |                  |
+  |                        +--------------+                  |
+  +----------------------------------------------------------+
+        | encrypted                     | encrypted
+        v                               v
+   vorqify-server                other members' routers
+```
 
 | Component | Job |
 |---|---|
-| **Engine** | Runs a group of layers. We use Skippy, the engine from [Mesh LLM](https://github.com/Mesh-LLM/mesh-llm), without changes |
-| **Router** | Chooses a path for each question and recovers when a computer leaves. This is our main work |
+| **Agent** | The background program. It starts and stops everything else |
+| **Router** | Sends each question along a path and recovers when a computer leaves. This is our main work |
+| **Engine** | Runs the layers on the GPU |
 | **Checker** | Tests the GPU, free memory, disk, upload speed and delay |
-| **Downloader** | Gets only the layers this computer needs, and checks each file's fingerprint |
-| **Owner controls** | Hours, power limit, data limit, pause and stop |
+| **Downloader** | Gets only the files this computer needs, and checks each file's fingerprint |
+| **Owner controls** | Pause, hours, power limit and data limit |
+| **Server link** | Keeps one connection to vorqify-server |
+| **Window** | Shows what is happening. It can be closed without stopping the agent |
 
-The app talks to the engine through one small interface, so another engine can be added later. Joining and sign-in are handled by a separate service, which also tells the app which part to hold and which computers are in its group.
+### The engine
 
-The app will be written in **Rust**, like Mesh LLM.
+We use [Skippy](https://github.com/Mesh-LLM/skippy), the engine inside [Mesh LLM](https://github.com/Mesh-LLM/mesh-llm), without changes. We do not run the full Mesh LLM app, because it builds one fixed chain of computers. We need a new path for each question.
 
-## 4. The router
+- The engine is a **separate process**. If it crashes, the agent restarts it. Stopping it frees the GPU memory.
+- It listens only on `127.0.0.1`, so other computers cannot reach it. All outside traffic goes through the router.
+- The router sits where the engine expects the next part. In our tests this needed **no change to the engine** (measured).
+- Everyone in a group runs **exactly the same engine version**. The router depends on the engine's internal messages, and those can change.
+- The agent uses six simple commands: check, load, start, stop, health and usage. Another engine can be added behind the same commands.
+
+### Programs and tools
+
+| Need | Choice | Why |
+|---|---|---|
+| Language | Rust | Same as the engine and Mesh LLM |
+| Connections between members | [iroh](https://docs.rs/crate/iroh/1.5.0) | Finds a direct route between homes, encrypts, and identifies computers by key. Mesh LLM uses it too |
+| Window and tray icon | Tauri | Small, written in Rust, and works on Windows, Linux and Mac |
+| Local records | SQLite | One file, nothing to install |
+
+The agent runs as a normal program of the logged-in user, **not as administrator**. It can start at login if the owner agrees.
+
+## 5. The router
 
 Each part is held by several computers. Every question gets its own path:
 
@@ -73,21 +151,98 @@ Each part is held by several computers. Every question gets its own path:
  * = the path chosen for this question
 ```
 
-### Choosing a path
+Our test router was one central program. **The real one has no centre.** Every member runs the same router, and each one looks after the step from itself to the next computer.
 
-1. Each app measures the delay to other computers in its group.
-2. The router adds up the delay, the GPU speed and how busy each computer is.
-3. It picks the fastest path. The question stays on it, because each computer remembers its part of the conversation.
+### 5.1 One question, step by step
 
-### When a computer leaves
+1. vorqify-server chooses a group and sends the question to a computer that holds **part 1**. That router is the *leader* for this question.
+2. The leader chooses the whole path and asks each computer to keep a place free. If one is full, it tries the next best path.
+3. Each router opens a direct connection to the next one, and the last connects back to the leader.
+4. The question travels through the parts. The last part picks the next word and sends it to the leader.
+5. The leader sends the word to the server, which passes it to the user. Steps 4 and 5 repeat.
+6. At the end, the leader sends "stop" along the path. Everyone deletes their saved data and frees the place.
 
-1. The sender keeps a copy of what it sent to the next part.
-2. The router notices the loss. A closed connection is seen at once. A frozen computer is found by a check every half second, with a limit of one second.
-3. The router picks another copy of the missing part only.
-4. It sends the saved data again. The new computer rebuilds its part of the conversation.
-5. Output that was already sent is dropped, and the answer continues.
+The question stays on its path until the end, because each computer remembers its part of the conversation.
 
-### What we learned from Petals
+### 5.2 Choosing the path
+
+Each router measures the delay to the others in its group and shares it, with its upload speed and number of running questions, every few seconds.
+
+```
+time for one word   = every trip + every computer's waiting and working time
+time to read input  = input size / slowest upload on the path
+score               = time to read input + (expected words x time for one word)
+```
+
+The lowest score wins. Upload from the last part does not count, because it sends only words.
+
+**Example** with one leader (A) and two copies of parts 2 and 3. All times are in milliseconds:
+
+| Path | Trips | Waiting and working | One word |
+|---|---|---|---|
+| A, B, D | 10 + 10 + 20 | B 30, D 5 | 75 |
+| A, B, E | 10 + 30 + 12 | B 30, E 5 | 87 |
+| A, C, D | 25 + 15 + 20 | C 5, D 5 | 70 |
+| **A, C, E** | 25 + 10 + 12 | C 5, E 5 | **57** |
+
+B is closest to A, but it is busy, so the path through C wins.
+
+**How it is calculated:** a shortest path search, part by part. To handle upload speed, we repeat it for each speed in the group and leave out slower computers each time. This takes very little work, even with 60 computers.
+
+### 5.3 Keeping GPUs busy
+
+In the 80B test the GPUs were busy only about 10% of the time, even with six questions (measured). The network wait was the limit.
+
+- **More questions at once** is the main answer. The engine combines waiting questions into one batch.
+- **Spread the load.** The waiting time in the score sends new questions to less busy computers.
+- **Live questions first.** Background work fills the free places and gives way when a live question comes.
+- **A full group says no.** The question waits at the server, not inside the group.
+
+Settings with more than six at once did not load in our test, and we do not know why yet. The first version uses six.
+
+### 5.4 When a computer leaves
+
+Each router keeps a copy of everything it sent to the next part for this question.
+
+```
+ before:   A ----> D ----> H        D disappears
+
+ after:    A ----> E ----> H        A sends its saved data to E
+                                    E rebuilds its part
+                                    H ignores what it already has
+```
+
+1. The router before the lost computer notices. A closed connection is seen at once. A frozen computer is found by a check every half second, with a limit of one second.
+2. It chooses another copy of **that part only**, using the same score.
+3. It sends the saved data again, and the new computer rebuilds the conversation.
+4. The next computer ignores messages it already received, and the answer continues.
+
+**Special cases**
+
+| Case | What happens |
+|---|---|
+| Two neighbours leave together | The router before them replaces the first. The replacement then replaces the second |
+| No copy is left | The question waits up to 60 seconds for one to return, then fails with a clear message |
+| A frozen computer wakes up | Each replacement gets a higher number. Messages with an old number are refused |
+| **Part 1 leaves** | The server gives the question and the answer so far to another part 1. This is slower, and the wording can change |
+| The last part leaves | The leader keeps the words it has, and drops repeated ones |
+
+Because part 1 is special, the server gives it to the most reliable members. If the person asking holds part 1, their own computer leads.
+
+**Different from the test router:** it counted repeated *bytes*. The real one counts *messages*, because two different GPUs can give slightly different numbers. We still have to test recovery between different card types.
+
+### 5.5 Saved data
+
+| Conversation | Saved for one question | For six |
+|---|---|---|
+| 2,000 tokens | about 16 MB | about 100 MB |
+| 16,000 tokens | about 130 MB | about 790 MB |
+
+*Estimates for the 80B, uncompressed, for one computer.*
+
+It is kept **on disk**, with only a small buffer in normal memory. It is encrypted with a key that exists only in memory, and deleted when the question ends. After a crash, the leftover file cannot be read, and the app deletes it at the next start.
+
+### 5.6 What we learned from Petals
 
 [Petals](https://github.com/bigscience-workshop/petals) (MIT license) solved much of this earlier. We read its code but did not run it.
 
@@ -97,35 +252,231 @@ Each part is held by several computers. Every question gets its own path:
 | Recovery | Replaces only the lost part | The same idea |
 | Many questions at once | Each GPU handles them one after another | Combine them into one batch |
 | Data between parts | Also returns to the asking computer after every part | Goes directly to the next computer |
-| A frozen computer | Waits up to 3 minutes | Found within a few seconds |
+| A frozen computer | Waits up to 3 minutes | Found in about 1.5 seconds (measured) |
 
-## 5. Other ways to stay fast
+## 6. Security and privacy
 
-- **Several words per trip:** a small draft model guesses the next words, and the big model checks them together. This model type keeps a running memory that cannot simply step back, so each computer must save checkpoints.
-- **Nearby groups:** paths use computers with low delay between them.
-- **Many questions at once:** with one question, only one computer in the path works at a time. With many, all of them can work together.
-- **Whole models first:** if a model fits on one GPU, we do not split it.
+### 6.1 What other members can see
 
-| Parts in a path | 30 ms per trip | 10 ms per trip | 10 ms, two words kept per trip |
-|---|---|---|---|
-| 3 | 11 | 33 | 67 |
-| 8 | 4 | 12 | 25 |
-| 20 | 2 | 5 | 10 |
+**Do not send secret code or private data through a split model.** The computers that run the parts process your text, and encryption between them does not prevent this. [One study](https://arxiv.org/html/2503.09022v3) recovered up to 88% of a question from a split model.
 
-*Best possible tokens a second for one answer, before GPU time. A token is a piece of a word. Estimates. Our test came out 10 to 25% lower for one word per trip.*
+| Who | What they could see |
+|---|---|
+| The member with part 1 | The full question and answer |
+| The member with the last part | The answer, and possibly much of the question |
+| Members in the middle | No plain text, but a skilled person could recover much of it |
+| vorqify-server | The full question and answer, because it passes them on |
+| Relays and internet providers | Only encrypted data, its size and its timing |
 
-## 6. Internet use
+The app does not show or log questions, but a member can change their own copy of the app. So every tool that sends questions must warn the user first.
 
-For the 80B model, each token sends about 8 KB from one computer to the next, or 4 KB when compressed.
+### 6.2 How computers prove who they are
+
+1. At the first start, the app creates a **secret key** that never leaves the computer. It is kept in the system's safe storage where there is one. Otherwise it is in a file only the owner can read.
+2. The owner signs in and links the computer to their account.
+3. The server sends each group a **signed list**: the public keys of its members, their parts, the model and the engine version.
+4. A router accepts connections **only from keys on its list**, and only for the right step of the path.
+5. A list is valid for 10 minutes and is renewed all the time. A removed member is refused as soon as the new list arrives, and after 10 minutes at the latest.
+
+### 6.3 Dangers and protection
+
+| Danger | Protection |
+|---|---|
+| A stranger connects | Only approved keys are accepted, and all connections are encrypted |
+| A member sends broken data to crash or take over an engine | The router checks the type, size and order of each message first. The engine runs with as few permissions as each system allows |
+| Someone changes a model file | Every file's fingerprint is in a signed list |
+| Someone changes the app | Updates are signed. The signing key is not kept on GitHub or on the server |
+| A member returns wrong results | The server sends test questions with known answers through different paths, and repeats some work on other computers |
+| The model writes harmful code | **The app never runs code that a model writes** |
+| The server is attacked | It can only choose from signed models and signed app versions. It cannot send commands to run |
+
+**What remains:** a false result can go unnoticed for a while, and another program on the same computer could reach the engine. The engine is large C++ code, so a bug in it is our biggest technical risk. A security review comes before the public launch.
+
+**Never put passwords, keys or other people's conversations in this project,** including in logs and test files.
+
+## 7. Connections between homes
+
+- iroh first connects through a relay, then tries to find a direct route. Members do not have to change their home router.
+- Its makers say about [9 in 10 situations](https://docs.iroh.computer/concepts/relays) allow a direct connection. A [study of another network](https://arxiv.org/pdf/2604.12484) measured about 70%. We must measure our own members.
+- The free public relays are limited and meant for testing. **The first release needs our own small relay.**
+- Two computers without a direct route are not placed next to each other. The relay helps to connect and is not meant to carry model data all day.
+
+**Internet use for the 80B.** Each token sends about 8 KB to the next computer, or 4 KB when compressed.
 
 | Work | Data per computer | Time at 20 Mbit/s upload |
 |---|---|---|
+| Six answers at once, 33 tokens a second in total | about 1 GB an hour | uses about 2 Mbit/s |
 | Reading an input of 10,000 tokens | about 80 MB | about 33 seconds |
 | The same, compressed to half | about 40 MB | about 16 seconds |
 
-*Estimates.* Long inputs are common in coding, so we need compression and reuse of text that was already read.
+*Estimates.* Long inputs are common in coding, so compression is part of the first version. The engine already has it, but we must check that it does not change the answers. We suggest 20 Mbit/s upload as the minimum.
 
-## 7. Test results so far
+## 8. Joining, pausing and leaving
+
+### 8.1 Joining
+
+1. **Install** the app and sign in with an invitation.
+2. **Check:** card, driver, free GPU memory, disk space, upload speed, and delay to other members.
+3. **Speed test:** a small model runs for about a minute. This shows that the GPU works and how fast it is.
+4. **Choose:** the owner sets hours, power and data limits. The app shows the download size first.
+5. **Get a part:** the server gives the computer the part with the fewest copies near it.
+6. **Download** only that part. It can stop and continue. For the 80B, an 8 GB card needs about 6 GB.
+7. **Load and test** one question, then join the group.
+
+**A gap to close:** in the 80B test, every computer needed the full 48.4 GB file, because nobody had published it in separate parts. We must prepare and publish those files, with fingerprints.
+
+### 8.2 States
+
+```
+ Off -> Checking -> Downloading -> Loading -> Ready <-> Working
+                                      ^         |          |
+                                      |         v          v
+                                      +------ Paused <- Leaving
+```
+
+Any state can also move to *Problem*, which shows a clear message and what to do.
+
+### 8.3 When the owner needs the GPU
+
+| | What the app does | Time |
+|---|---|---|
+| **Stop now**: the button, a game, or another heavy GPU program | Tells its neighbours, closes the engine and frees the GPU memory. Other copies take over | Goal: 2 seconds |
+| **Leave politely**: end of the chosen hours, update or shutdown | Takes no new questions and finishes the running ones | Up to 60 seconds |
+| **Back again** | Waits until the GPU is free for 5 minutes, then loads the part from disk | Depends on the disk |
+
+- **How it notices:** a full-screen program, or another program using much of the GPU or its memory. Windows and Linux need different code here, so this must be tested on each.
+- **Sleep:** the app does not keep a computer awake unless the owner agrees.
+- **Laptops:** sharing stops on battery.
+- **Heat:** sharing pauses if the card is too hot. The owner can set a lower power limit. On some systems this needs administrator rights, and then the app limits the work instead.
+
+## 9. The link to vorqify-server
+
+The app always opens the connection, so members do not need to open ports.
+
+| App to server | Server to app |
+|---|---|
+| Link this computer to an account | Accepted, or the reason why not |
+| Check and speed test results | Which part to hold, and its file list |
+| Every 10 seconds: state, free places, delays | The signed list of group members |
+| Words of an answer (leader only) | A question (leader only), or cancel |
+| A record of the work done | A new app version is available |
+
+**Who decides what**
+
+| vorqify-server | vorqify-app |
+|---|---|
+| Accounts and permission to join | The owner's limits, which always win |
+| Which computers form a group, and who holds which part | The path of each question inside the group |
+| The queue: which question goes next | Recovery during an answer |
+| Counting and checking work | Recording work |
+
+**Work records** hold the question's number, the part, the token count and the time, **never any text**. Both sides of each step sign the record, so the server can compare them.
+
+**If the server is down,** new questions stop. The computers keep their parts loaded and connect again when it returns. We accept this in the first version.
+
+Until the real server exists, a small stand-in inside this project's tests plays its role.
+
+## 10. Files and updates
+
+| What | Windows | Linux |
+|---|---|---|
+| Settings, records, logs | `%LOCALAPPDATA%\vorqify` | `~/.local/share/vorqify` |
+| Model parts | The same place, or a disk the owner chooses | The same |
+| Install | One installer | `.deb` package |
+
+- **Logs** hold events and numbers, never questions or answers. They stay on the computer unless the owner sends them.
+- **Uninstall** removes everything, including model parts.
+- **Updates** install only when the computer is not working. If the new version does not start, the old one returns.
+- **A new engine version** changes one whole group at a time, because versions cannot be mixed.
+
+**Windows warning:** Windows blocks or warns about apps without a known signature. [Microsoft lists the choices](https://learn.microsoft.com/en-us/windows/apps/package-and-deploy/code-signing-options):
+
+| Choice | Cost | Limit |
+|---|---|---|
+| [SignPath Foundation](https://signpath.org/terms) | Free | Open-source projects that are already released and have some reputation |
+| Microsoft's signing service | About $10 a month | Individuals only in the USA and Canada |
+| Normal certificate | About $150 to $300 a year | Available everywhere |
+
+Even with a signature, Windows can warn until enough people have installed the app. The first invited members can accept the warning. **We need a signature before the public launch.**
+
+## 11. Testing without a Windows computer
+
+| Where | What we test | What it cannot show |
+|---|---|---|
+| **Ubuntu computer** | Everything on Linux. GPU tests if it has a suitable NVIDIA card | Windows |
+| **Mac** | The router between two different real computers | NVIDIA, Windows |
+| **GitHub's Windows computers** | Every change: build, all tests, and a tiny model in 8 parts without a GPU | GPU, games, sleep, real homes |
+| **Windows in a virtual machine** on the Ubuntu computer | Installer, window, tray icon, start at login, firewall, uninstall | GPU, in a normal setup |
+| **A real Windows computer with an NVIDIA card** | Loading, speed, freeing GPU memory, noticing games, sleep | |
+
+- **GitHub cost:** while the project is private, Windows time costs [$0.010 a minute](https://docs.github.com/en/billing/reference/actions-runner-pricing) and Linux $0.006. A free account includes [$12 a month](https://docs.github.com/en/billing/managing-billing-for-github-actions/about-billing-for-github-actions), enough for about 75 runs with 10 minutes on each. It is free once the project is public. GitHub's GPU computers need a paid organisation plan, so we do not count on them.
+- **The engine on Windows:** Mesh LLM says that [NVIDIA cards work on Windows](https://github.com/Mesh-LLM/mesh-llm). We found no statement about *split* models there, so we must test that ourselves, early.
+- **The last row is the gap.** The best answer is a first member with a Windows gaming computer. The other is renting one for a few hours, which needs a price and a separate yes.
+
+**Rule: no Windows release until it passes on a real Windows computer with an NVIDIA card.**
+
+### Kinds of tests
+
+1. **Router logic alone,** with a simulated clock and network. We can lose any computer at any moment, thousands of times, in seconds.
+2. **Tiny model, real engine,** 8 parts with 3 copies. These are the tests our Python router already passes.
+3. **Bad behaviour:** wrong keys, old lists, broken messages, changed files.
+4. **Real computers:** first Ubuntu and Mac, then rented GPUs, then members' homes.
+
+## 12. Order of building
+
+Each step ends with something we can see working.
+
+| Step | What we build | Done when |
+|---|---|---|
+| **1. Engine check** | Try the current Skippy version with our test router, on Ubuntu and on GitHub's Windows. Prepare a model in separate parts | We know which version to use, and that it splits on Windows |
+| **2. Router core** | Path choice and recovery in Rust, one router per computer | It passes all the tests of the Python router, and thousands of simulated losses |
+| **3. Real connections** | iroh, computer keys, and the signed member list | A tiny model answers across the Ubuntu computer and the Mac, and a stranger is refused |
+| **4. Agent** | Checks, downloads, engine start and stop, pause and limits, from the command line | A new computer joins with one command, on Linux and Windows |
+| **5. GPU test** | The 80B on 6 rented GPUs with our router, two copies of each part | Answers continue after losing any part except the first, with a pause under 10 seconds at 1,500 tokens |
+| **6. Windows and window** | Window, tray icon, installer, signed updates | It passes on a real Windows computer with an NVIDIA card |
+| **7. First members** | Link to the real vorqify-server | About 10 invited members run it for two weeks |
+
+**Steps 5 and possibly 6 cost money,** and each needs its own yes. If step 1 shows that splitting does not work on Windows, we stop and decide together: help fix the engine, or release Linux first.
+
+### Folders
+
+```
+vorqify-app/
+  docs/ARCHITECTURE.md   this document
+  crates/
+    router/              path choice and recovery, without any network code
+    network/             iroh connections, keys, messages between routers
+    engine/              the six commands, and the Skippy version of them
+    agent/               the background program and the command line
+    window/              window and tray icon
+  tests/                 tiny model tests and the stand-in server
+  prototype/             the Python test router, until step 2 replaces it
+```
+
+## 13. Choices that need a yes
+
+| # | Choice | Proposed |
+|---|---|---|
+| 1 | Platforms | Develop on Ubuntu, and release for Windows and Linux together |
+| 2 | Cards | NVIDIA with 8 GB or more |
+| 3 | Engine | Skippy only, not the full Mesh LLM app |
+| 4 | Questions and answers | They pass through vorqify-server, which does not store their text in its logs |
+| 5 | Minimum upload | 20 Mbit/s |
+| 6 | Order of building | As in section 12, starting with the engine check |
+
+Approving this document means yes to all six, unless you say otherwise. It does not approve any spending.
+
+### What we still do not know
+
+| Question | Answered in |
+|---|---|
+| Does a split model work on Windows with NVIDIA cards? | Partly step 1, fully step 6 |
+| Does the current engine version still work with our router? We tested 0.80.0, and newer ones exist | Step 1 |
+| Can different card types replace each other during an answer? | Step 5 |
+| Can we run more than six questions at once? | Step 5 |
+| How well does it work on real home internet? | Steps 3 and 7 |
+
+## 14. Test results so far
 
 The first two tests used a tiny model (SmolLM2 135M) on one computer **without GPUs**, with a simulated delay of 30 ms per trip. The engine was Skippy 0.80.0. The numbers in this section are **measured**, unless marked as an estimate.
 
@@ -182,44 +533,15 @@ The network wait sets the speed, not the GPUs. More than six questions at once n
 
 Any real home connection or router, more than six questions at once on the 80B, and losing a computer while real GPUs are answering.
 
-## 8. Next validation steps
+## 15. Validation steps
 
-| Step | What | Pass |
+| Step | What | Result or goal |
 |---|---|---|
-| 1 (done) | Move the test router into this project and tidy it | The tests with three copies in section 7 pass from here |
-| 2 (done, both goals met) | 80B split over 3 GPUs in different cities | 7 tokens a second for one question, and 3 times more in total with many |
-| 3 | The same with 6 GPUs, two copies of each part | Answers continue after losing any part except the first, with a pause under 10 seconds at 1,500 tokens |
+| 1 | Move the test router into this project and tidy it | Done. The three-copy tests pass |
+| 2 | 80B split over 3 GPUs in different countries | Done. Both goals met: 7 tokens a second for one question, and 3 times more in total with many |
+| 3 | 80B with 6 GPUs, two copies of each part | Step 5 in section 12 |
 
-The test router is written in Python. It is a throwaway prototype and will be rewritten in Rust.
-
-## 9. Privacy and safety
-
-**Do not send secret code or private data through a split model.** The computers that run the parts process your text. Encrypted connections do not prevent this. [One study](https://arxiv.org/html/2503.09022v3) recovered up to 88% of a question from a split model.
-
-| Danger | Plan |
-|---|---|
-| Generated code harms a computer | The app never runs code that the model writes |
-| Someone changes the app or a model file | Signed updates, and a fingerprint check on every file |
-| Attack from the network | Encrypted connections, approved computers only, and few permissions |
-
-**Never put passwords, keys or other people's conversations in this project,** including in logs and test files.
-
-## 10. Suggested folders
-
-```
-vorqify-app/
-  README.md          what it is and how to start
-  LICENSE            Apache 2.0
-  docs/
-    ARCHITECTURE.md  this document
-  router/            path choice and recovery (Rust)
-  engine/            the small interface to Skippy
-  app/               checks, downloads and owner controls
-  tests/             splitting and recovery tests
-  prototype/         the Python test router, until it is replaced
-```
-
-## 11. Projects we learn from
+## 16. Projects we learn from
 
 | Project | Useful for | License |
 |---|---|---|
