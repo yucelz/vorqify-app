@@ -1,6 +1,6 @@
 # vorqify-app architecture
 
-Version 1.0, 27 December 2026. This version is for reading and approval before any app code is written.
+Version 1.1, 27 December 2026. New in 1.1: members install only the VS Code extension (section 8). This version is for reading and approval before any app code is written.
 
 - **Decided** means yucelz chose it.
 - **Measured** means we tested it ourselves.
@@ -12,7 +12,7 @@ Version 1.0, 27 December 2026. This version is for reading and approval before a
 | If you have | Read |
 |---|---|
 | 5 minutes | Sections 1, 2 and 13 |
-| 20 minutes | Add sections 4, 5, 6 and 12 |
+| 20 minutes | Add sections 4, 5, 6, 8 and 12 |
 | More | Everything |
 
 ## 1. What this app does
@@ -27,6 +27,8 @@ The app checks the computer, downloads one part of a model, runs it, and passes 
 
 **Decided:** Windows is the first target. yucelz has an Ubuntu computer and a Mac for testing, but no Windows computer.
 
+**Decided:** members install one thing, the **vorqify extension for VS Code**. The sharing program comes with it. A setting turns GPU sharing on or off, and sharing continues after VS Code is closed. There is no separate installer.
+
 **Proposed:** we develop on Ubuntu, and release for Windows and Linux together. Nearly all the code is the same. Section 11 explains how we test Windows.
 
 | In the first version | Later |
@@ -36,7 +38,7 @@ The app checks the computer, downloads one part of a model, runs it, and passes 
 | One model part per computer, or a whole small model | Several parts or models on one computer |
 | A new path for each question, and recovery | A second computer that follows along, so that long conversations do not pause |
 | Up to 6 questions at once, with 16,000 tokens each | More at once, when tests show that it fits |
-| Pause, hours, and power and data limits | |
+| Pause, hours, and power and data limits | A separate installer, for people who do not use VS Code |
 | Invited members only | Open registration |
 | | Several words per trip, and reuse of text already read |
 
@@ -87,9 +89,10 @@ A **group** is the set of computers that run one model together. A model that fi
 ```
   One member's computer
   +----------------------------------------------------------+
-  |  Window and tray icon        command line                |
-  |            \                  /                          |
-  |             v                v                           |
+  |  VS Code extension      tray icon      command line      |
+  |  (can be closed)            |          (for testing)     |
+  |            \                |               /            |
+  |             v               v              v             |
   |  +----------------------------------------------------+  |
   |  | AGENT, one background program in Rust              |  |
   |  |  checker    downloader    owner controls           |  |
@@ -115,7 +118,9 @@ A **group** is the set of computers that run one model together. A model that fi
 | **Downloader** | Gets only the files this computer needs, and checks each file's fingerprint |
 | **Owner controls** | Pause, hours, power limit and data limit |
 | **Server link** | Keeps one connection to vorqify-server |
-| **Window** | Shows what is happening. It can be closed without stopping the agent |
+| **Tray icon** | Shows that sharing is on, with *Pause* and *Stop*. Needed because VS Code may be closed |
+
+The **VS Code extension** is what the member sees: sign in, ask for code, settings, and what the GPU is doing. Its code is in a separate project, `vorqify-vscode`. This project builds the agent, and the extension carries a finished copy of it.
 
 ### The engine
 
@@ -133,10 +138,10 @@ We use [Skippy](https://github.com/Mesh-LLM/skippy), the engine inside [Mesh LLM
 |---|---|---|
 | Language | Rust | Same as the engine and Mesh LLM |
 | Connections between members | [iroh](https://docs.rs/crate/iroh/1.5.0) | Finds a direct route between homes, encrypts, and identifies computers by key. Mesh LLM uses it too |
-| Window and tray icon | Tauri | Small, written in Rust, and works on Windows, Linux and Mac |
+| Tray icon | A small Rust library | VS Code already gives us the window, so we do not build one |
 | Local records | SQLite | One file, nothing to install |
 
-The agent runs as a normal program of the logged-in user, **not as administrator**. It can start at login if the owner agrees.
+The agent runs as a normal program of the logged-in user, **not as administrator**.
 
 ## 5. The router
 
@@ -285,7 +290,7 @@ The app does not show or log questions, but a member can change their own copy o
 | A stranger connects | Only approved keys are accepted, and all connections are encrypted |
 | A member sends broken data to crash or take over an engine | The router checks the type, size and order of each message first. The engine runs with as few permissions as each system allows |
 | Someone changes a model file | Every file's fingerprint is in a signed list |
-| Someone changes the app | Updates are signed. The signing key is not kept on GitHub or on the server |
+| Someone changes the app | The Marketplace signs the extension, and VS Code checks it. The agent checks our own signature on the engine. Our signing key is not kept on GitHub or on the server |
 | A member returns wrong results | The server sends test questions with known answers through different paths, and repeats some work on other computers |
 | The model writes harmful code | **The app never runs code that a model writes** |
 | The server is attacked | It can only choose from signed models and signed app versions. It cannot send commands to run |
@@ -313,19 +318,52 @@ The app does not show or log questions, but a member can change their own copy o
 
 ## 8. Joining, pausing and leaving
 
-### 8.1 Joining
+### 8.1 One install
 
-1. **Install** the app and sign in with an invitation.
+| Step | What happens |
+|---|---|
+| 1. The member installs the extension | It contains the small agent program. **Nothing runs on the GPU yet** |
+| 2. They use the coding model | They can do this without sharing |
+| 3. They turn on **Share my GPU** | The extension explains what will happen, then the agent starts and downloads the engine and one model part |
+| 4. They close VS Code | **Sharing continues.** The tray icon stays |
+| 5. They turn the setting off, or press *Stop* | Sharing stops and the GPU memory is free |
+
+Sharing is **off until the member turns it on** (proposed). A coding extension that used the GPU without asking would look like hidden crypto mining, and could be removed from the Marketplace.
+
+**One package for each system.** VS Code supports [separate packages](https://code.visualstudio.com/api/working-with-extensions/publishing-extension.md) for Windows and Linux under one name, and gives each member the right one. We keep the engine and model parts out of the package, because they are large.
+
+**How sharing survives closing VS Code**
+
+- The extension copies the agent to vorqify's own folder and starts it from there as an independent program. If it ran from the extension's folder, Windows could block updates, because it does not replace a program that is running.
+- Only one agent runs, even with several VS Code windows open. They all talk to it through a private channel on the same computer.
+- **To test early:** one [old report](https://github.com/microsoft/vscode/issues/90351) says Windows closed such a program together with VS Code. A VS Code developer could not repeat it. We test this in step 1.
+
+**What happens when**
+
+| Event | Result |
+|---|---|
+| VS Code closes | Sharing continues |
+| The computer restarts | Sharing starts again when VS Code is next opened (proposed). Starting at login can be an option later |
+| The extension is updated | The old agent finishes its questions and stops, then the new one starts |
+| The extension is uninstalled | VS Code runs our [clean-up script](https://code.visualstudio.com/api/references/extension-manifest), but **only after VS Code restarts**. It stops the agent and removes the engine and model parts |
+| The extension is uninstalled or switched off, and the script does not run | The agent stops by itself if the extension has not started for 7 days (proposed). If the extension is no longer installed, it also removes its files. *Stop* in the tray works at once |
+| VS Code works on another computer, over SSH or WSL | The extension runs on the member's own computer, so the right GPU is used |
+
+VS Code does not tell us when someone only switches the extension off. So the extension explains that **Share my GPU** is the switch that stops sharing.
+
+### 8.2 Joining
+
+1. **Turn on** *Share my GPU* and sign in with an invitation.
 2. **Check:** card, driver, free GPU memory, disk space, upload speed, and delay to other members.
 3. **Speed test:** a small model runs for about a minute. This shows that the GPU works and how fast it is.
-4. **Choose:** the owner sets hours, power and data limits. The app shows the download size first.
+4. **Choose:** the owner sets hours, power and data limits. The extension shows the download size first.
 5. **Get a part:** the server gives the computer the part with the fewest copies near it.
 6. **Download** only that part. It can stop and continue. For the 80B, an 8 GB card needs about 6 GB.
 7. **Load and test** one question, then join the group.
 
 **A gap to close:** in the 80B test, every computer needed the full 48.4 GB file, because nobody had published it in separate parts. We must prepare and publish those files, with fingerprints.
 
-### 8.2 States
+### 8.3 States
 
 ```
  Off -> Checking -> Downloading -> Loading -> Ready <-> Working
@@ -336,7 +374,7 @@ The app does not show or log questions, but a member can change their own copy o
 
 Any state can also move to *Problem*, which shows a clear message and what to do.
 
-### 8.3 When the owner needs the GPU
+### 8.4 When the owner needs the GPU
 
 | | What the app does | Time |
 |---|---|---|
@@ -382,14 +420,14 @@ Until the real server exists, a small stand-in inside this project's tests plays
 |---|---|---|
 | Settings, records, logs | `%LOCALAPPDATA%\vorqify` | `~/.local/share/vorqify` |
 | Model parts | The same place, or a disk the owner chooses | The same |
-| Install | One installer | `.deb` package |
+| Install | The VS Code extension | The same |
 
 - **Logs** hold events and numbers, never questions or answers. They stay on the computer unless the owner sends them.
-- **Uninstall** removes everything, including model parts.
-- **Updates** install only when the computer is not working. If the new version does not start, the old one returns.
-- **A new engine version** changes one whole group at a time, because versions cannot be mixed.
+- **Uninstall** removes everything, including model parts (section 8.1).
+- **App updates** come with the extension. If a new agent does not start, the old one returns. A computer whose agent is too old gets no work until VS Code is opened and updates it.
+- **Engine updates** are downloaded by the agent itself, so they also work while VS Code is closed. A new version changes one whole group at a time, because versions cannot be mixed.
 
-**Windows warning:** Windows blocks or warns about apps without a known signature. [Microsoft lists the choices](https://learn.microsoft.com/en-us/windows/apps/package-and-deploy/code-signing-options):
+**Windows and unknown programs:** the Marketplace signs the extension, but not the agent inside it for Windows. The usual download warning may not appear, because VS Code installs the files and not a browser. Virus scanners and stricter Windows settings can still block an unsigned program. We must test this. [Microsoft lists the ways to sign](https://learn.microsoft.com/en-us/windows/apps/package-and-deploy/code-signing-options):
 
 | Choice | Cost | Limit |
 |---|---|---|
@@ -397,7 +435,9 @@ Until the real server exists, a small stand-in inside this project's tests plays
 | Microsoft's signing service | About $10 a month | Individuals only in the USA and Canada |
 | Normal certificate | About $150 to $300 a year | Available everywhere |
 
-Even with a signature, Windows can warn until enough people have installed the app. The first invited members can accept the warning. **We need a signature before the public launch.**
+The first invited members can start without a signature if the test goes well. **We need one before the public launch.**
+
+**The Marketplace** [scans every version, runs it in a test computer and watches for unusual behaviour](https://code.visualstudio.com/docs/configure/extensions/extension-runtime-security). If it blocks an extension as harmful, VS Code removes it from every computer. To lower that risk, sharing is off at first, the description says clearly what the program does, the tray icon is always visible, and the code is public. The first members can also install the extension from a file.
 
 ## 11. Testing without a Windows computer
 
@@ -406,7 +446,7 @@ Even with a signature, Windows can warn until enough people have installed the a
 | **Ubuntu computer** | Everything on Linux. GPU tests if it has a suitable NVIDIA card | Windows |
 | **Mac** | The router between two different real computers | NVIDIA, Windows |
 | **GitHub's Windows computers** | Every change: build, all tests, and a tiny model in 8 parts without a GPU | GPU, games, sleep, real homes |
-| **Windows in a virtual machine** on the Ubuntu computer | Installer, window, tray icon, start at login, firewall, uninstall | GPU, in a normal setup |
+| **Windows in a virtual machine** on the Ubuntu computer | Extension install, tray icon, closing VS Code, update, uninstall, firewall | GPU, in a normal setup |
 | **A real Windows computer with an NVIDIA card** | Loading, speed, freeing GPU memory, noticing games, sleep | |
 
 - **GitHub cost:** while the project is private, Windows time costs [$0.010 a minute](https://docs.github.com/en/billing/reference/actions-runner-pricing) and Linux $0.006. A free account includes [$12 a month](https://docs.github.com/en/billing/managing-billing-for-github-actions/about-billing-for-github-actions), enough for about 75 runs with 10 minutes on each. It is free once the project is public. GitHub's GPU computers need a paid organisation plan, so we do not count on them.
@@ -428,12 +468,12 @@ Each step ends with something we can see working.
 
 | Step | What we build | Done when |
 |---|---|---|
-| **1. Engine check** | Try the current Skippy version with our test router, on Ubuntu and on GitHub's Windows. Prepare a model in separate parts | We know which version to use, and that it splits on Windows |
+| **1. Engine check** | Try the current Skippy version with our test router, on Ubuntu and on GitHub's Windows. Prepare a model in separate parts. Test with a tiny extension that a program keeps running after VS Code closes | We know which version to use, that it splits on Windows, and that sharing survives closing VS Code |
 | **2. Router core** | Path choice and recovery in Rust, one router per computer | It passes all the tests of the Python router, and thousands of simulated losses |
 | **3. Real connections** | iroh, computer keys, and the signed member list | A tiny model answers across the Ubuntu computer and the Mac, and a stranger is refused |
 | **4. Agent** | Checks, downloads, engine start and stop, pause and limits, from the command line | A new computer joins with one command, on Linux and Windows |
 | **5. GPU test** | The 80B on 6 rented GPUs with our router, two copies of each part | Answers continue after losing any part except the first, with a pause under 10 seconds at 1,500 tokens |
-| **6. Windows and window** | Window, tray icon, installer, signed updates | It passes on a real Windows computer with an NVIDIA card |
+| **6. Extension and Windows** | The sharing part of the extension, tray icon, updates and uninstall. The code chat is built in `vorqify-vscode` | One install works on Ubuntu and on a real Windows computer with an NVIDIA card |
 | **7. First members** | Link to the real vorqify-server | About 10 invited members run it for two weeks |
 
 **Steps 5 and possibly 6 cost money,** and each needs its own yes. If step 1 shows that splitting does not work on Windows, we stop and decide together: help fix the engine, or release Linux first.
@@ -448,7 +488,7 @@ vorqify-app/
     network/             iroh connections, keys, messages between routers
     engine/              the six commands, and the Skippy version of them
     agent/               the background program and the command line
-    window/              window and tray icon
+    tray/                tray icon
   tests/                 tiny model tests and the stand-in server
   prototype/             the Python test router, until step 2 replaces it
 ```
@@ -463,8 +503,11 @@ vorqify-app/
 | 4 | Questions and answers | They pass through vorqify-server, which does not store their text in its logs |
 | 5 | Minimum upload | 20 Mbit/s |
 | 6 | Order of building | As in section 12, starting with the engine check |
+| 7 | Sharing at first | Off until the member turns it on |
+| 8 | After a restart | Sharing starts again when VS Code is opened |
+| 9 | Extension gone or switched off | The agent stops after 7 days without it |
 
-Approving this document means yes to all six, unless you say otherwise. It does not approve any spending.
+Approving this document means yes to all nine, unless you say otherwise. It does not approve any spending.
 
 ### What we still do not know
 
@@ -472,6 +515,7 @@ Approving this document means yes to all six, unless you say otherwise. It does 
 |---|---|
 | Does a split model work on Windows with NVIDIA cards? | Partly step 1, fully step 6 |
 | Does the current engine version still work with our router? We tested 0.80.0, and newer ones exist | Step 1 |
+| Does sharing continue on Windows after VS Code closes, and does Windows allow the unsigned program? | First part step 1, second part step 6 |
 | Can different card types replace each other during an answer? | Step 5 |
 | Can we run more than six questions at once? | Step 5 |
 | How well does it work on real home internet? | Steps 3 and 7 |
