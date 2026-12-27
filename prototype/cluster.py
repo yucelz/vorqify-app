@@ -43,8 +43,10 @@ LOADING_SECONDS = 240
 AGENT = os.environ.get("VORQIFY_AGENT")
 AGENT = AGENT and str(Path(AGENT).resolve())
 GROUP = RUN / "group.json"      # for the routers in Rust
+SERVER_KEY = RUN / "keys" / "server"
 ROUTER_BASE = 12000             # they talk to each other here
 STATUS_BASE = 13000             # and tell their state here
+MEMBER_PORT = 9100              # the stand-in server for the list of members
 running = {}        # name -> process, for those started by this program
 
 
@@ -83,6 +85,10 @@ def kill_engine(part, copy):
     os.kill(json.loads(PIDS.read_text())[f"part-{part}-{copy}"], signal.SIGKILL)
 
 
+def kill_member_server():
+    running.pop("member-server").kill()
+
+
 def kill(part, copy):
     for name in (f"router-{part}-{copy}", f"part-{part}-{copy}"):
         running.pop(name, None)   # it ends because we want it to
@@ -107,8 +113,9 @@ def copy_of(member_id):
 
 
 def write_group(cfg, delay_ms, mbps):
-    """One group file for all, and the settings of each computer."""
+    """The group file for the server, and the settings of each computer."""
     members = []
+    server = dict(url=f"http://127.0.0.1:{MEMBER_PORT}/", key=public_key(SERVER_KEY))
     for part in range(PARTS):
         for copy in range(cfg.copies):
             at = part * 10 + copy
@@ -117,12 +124,26 @@ def write_group(cfg, delay_ms, mbps):
             members.append(dict(id=member(part, copy), part=part, key=public_key(key),
                                 addresses=[address]))
             (RUN / f"router-{part}-{copy}.json").write_text(json.dumps(dict(
-                member=member(part, copy), key=str(key), listen=address,
+                member=member(part, copy), key=str(key), server=server, listen=address,
                 engine=f"{cfg.host}:{cfg.copy_port(part, copy)}",
                 engine_out=f"{cfg.host}:{cfg.hop_port(part + 1, copy)}",
                 status=f"{cfg.host}:{STATUS_BASE + at}",
                 test_delay_ms=delay_ms, test_mbps=mbps)))
-    GROUP.write_text(json.dumps(dict(members=members, places=LANES)))
+    set_members(members)
+
+
+def set_members(members):
+    """The server gives a new list to everybody at once."""
+    new = GROUP.with_suffix(".new")
+    new.write_text(json.dumps(dict(parts=PARTS, places=LANES, members=members)))
+    new.replace(GROUP)
+
+
+def start_member_server(*options, key=SERVER_KEY):
+    """It signs the list of members, in the place of vorqify-server."""
+    program = Path(AGENT).parent / "examples" / "member_server"
+    spawn("member-server", [str(program), "--group", str(GROUP), "--key", str(key),
+                            "--listen", f"127.0.0.1:{MEMBER_PORT}", *options])
 
 
 def public_key(path):
@@ -131,10 +152,10 @@ def public_key(path):
                           text=True).stdout.strip()
 
 
-def start_router(part, copy):
+def start_router(part, copy, *options):
     spawn(f"router-{part}-{copy}", [
-        AGENT, "router", "--group", str(GROUP),
-        "--config", str(RUN / f"router-{part}-{copy}.json"), "--events", str(EVENTS)])
+        AGENT, "router", "--config", str(RUN / f"router-{part}-{copy}.json"),
+        "--events", str(EVENTS), *options])
 
 
 def restart_copy(part, copy):
@@ -233,8 +254,8 @@ def part_ready(cfg, part, copy):
 
 def up(copies=COPIES, delay_ms=30, mbps=0):
     engine()
-    if not PLAN.is_dir():
-        sys.exit("Run `python3 cluster.py plan model.gguf` first.")
+    if len(list(PLAN.glob("stage-*.json"))) != PARTS:
+        sys.exit(f"Split the model into {PARTS} parts first: python3 cluster.py plan model.gguf")
     down()
     EVENTS.unlink(missing_ok=True)
     cfg = Config(PARTS, copies)
@@ -247,6 +268,7 @@ def up(copies=COPIES, delay_ms=30, mbps=0):
             wait_loaded(lambda: part_ready(cfg, part, copy), f"copy {copy} of part {part}")
     if AGENT:
         write_group(cfg, delay_ms, mbps)
+        start_member_server()
         for part in range(PARTS):
             for copy in range(copies):
                 start_router(part, copy)

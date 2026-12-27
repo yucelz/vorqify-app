@@ -2,6 +2,7 @@
 
     python3 failure_tests.py recovery   # which failures an answer survives
     python3 failure_tests.py length     # how the pause grows with the conversation
+    python3 failure_tests.py members    # only with VORQIFY_AGENT: the signed list
 
 Prepare the engine and the model first, see README.md. Exits with 1 on a failure.
 
@@ -240,8 +241,81 @@ def length(report):
                 restore([lost])
 
 
+def members(report):
+    """The list of members changes, ends, or comes from somebody else."""
+    tokens, valid = 60, 12
+
+    def check(name, good, text=""):
+        report.failed |= not good
+        print(f"{'ok  ' if good else 'FAIL'} {name}{text}", flush=True)
+
+    def router(part, copy):
+        return cluster.ask(cluster.STATUS_BASE + part * 10 + copy)
+
+    def alone(part, copy):
+        return all(route == "none" for route in router(part, copy)["routes"].values())
+
+    everywhere = [(p, c) for p in range(cluster.PARTS) for c in range(COPIES)]
+
+    def together():
+        states = [router(*m) for m in everywhere]
+        return all(not s["down"] and len(s["routes"]) == len(everywhere) - 1 for s in states)
+
+    def seconds_until(what, condition):
+        start = time.monotonic()
+        cluster.wait_until(condition, what)
+        return f" after {time.monotonic() - start:.1f} s"
+
+    start()
+    everybody = json.loads(cluster.GROUP.read_text())["members"]
+    reference = Question(0, tokens).finish()
+    report.check("no failure", reference)
+
+    question = Question(0, tokens)
+    question.wait_for(20)
+    removed = (4, current_path()[4])
+    name = cluster.member(*removed)
+    cluster.set_members([m for m in everybody if m["id"] != name])
+    took = seconds_until("the member to be cut off", lambda: alone(*removed))
+    check("the removed member is cut off", True, took)
+    report.check("member removed during an answer", question.finish(), reference)
+    time.sleep(5)
+    check("it cannot come back by itself",
+          alone(*removed) and name not in router(0, 0)["routes"])
+    for copy in range(COPIES):   # now it is the only copy
+        if copy != removed[1]:
+            cluster.kill(4, copy)
+    cluster.set_members(everybody)
+    report.check("only the member that joined again can help",
+                 Question(0, tokens).finish(), reference)
+    restore([(4, copy) for copy in range(COPIES) if copy != removed[1]])
+
+    cluster.kill_member_server()
+    report.check("server gone", Question(0, tokens).finish(), reference)
+    cluster.start_member_server("--valid", str(valid))
+    number = router(0, 0)["list"]
+    cluster.wait_until(lambda: router(0, 0)["list"] > number, "a new list")
+    time.sleep(valid * 2)
+    check("lists are renewed in time", together())
+    cluster.kill_member_server()
+    false_key = cluster.RUN / "keys" / "false-server"
+    cluster.public_key(false_key)
+    cluster.start_member_server(key=false_key)
+    took = seconds_until("the list to end", lambda: all(alone(*m) for m in everywhere))
+    check("only a false server is left, and nobody trusts anybody", True, took)
+    log = (cluster.RUN / "router-0-0.log").read_text()
+    check("the routers say why", "not from our server" in log and "no longer valid" in log)
+    cluster.kill_member_server()
+    cluster.start_member_server()
+    took = seconds_until("all to be back", together)
+    check("the real server is back", True, took)
+    report.check("and so are the answers", Question(0, tokens).finish(), reference)
+
+
 if __name__ == "__main__":
     tests = {"recovery": recovery, "length": length}
+    if cluster.AGENT:
+        tests["members"] = members
     if len(sys.argv) != 2 or sys.argv[1] not in tests:
         sys.exit(__doc__)
     result = Report()

@@ -12,12 +12,13 @@
 //! possible, and through a relay until then. A relay sees only encrypted data.
 
 mod key;
+pub mod members;
 mod wire;
 
 use std::collections::BTreeMap;
 use std::net::SocketAddr;
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError, RwLock, RwLockReadGuard, RwLockWriteGuard};
 use std::time::Duration;
 
 use anyhow::{Context, Result, bail};
@@ -34,7 +35,7 @@ pub use iroh::{PublicKey, SecretKey};
 pub use key::load_or_create as load_or_create_key;
 
 /// Changes when routers of different versions cannot talk to each other.
-const PROTOCOL: &[u8] = b"vorqify/router/1";
+const PROTOCOL: &[u8] = b"vorqify/router/2";
 const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(10);
 const DIAL_EVERY: Duration = Duration::from_millis(500);
 const DIAL_EVERY_LATER: Duration = Duration::from_secs(3);
@@ -52,6 +53,7 @@ const FROM_OUTSIDE: u64 = 1 << 63;
 /// Reasons for closing a connection.
 const STRANGER: u32 = 1;
 const DUPLICATE: u32 = 2;
+const NOT_A_MEMBER: &[u8] = b"not a member of this group";
 
 pub struct Settings {
     pub key: SecretKey,
@@ -63,6 +65,7 @@ pub struct Settings {
     pub conditions: Conditions,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Peer {
     pub key: PublicKey,
     /// Where it was seen. May be empty with relays.
@@ -100,10 +103,14 @@ pub enum Route {
 /// The connection to one member.
 struct Line {
     member: MemberId,
-    address: EndpointAddr,
+    key: PublicKey,
+    /// Where to call. Can change while we are connected.
+    address: Mutex<EndpointAddr>,
     /// When both sides call at the same time, the call of the lower key counts.
     we_go_first: bool,
     current: Mutex<Option<Current>>,
+    /// The member has left the group. Never set back.
+    removed: AtomicBool,
 }
 
 struct Current {
@@ -113,7 +120,7 @@ struct Current {
 }
 
 struct Shared {
-    lines: BTreeMap<MemberId, Line>,
+    lines: RwLock<BTreeMap<MemberId, Arc<Line>>>,
     conditions: Conditions,
     events: UnboundedSender<Event>,
     arrive: UnboundedSender<(LinkId, UnboundedSender<LinkMessage>)>,
@@ -122,6 +129,7 @@ struct Shared {
 
 pub struct Network {
     endpoint: Endpoint,
+    relays: Relays,
     shared: Arc<Shared>,
     links: BTreeMap<LinkId, UnboundedSender<LinkMessage>>,
     /// Links that others opened, on their way to the main loop.
@@ -137,54 +145,70 @@ impl Network {
             peers,
             conditions,
         } = settings;
-        let my_key = key.public();
         let endpoint = bind(key, listen, &relays).await?;
 
-        let line = |(member, peer): (MemberId, Peer)| {
-            let mut address = EndpointAddr::new(peer.key);
-            for ip in peer.addresses {
-                address = address.with_ip_addr(ip);
-            }
-            if let Relays::Own(urls) = &relays {
-                for url in urls {
-                    address = address.with_relay_url(url.clone());
-                }
-            }
-            let we_go_first = my_key.as_bytes() < peer.key.as_bytes();
-            (
-                member,
-                Line {
-                    member,
-                    address,
-                    we_go_first,
-                    current: Mutex::new(None),
-                },
-            )
-        };
-        let lines: BTreeMap<MemberId, Line> = peers.into_iter().map(line).collect();
-        let members: Vec<MemberId> = lines.keys().copied().collect();
         let (arrive, arrived) = unbounded_channel();
         let shared = Arc::new(Shared {
-            lines,
+            lines: RwLock::default(),
             conditions,
             events,
             arrive,
             arrived: AtomicU64::new(0),
         });
         tokio::spawn(accept(endpoint.clone(), Arc::clone(&shared)));
-        for member in members {
-            // Without any address there is nobody to call, but they can call us.
-            let line = &shared.lines[&member];
-            if relays != Relays::None || !line.address.is_empty() {
-                tokio::spawn(keep_calling(endpoint.clone(), Arc::clone(&shared), member));
-            }
-        }
-        Ok(Self {
+        let network = Self {
             endpoint,
+            relays,
             shared,
             links: BTreeMap::new(),
             arrived,
-        })
+        };
+        network.set_peers(peers);
+        Ok(network)
+    }
+
+    /// Replace the list of members. Connections to those who stay are kept, all
+    /// others are closed at once, without [`Event::PeerLost`].
+    pub fn set_peers(&self, peers: BTreeMap<MemberId, Peer>) {
+        let mut lines = self.shared.lines_mut();
+        lines.retain(|member, line| {
+            let peer = peers.get(member).filter(|peer| peer.key == line.key);
+            match peer {
+                Some(peer) => *line.address() = self.address(peer),
+                None => line.remove(),
+            }
+            peer.is_some()
+        });
+        for (member, peer) in peers {
+            if lines.contains_key(&member) {
+                continue;
+            }
+            let line = Arc::new(Line {
+                member,
+                key: peer.key,
+                address: Mutex::new(self.address(&peer)),
+                we_go_first: self.endpoint.id().as_bytes() < peer.key.as_bytes(),
+                current: Mutex::new(None),
+                removed: AtomicBool::new(false),
+            });
+            lines.insert(member, Arc::clone(&line));
+            let shared = Arc::clone(&self.shared);
+            let anywhere = self.relays != Relays::None;
+            tokio::spawn(keep_calling(self.endpoint.clone(), shared, line, anywhere));
+        }
+    }
+
+    fn address(&self, peer: &Peer) -> EndpointAddr {
+        let mut address = EndpointAddr::new(peer.key);
+        for ip in &peer.addresses {
+            address = address.with_ip_addr(*ip);
+        }
+        if let Relays::Own(urls) = &self.relays {
+            for url in urls {
+                address = address.with_relay_url(url.clone());
+            }
+        }
+        address
     }
 
     /// Say goodbye to everybody.
@@ -193,20 +217,16 @@ impl Network {
     }
 
     pub fn control(&self, to: MemberId, message: Control) {
-        let Some(line) = self.shared.lines.get(&to) else {
-            return;
-        };
-        if let Some(current) = &*line.current() {
+        if let Some(line) = self.shared.line(to)
+            && let Some(current) = &*line.current()
+        {
             let _ = current.control.send(message);
         }
     }
 
     pub fn open(&mut self, link: LinkId, to: MemberId, open: Open) {
-        let connection = self
-            .shared
-            .lines
-            .get(&to)
-            .and_then(|l| Some(l.current().as_ref()?.connection.clone()));
+        let line = self.shared.line(to);
+        let connection = line.and_then(|l| Some(l.current().as_ref()?.connection.clone()));
         let events = self.shared.events.clone();
         let Some(connection) = connection else {
             let _ = events.send(Event::LinkClosed(link));
@@ -249,11 +269,8 @@ impl Network {
     }
 
     pub fn routes(&self) -> Vec<(MemberId, Route)> {
-        self.shared
-            .lines
-            .values()
-            .map(|line| (line.member, line.route()))
-            .collect()
+        let lines = self.shared.lines();
+        lines.values().map(|l| (l.member, l.route())).collect()
     }
 
     fn collect_arrived(&mut self) {
@@ -263,9 +280,39 @@ impl Network {
     }
 }
 
+impl Shared {
+    fn lines(&self) -> RwLockReadGuard<'_, BTreeMap<MemberId, Arc<Line>>> {
+        self.lines.read().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn lines_mut(&self) -> RwLockWriteGuard<'_, BTreeMap<MemberId, Arc<Line>>> {
+        self.lines.write().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn line(&self, member: MemberId) -> Option<Arc<Line>> {
+        self.lines().get(&member).cloned()
+    }
+}
+
 impl Line {
+    fn remove(&self) {
+        let mut current = self.current();
+        self.removed.store(true, Ordering::Relaxed);
+        if let Some(old) = current.take() {
+            old.connection.close(STRANGER.into(), NOT_A_MEMBER);
+        }
+    }
+
+    fn is_removed(&self) -> bool {
+        self.removed.load(Ordering::Relaxed)
+    }
+
     fn current(&self) -> MutexGuard<'_, Option<Current>> {
         self.current.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn address(&self) -> MutexGuard<'_, EndpointAddr> {
+        self.address.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     fn is_connected(&self) -> bool {
@@ -334,30 +381,30 @@ async fn admit(incoming: Incoming, shared: &Arc<Shared>) -> Result<()> {
     let connection = timeout(HANDSHAKE_TIMEOUT, async { incoming.await }).await??;
     // The handshake has proved that the caller holds this key.
     let key = connection.remote_id();
-    let Some(line) = shared.lines.values().find(|line| line.address.id == key) else {
-        connection.close(STRANGER.into(), b"not a member of this group");
+    let line = shared.lines().values().find(|l| l.key == key).cloned();
+    let Some(line) = line else {
+        connection.close(STRANGER.into(), NOT_A_MEMBER);
         bail!("a stranger");
     };
-    use_connection(shared, line, connection, false);
+    use_connection(shared, &line, connection, false);
     Ok(())
 }
 
-/// Call a member whenever there is no connection.
-async fn keep_calling(endpoint: Endpoint, shared: Arc<Shared>, member: MemberId) {
-    let Some(line) = shared.lines.get(&member) else {
-        return;
-    };
+/// Call a member whenever there is no connection. Without any address there is
+/// nobody to call, except if we can look `anywhere`. But they can call us.
+async fn keep_calling(endpoint: Endpoint, shared: Arc<Shared>, line: Arc<Line>, anywhere: bool) {
     if !line.we_go_first {
         sleep(DIAL_EVERY * 2).await; // most of the time, they call first
     }
     let mut failures = 0;
-    while !endpoint.is_closed() {
-        if line.is_connected() {
+    while !endpoint.is_closed() && !line.is_removed() {
+        let address = line.address().clone();
+        if line.is_connected() || address.is_empty() && !anywhere {
             failures = 0;
         } else {
-            let call = endpoint.connect(line.address.clone(), PROTOCOL);
+            let call = endpoint.connect(address, PROTOCOL);
             match timeout(HANDSHAKE_TIMEOUT, call).await {
-                Ok(Ok(connection)) => use_connection(&shared, line, connection, true),
+                Ok(Ok(connection)) => use_connection(&shared, &line, connection, true),
                 _ => failures += 1,
             }
         }
@@ -370,10 +417,14 @@ async fn keep_calling(endpoint: Endpoint, shared: Arc<Shared>, member: MemberId)
     }
 }
 
-fn use_connection(shared: &Arc<Shared>, line: &Line, connection: Connection, we_called: bool) {
+fn use_connection(shared: &Arc<Shared>, line: &Arc<Line>, connection: Connection, we_called: bool) {
     let first_choice = we_called == line.we_go_first;
     let (control, messages) = unbounded_channel();
     let mut current = line.current();
+    if line.is_removed() {
+        connection.close(STRANGER.into(), NOT_A_MEMBER);
+        return;
+    }
     if let Some(old) = &*current {
         let alive = old.connection.close_reason().is_none();
         if alive && old.first_choice && !first_choice {
@@ -390,25 +441,21 @@ fn use_connection(shared: &Arc<Shared>, line: &Line, connection: Connection, we_
     });
     drop(current);
 
-    let (shared, member) = (Arc::clone(shared), line.member);
+    let (shared, line) = (Arc::clone(shared), Arc::clone(line));
     tokio::spawn(async move {
-        let id = connection.stable_id();
+        let (id, member) = (connection.stable_id(), line.member);
         let _ = tokio::select! {
             result = send_control(&connection, messages, shared.conditions) => result,
             result = receive_control(&connection, member, &shared) => result,
             result = receive_links(&connection, member, &shared) => result,
         };
         connection.close(0u32.into(), b"");
-        if let Some(line) = shared.lines.get(&member) {
-            let mut current = line.current();
-            if current
-                .as_ref()
-                .is_some_and(|c| c.connection.stable_id() == id)
-            {
-                *current = None;
-                drop(current);
-                let _ = shared.events.send(Event::PeerLost(member));
-            }
+        let mut current = line.current();
+        let is_ours = |c: &Current| c.connection.stable_id() == id;
+        if current.as_ref().is_some_and(is_ours) {
+            *current = None;
+            drop(current);
+            let _ = shared.events.send(Event::PeerLost(member));
         }
     });
 }

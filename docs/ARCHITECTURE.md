@@ -1,6 +1,6 @@
 # vorqify-app architecture
 
-Version 1.12, 27 December 2026. New in 1.12: a model answered across two real computers (section 14). New in 1.11: connections between computers are encrypted, and each computer has its own key (sections 6.2, 7 and 14). New in 1.10: the router exists in Rust and passed its tests (sections 5, 12 and 14), and the Mac has an Intel processor (sections 2 and 11). New in 1.9: results of losing parts on a real GPU (section 14). New in 1.8: the engine version is chosen, and Windows checks move to step 6 (sections 4, 11, 12 and 14). New in 1.7: the extension's code is in this project, and the website gets its own project (section 12). New in 1.6: two simple sharing choices instead of a power limit and hours, a minimum for sharing, and credits only for work done (section 8.5). New in 1.5: internet addresses are never shown, members and computers have random IDs (section 6.4), and members who do not share have a free daily limit (section 8.1). New in 1.4: members register and log in on the vorqify website, with no invitations (section 8.2). New in 1.3: a plan to lock the sharing program away from personal files (section 6.4). New in 1.2, after yucelz tried the [clickable screens](../prototype/screens/README.md): the extension asks about sharing right after sign-in, the warning before coding is one line, and there is no internet limit (sections 6 and 8). New in 1.1: members install only the VS Code extension. This version is for reading and approval before any app code is written.
+Version 1.13, 27 December 2026. New in 1.13: the server's signed list of members (sections 6.2, 9 and 14). New in 1.12: a model answered across two real computers (section 14). New in 1.11: connections between computers are encrypted, and each computer has its own key (sections 6.2, 7 and 14). New in 1.10: the router exists in Rust and passed its tests (sections 5, 12 and 14), and the Mac has an Intel processor (sections 2 and 11). New in 1.9: results of losing parts on a real GPU (section 14). New in 1.8: the engine version is chosen, and Windows checks move to step 6 (sections 4, 11, 12 and 14). New in 1.7: the extension's code is in this project, and the website gets its own project (section 12). New in 1.6: two simple sharing choices instead of a power limit and hours, a minimum for sharing, and credits only for work done (section 8.5). New in 1.5: internet addresses are never shown, members and computers have random IDs (section 6.4), and members who do not share have a free daily limit (section 8.1). New in 1.4: members register and log in on the vorqify website, with no invitations (section 8.2). New in 1.3: a plan to lock the sharing program away from personal files (section 6.4). New in 1.2, after yucelz tried the [clickable screens](../prototype/screens/README.md): the extension asks about sharing right after sign-in, the warning before coding is one line, and there is no internet limit (sections 6 and 8). New in 1.1: members install only the VS Code extension. This version is for reading and approval before any app code is written.
 
 - **Decided** means yucelz chose it.
 - **Measured** means we tested it ourselves.
@@ -288,7 +288,13 @@ The app does not show or log questions, but a member can change their own copy o
 4. A router accepts connections **only from keys on its list**, and only for the right step of the path.
 5. A list is valid for 10 minutes and is renewed all the time. A removed member is refused as soon as the new list arrives, and after 10 minutes at the latest.
 
-**Built so far:** the secret key in a protected file, and connections only from keys on the list. For now the list is a plain file. The signed list is task D2, and the system's safe storage comes later.
+**Built so far:** points 1, 3, 4 and 5, with a stand-in for the server. The list does not name the model and the engine version yet, and the system's safe storage comes later.
+
+- **Only the server's signature counts.** The router knows the server's public key. A changed list, a list from somebody else or an old list is ignored.
+- **The router never accepts a list for longer than 10 minutes,** even if the server signs one. When a list ends and there is no new one, the router closes all connections.
+- **The computer's clock must be right to about 2 minutes.** If it is not, the router says so.
+- **To get the list, a computer signs its question with its own key.** Lists hold internet addresses, so the server gives them only to members of the group.
+- Tests between your own computers can use a plain group file without a server. The router uses it only when it is started that way.
 
 ### 6.3 Dangers and protection
 
@@ -496,6 +502,8 @@ The app always opens the connection, so members do not need to open ports.
 **Work records** hold the question's number, the part, the token count and the time, **never any text**. Both sides of each step sign the record, so the server can compare them.
 
 **If the server is down,** new questions stop. The computers keep their parts loaded and connect again when it returns. We accept this in the first version.
+
+**How the list is fetched:** the app sends its public key, the time and the number of its last list, signed. The server answers with the new list, at once if something changed and otherwise after about 20 seconds. So a change reaches everybody in moments, and the list is always fresh. The exact messages are in `crates/network/src/members.rs`, and vorqify-server can use the same code.
 
 Until the real server exists, a small stand-in inside this project's tests plays its role.
 
@@ -727,6 +735,24 @@ On 27 December 2026 the routers got encrypted connections. All of this was still
 | About 1,560 tokens | 4.8 s | 4.9 s | 12.3 s |
 
 **A closed computer now takes about 1.3 s longer to notice, like a frozen one.** Before, the system reported a closed program at once. Encrypted connections do not, and neither does a real computer that loses its power or internet. When the app is closed normally, it says goodbye first.
+
+### The signed member list
+
+Also on 27 December 2026, with 24 routers, the real engine and a stand-in for the server, on one computer:
+
+| What we did | Result |
+|---|---|
+| Removed a member during an answer | All others cut it off after 0.2 s. The answer continued after 0.4 s, with the same text. The member could not come back by itself |
+| Put it back on the list, as the only copy of its part | It helped again |
+| Stopped the server | Answers continued with the last list |
+| Replaced the server with a false one | Its lists were refused. When the last real list ended, all routers closed their connections and said why |
+| Started the real server again | All were connected again after 7 s |
+
+Lists were valid for only 12 seconds in the last three tests, so that we did not have to wait 10 minutes.
+
+The simulation now removes and adds members too: 8,000 made-up groups, 43,394 losses, every answer right. **It found a mistake that is now fixed:** a computer that lost only its connection to the leader told the others that the question was over, although the leader was still there.
+
+Not covered: a real server over the internet, and members whose clock is wrong.
 
 ### Two real computers
 

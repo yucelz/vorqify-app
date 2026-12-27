@@ -24,6 +24,6 @@ You need [Rust](https://rustup.rs) 1.91 or newer.
 
 The tests simulate 2,000 groups that keep losing computers, in about 10 seconds. For more, set `VORQIFY_SIMULATIONS=100000`. The tests with the real engine are in [prototype/](prototype/README.md).
 
-Routers accept only encrypted connections, and only from computers in their group.
+Routers accept only encrypted connections, and only from computers in their group. The server signs the list of members, and a list is valid for 10 minutes at most.
 
 License: [Apache 2.0](LICENSE)

@@ -179,7 +179,7 @@ def speed(name):
 
 def lose_the_mac(reference):
     """The user turns off the MacBook's Wi-Fi in the middle of an answer."""
-    cluster.start_router(*SPARE)
+    cluster.start_router(*SPARE, "--group", str(cluster.GROUP))
     cluster.start_copy(*SPARE)
     spare = cluster.member(*SPARE)
     cluster.wait_loaded(lambda: spare not in cluster.ask(cluster.STATUS_BASE)["down"],
@@ -218,7 +218,7 @@ def test(model):
     server, command = offer(address, pack(model, folder))
 
     for member in (FIRST, LAST):
-        cluster.start_router(*member)
+        cluster.start_router(*member, "--group", str(cluster.GROUP))
         cluster.start_copy(*member)
     cluster.wait_loaded(router_ready, "the router")
 

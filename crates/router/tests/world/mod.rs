@@ -132,7 +132,9 @@ pub enum Trouble {
     KillEngine(usize),
     Freeze(usize),
     BreakLinks(usize),
-    /// Everything works again.
+    /// The server takes it off the list of members.
+    Remove(usize),
+    /// Everything works again, and it is back on the list.
     Repair(usize),
 }
 
@@ -142,6 +144,8 @@ enum What {
     /// Look if the engine works.
     Probe,
     Node(Event),
+    /// The newest list of members arrives.
+    List,
     /// A message on a link, by its position in `World::links`.
     OnLink {
         link: usize,
@@ -174,6 +178,8 @@ pub struct World {
     pub random: fastrand::Rng,
     computers: Vec<Computer>,
     parts: usize,
+    /// The list of the server.
+    members: Vec<Member>,
     delays: Vec<Vec<u64>>,
     queue: BinaryHeap<Reverse<(u64, u64)>>,
     entries: BTreeMap<u64, Entry>,
@@ -225,6 +231,7 @@ impl World {
             random,
             computers: computers.collect(),
             parts,
+            members,
             delays,
             queue: BinaryHeap::new(),
             entries: BTreeMap::new(),
@@ -385,6 +392,7 @@ impl World {
                 self.event(i, Event::EngineHealth(works));
             }
             What::Node(event) => self.event(i, event),
+            What::List => self.take_list(i),
             What::Arrives { link, open } => {
                 if self.links[link].open {
                     let [(opener, ..), (_, name, _)] = self.links[link].ends;
@@ -441,7 +449,7 @@ impl World {
         match action {
             Action::Control { to, message } => {
                 let to = to.0 as usize - 1;
-                if self.computers[to].on {
+                if self.computers[to].on && self.connected(i, to) {
                     let from = MemberId(i as u128 + 1);
                     let wait = self.delays[i][to];
                     self.later(wait, to, What::Node(Event::Control { from, message }));
@@ -460,7 +468,7 @@ impl World {
                 self.names.insert((i, link), number);
                 self.names.insert((to, there), number);
                 let round_trip = 2 * self.delays[i][to];
-                if self.computers[to].on {
+                if self.computers[to].on && self.connected(i, to) {
                     let at = self.now + round_trip + self.delays[i][to];
                     self.links[number].free_at[1] = at;
                     self.push(at, to, lives[1], What::Arrives { link: number, open });
@@ -530,11 +538,13 @@ impl World {
         );
     }
 
-    /// Break links, and tell the ends that still work.
-    fn break_links(&mut self, i: usize, tell: bool) {
+    /// Break all links of a computer, or those to one other, and tell the ends that
+    /// still work.
+    fn break_links(&mut self, i: usize, to: Option<usize>, tell: bool) {
         for number in 0..self.links.len() {
             let ends = self.links[number].ends;
-            if !self.links[number].open || !ends.iter().any(|e| e.0 == i) {
+            let has = |computer| ends.iter().any(|e| e.0 == computer);
+            if !self.links[number].open || !has(i) || !to.is_none_or(has) {
                 continue;
             }
             self.links[number].open = false;
@@ -567,7 +577,7 @@ impl World {
             }
             Trouble::Freeze(i) => self.computers[i].frozen = true,
             Trouble::BreakLinks(i) => {
-                self.break_links(i, true);
+                self.break_links(i, None, true);
                 for other in 0..self.computers.len() {
                     if other != i {
                         let lost = Event::PeerLost(MemberId(i as u128 + 1));
@@ -575,8 +585,56 @@ impl World {
                     }
                 }
             }
-            Trouble::Repair(i) => self.repair(i),
+            Trouble::Remove(i) => {
+                self.members.retain(|m| m.id.0 != i as u128 + 1);
+                self.send_lists();
+            }
+            Trouble::Repair(i) => {
+                self.repair(i);
+                let id = MemberId(i as u128 + 1);
+                if !self.members.iter().any(|m| m.id == id) {
+                    let part = self.computers[i].part as u16;
+                    self.members.push(Member { id, part });
+                    self.send_lists();
+                }
+            }
         }
+    }
+
+    // ---- the list of members
+
+    /// It reaches everybody at another moment.
+    fn send_lists(&mut self) {
+        for i in 0..self.computers.len() {
+            let wait = self.random.u64(MS..3 * SECOND);
+            self.later(wait, i, What::List);
+        }
+    }
+
+    fn take_list(&mut self, i: usize) {
+        let list = self.members.clone();
+        if !list.iter().any(|m| m.id.0 == i as u128 + 1) {
+            return; // the server says nothing to strangers
+        }
+        for other in 0..self.computers.len() {
+            let id = MemberId(other as u128 + 1);
+            if self.knows(i, other) && !list.iter().any(|m| m.id == id) {
+                self.break_links(i, Some(other), true);
+                let lost = Event::PeerLost(MemberId(i as u128 + 1));
+                self.later(self.delays[i][other], other, What::Node(lost));
+            }
+        }
+        self.event(i, Event::Members(list));
+    }
+
+    fn knows(&self, i: usize, other: usize) -> bool {
+        let members = &self.computers[i].node.config().members;
+        members.iter().any(|m| m.id.0 == other as u128 + 1)
+    }
+
+    /// Both must have the other one on their list.
+    fn connected(&self, a: usize, b: usize) -> bool {
+        self.knows(a, b) && self.knows(b, a)
     }
 
     fn stop_engine(&mut self, i: usize) {
@@ -594,7 +652,7 @@ impl World {
             return;
         }
         self.stop_engine(i);
-        self.break_links(i, tell);
+        self.break_links(i, None, tell);
         let computer = &mut self.computers[i];
         computer.on = false;
         computer.frozen = false;
@@ -616,6 +674,7 @@ impl World {
             self.computers[i].node = Node::new(config).unwrap();
             self.computers[i].on = true;
             self.later(0, i, What::Tick);
+            self.later(MS, i, What::List);
         }
         if !self.computers[i].engine_on {
             self.computers[i].engine_on = true;

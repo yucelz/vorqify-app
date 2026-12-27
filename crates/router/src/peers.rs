@@ -40,10 +40,10 @@ pub(crate) struct Peers {
     silence: Duration,
 }
 
-impl Peers {
-    pub fn new(config: &Config) -> Self {
-        let peer = |m: &Member| Peer {
-            part: m.part,
+impl Peer {
+    fn new(part: u16, config: &Config) -> Self {
+        Self {
+            part,
             up: false,
             engine_ok: false,
             heard: Duration::ZERO,
@@ -54,20 +54,43 @@ impl Peers {
             delays: BTreeMap::new(),
             failures: 0,
             avoid_until: Duration::ZERO,
-        };
-        Self {
+        }
+    }
+}
+
+impl Peers {
+    pub fn new(config: &Config) -> Self {
+        let mut peers = Self {
             me: config.me,
-            peers: config
-                .members
-                .iter()
-                .filter(|m| m.id != config.me)
-                .map(|m| (m.id, peer(m)))
-                .collect(),
+            peers: BTreeMap::new(),
             choices: Vec::new(),
             places: config.places,
             cooldown: config.cooldown,
             silence: config.ping_every + config.ping_timeout,
+        };
+        peers.set(config);
+        peers
+    }
+
+    /// Take over the list of members. Returns those that are no longer in it, and
+    /// if they were up. What we know about the others stays.
+    pub fn set(&mut self, config: &Config) -> Vec<(MemberId, bool)> {
+        let part_of = |id: MemberId| config.members.iter().find(|m| m.id == id).map(|m| m.part);
+        let mut gone = Vec::new();
+        self.peers.retain(|id, peer| {
+            let stays = part_of(*id) == Some(peer.part);
+            if !stays {
+                gone.push((*id, peer.up));
+            }
+            stays
+        });
+        for Member { id, part } in &config.members {
+            if *id != self.me {
+                let new = || Peer::new(*part, config);
+                self.peers.entry(*id).or_insert_with(new);
+            }
         }
+        gone
     }
 
     pub fn ids(&self) -> impl Iterator<Item = MemberId> + '_ {
@@ -78,10 +101,10 @@ impl Peers {
         self.peers.get(&member).map(|p| p.part)
     }
 
+    /// Also true for computers that are not members.
     pub fn is_down(&self, member: MemberId) -> bool {
-        self.peers
-            .get(&member)
-            .is_some_and(|p| !p.up || !p.engine_ok)
+        let works = |p: &Peer| p.up && p.engine_ok;
+        member != self.me && !self.peers.get(&member).is_some_and(works)
     }
 
     /// Members that cannot be used now.

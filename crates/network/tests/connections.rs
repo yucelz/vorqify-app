@@ -26,6 +26,14 @@ fn address() -> SocketAddr {
         .unwrap()
 }
 
+fn peer((id, key, address): &(MemberId, &SecretKey, Option<SocketAddr>)) -> (MemberId, Peer) {
+    let peer = Peer {
+        key: key.public(),
+        addresses: address.iter().copied().collect(),
+    };
+    (*id, peer)
+}
+
 async fn start(
     key: &SecretKey,
     listen: SocketAddr,
@@ -33,15 +41,6 @@ async fn start(
     peers: &[(MemberId, &SecretKey, Option<SocketAddr>)],
 ) -> Router {
     let (sender, events) = unbounded_channel();
-    let peer = |(id, key, address): &(MemberId, &SecretKey, Option<SocketAddr>)| {
-        (
-            *id,
-            Peer {
-                key: key.public(),
-                addresses: address.iter().copied().collect(),
-            },
-        )
-    };
     let settings = Settings {
         key: key.clone(),
         listen: Some(listen),
@@ -197,6 +196,53 @@ async fn a_stranger_is_refused() {
     // Alice is still welcome.
     let alice = start(&a, address(), Relays::None, &[(BOB, &b, Some(at_b))]).await;
     assert_eq!(bob.wait_for_ping(&alice, BOB).await, ALICE);
+}
+
+/// The list of members changes while everything runs.
+#[tokio::test]
+async fn members_join_and_leave() {
+    let [a, b, c] = [(); 3].map(|()| SecretKey::generate());
+    let (at_a, at_b) = (address(), address());
+    let alice = start(&a, at_a, Relays::None, &[(BOB, &b, Some(at_b))]).await;
+    let bob = start(&b, at_b, Relays::None, &[(ALICE, &a, Some(at_a))]).await;
+    let (mut alice, mut bob) = settle(alice, bob).await;
+    alice.net.open(LinkId(1), BOB, open());
+    assert!(matches!(bob.next().await, Event::LinkOpened { .. }));
+
+    // Bob leaves. He still thinks that he is a member, and keeps trying.
+    let list = |peers: &[(MemberId, &SecretKey, Option<SocketAddr>)]| {
+        peers.iter().map(peer).collect::<BTreeMap<_, _>>()
+    };
+    alice.net.set_peers(BTreeMap::new());
+    assert!(matches!(alice.next().await, Event::LinkClosed(LinkId(1))));
+    for _ in 0..30 {
+        bob.net.control(ALICE, Control::Ping { sent_ms: 0 });
+        sleep(Duration::from_millis(100)).await;
+    }
+    assert!(alice.events.try_recv().is_err());
+    assert_eq!(alice.net.routes(), []);
+    assert_eq!(bob.net.routes(), [(ALICE, Route::None)]);
+
+    // Another one joins, and then Bob comes back.
+    let at_c = address();
+    let carol = start(&c, at_c, Relays::None, &[(ALICE, &a, Some(at_a))]).await;
+    let new = [(STRANGER, &c, Some(at_c)), (BOB, &b, Some(at_b))];
+    alice.net.set_peers(list(&new[..1]));
+    assert_eq!(alice.wait_for_ping(&carol, ALICE).await, STRANGER);
+    alice.net.set_peers(list(&new));
+    while alice.wait_for_ping(&bob, ALICE).await != BOB {}
+
+    // Carol's connection stays, even when her address changes.
+    sleep(Duration::from_secs(2)).await;
+    while alice.events.try_recv().is_ok() {}
+    alice
+        .net
+        .set_peers(list(&[(STRANGER, &c, Some(address()))]));
+    sleep(Duration::from_secs(1)).await;
+    let lost = std::iter::from_fn(|| alice.events.try_recv().ok())
+        .any(|event| matches!(event, Event::PeerLost(_)));
+    assert!(!lost);
+    assert_eq!(alice.net.routes(), [(STRANGER, Route::Direct)]);
 }
 
 /// Somebody at Bob's address who does not have Bob's key.

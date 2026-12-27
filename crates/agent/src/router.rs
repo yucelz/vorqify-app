@@ -14,38 +14,31 @@ use tokio::sync::mpsc::unbounded_channel;
 use tokio::sync::watch;
 use tokio::time::MissedTickBehavior;
 use vorqify_engine::{Engine, Role};
+use vorqify_network::members::{LONGEST, ListedMember, MemberList, seconds};
 use vorqify_network::{Conditions, Network, Peer, PublicKey, Relays, Route, Settings};
 use vorqify_router::{Action, Config, Event, Member, MemberId, Node, Note, QuestionState};
+
+use crate::server::{self, Server};
 
 const TICK: Duration = Duration::from_millis(20);
 
 pub struct Options {
-    pub group: Group,
+    /// Without it, the list of members comes from the server.
+    pub group: Option<Group>,
     pub config: ThisComputer,
     pub events: Option<PathBuf>,
 }
 
-/// The group file, the same for all members. Later the server signs it (task D2).
+/// The group file, the same for all members. It is not signed and never changes, so
+/// it is only for tests between your own computers.
 #[derive(Deserialize)]
 pub struct Group {
-    pub members: Vec<GroupMember>,
+    pub members: Vec<ListedMember>,
     /// Questions each member can hold at once.
     pub places: u16,
-    /// Use the free public relays to find each other. For tests only.
+    /// Use the free public relays to find each other.
     #[serde(default)]
     pub public_relays: bool,
-}
-
-#[derive(Deserialize)]
-pub struct GroupMember {
-    /// A random number, in hex.
-    pub id: String,
-    pub part: u16,
-    /// Shown by `vorqify-agent key`.
-    pub key: PublicKey,
-    /// Where other members can reach it, if that is known.
-    #[serde(default)]
-    pub addresses: Vec<SocketAddr>,
 }
 
 /// The settings of this computer.
@@ -54,6 +47,8 @@ pub struct ThisComputer {
     pub member: String,
     /// The file with the secret key.
     pub key: PathBuf,
+    /// Who signs the list of members, and where to get it.
+    pub server: Option<Server>,
     /// Where other members connect, by default any free port.
     pub listen: Option<SocketAddr>,
     /// Where our engine listens.
@@ -81,9 +76,67 @@ struct Status {
     routes: BTreeMap<String, Route>,
     /// The time one trip to each other member takes, in ms.
     delays: BTreeMap<String, f32>,
+    /// The number of the last list from the server.
+    list: u64,
+}
+
+/// Who is in the group now.
+struct Membership {
+    me: MemberId,
+    key: PublicKey,
+    part: u16,
+    parts: u16,
+    /// 0 for the group file, which has no number.
+    number: u64,
+    /// Checked with two clocks: one can be set back, the other can stand still
+    /// while the computer sleeps.
+    ends: Option<(u64, Instant)>,
+}
+
+impl Membership {
+    /// The other members and their addresses, if we are one of them.
+    fn read(&self, listed: Vec<ListedMember>) -> Result<(Vec<Member>, BTreeMap<MemberId, Peer>)> {
+        let (mut members, mut peers) = (Vec::new(), BTreeMap::new());
+        let mut found = false;
+        for ListedMember {
+            id,
+            part,
+            key,
+            addresses,
+        } in listed
+        {
+            let id: MemberId = id.parse().context("a member id is not a hex number")?;
+            members.push(Member { id, part });
+            if id != self.me {
+                peers.insert(id, Peer { key, addresses });
+            } else if key != self.key {
+                bail!("the group expects another key for this computer");
+            } else if part != self.part {
+                bail!("the group expects another part from this computer");
+            } else {
+                found = true;
+            }
+        }
+        if !found {
+            bail!("this computer is not in the group");
+        }
+        Ok((members, peers))
+    }
+
+    fn has_ended(&self) -> bool {
+        let over =
+            |(time, instant)| seconds(SystemTime::now()) >= time || Instant::now() >= instant;
+        self.ends.is_some_and(over)
+    }
+
+    fn renew(&mut self, list: &MemberList) {
+        self.number = list.number;
+        self.ends = Some((list.valid_until, Instant::now() + LONGEST));
+    }
 }
 
 pub async fn run(options: Options) -> Result<()> {
+    let mut stop = std::pin::pin!(stop_signal());
     let Options {
         group,
         config: mine,
@@ -101,35 +154,46 @@ pub async fn run(options: Options) -> Result<()> {
         }
     }
 
-    let mut members = Vec::new();
-    let mut peers = BTreeMap::new();
-    for member in group.members {
-        let id: MemberId = member
-            .id
-            .parse()
-            .context("a member id is not a hex number")?;
-        members.push(Member {
-            id,
-            part: member.part,
-        });
-        if id != me {
-            peers.insert(
-                id,
-                Peer {
-                    key: member.key,
-                    addresses: member.addresses,
-                },
-            );
-        } else if member.key != key.public() {
-            bail!("the group expects another key for this computer");
+    // Who is in the group?
+    let (lists_in, mut lists) = unbounded_channel();
+    let public_relays = group.as_ref().is_some_and(|g| g.public_relays);
+    let first = match (group, mine.server) {
+        (Some(group), None) => MemberList {
+            number: 0,
+            issued: 0,
+            valid_until: 0,
+            parts: group.members.iter().map(|m| m.part + 1).max().unwrap_or(0),
+            places: group.places,
+            members: group.members,
+        },
+        (None, Some(server)) => {
+            tokio::spawn(server::follow(server, key.clone(), lists_in.clone()));
+            tokio::select! {
+                () = &mut stop => return Ok(()),
+                list = lists.recv() => list.context("no list of members")?,
+            }
         }
-    }
-    let my_part = members
+        _ => bail!("the members come either from a group file or from a server"),
+    };
+    let my_part = first
+        .members
         .iter()
-        .find(|m| m.id == me)
-        .context("we are not in the group")?
+        .find(|m| m.key == key.public())
+        .context("this computer is not in the group")?
         .part;
-    let last_part = members.iter().map(|m| m.part).max().unwrap_or(0);
+    let mut group = Membership {
+        me,
+        key: key.public(),
+        part: my_part,
+        parts: first.parts,
+        number: 0,
+        ends: None,
+    };
+    if first.number > 0 {
+        group.renew(&first);
+    }
+    let (members, peers) = group.read(first.members)?;
+    let last_part = first.parts.saturating_sub(1);
     let role = match my_part {
         0 => Role::First,
         part if part == last_part => Role::Last,
@@ -137,7 +201,8 @@ pub async fn run(options: Options) -> Result<()> {
     };
 
     let mut config = Config::new(me, members);
-    config.places = group.places;
+    config.parts = first.parts;
+    config.places = first.places;
     config.work_ms = mine.work_ms.unwrap_or(config.work_ms);
     if mine.test_mbps > 0.0 {
         config.upload_mbps = mine.test_mbps;
@@ -150,7 +215,7 @@ pub async fn run(options: Options) -> Result<()> {
     let settings = Settings {
         key,
         listen: mine.listen,
-        relays: if group.public_relays {
+        relays: if public_relays {
             Relays::Public
         } else {
             Relays::None
@@ -193,14 +258,32 @@ pub async fn run(options: Options) -> Result<()> {
     let started = Instant::now();
     let mut clock = tokio::time::interval(TICK);
     clock.set_missed_tick_behavior(MissedTickBehavior::Delay);
-    let mut stop = std::pin::pin!(stop_signal());
     loop {
         let event = tokio::select! {
             () = &mut stop => {
                 net.close().await; // so that nobody has to wait for us
                 return Ok(());
             }
-            _ = clock.tick() => Event::Tick,
+            Some(list) = lists.recv() => {
+                if list.parts != group.parts || list.places != first.places {
+                    bail!("the group has changed, please start again");
+                }
+                group.renew(&list);
+                let (members, peers) = group.read(list.members)?;
+                net.set_peers(peers);
+                Event::Members(members)
+            }
+            _ = clock.tick() => {
+                if group.has_ended() {
+                    // Without a valid list we know nobody.
+                    eprintln!("The list of members is no longer valid");
+                    group.ends = None;
+                    net.set_peers(BTreeMap::new());
+                    Event::Members(vec![Member { id: me, part: my_part }])
+                } else {
+                    Event::Tick
+                }
+            }
             event = inbox.recv() => event.context("the network stopped")?,
         };
         let ticked = matches!(event, Event::Tick);
@@ -238,6 +321,7 @@ pub async fn run(options: Options) -> Result<()> {
                 down,
                 routes,
                 delays,
+                list: group.number,
             });
         }
     }

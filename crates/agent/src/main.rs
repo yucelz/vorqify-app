@@ -1,20 +1,22 @@
 //! The background program that shares a member's GPU.
 //!
-//! So far it runs the router, with a group that is written down in a file.
+//! So far it runs the router.
 
 mod router;
+mod server;
 
 use std::path::{Path, PathBuf};
 
 use anyhow::{Result, bail};
 
 const USAGE: &str = "\
-Usage: vorqify-agent router --group FILE --config FILE [--events FILE]
+Usage: vorqify-agent router --config FILE [--group FILE] [--events FILE]
        vorqify-agent key FILE
 
 router  Runs the router of this computer.
-  --group FILE    the members of the group, the same file for everybody
-  --config FILE   the settings of this computer
+  --config FILE   the settings of this computer, with the server that says who is
+                  in the group
+  --group FILE    only for tests: the members of the group, without a server
   --events FILE   add one JSON line to this file for everything worth knowing
   Both files are described in crates/agent/src/router.rs.
 
@@ -50,11 +52,14 @@ fn parse(words: &[&str]) -> Result<router::Options> {
             _ => bail!("{USAGE}"),
         }
     }
-    let (Some(group), Some(config)) = (group, config) else {
+    let Some(config) = config else {
         bail!("{USAGE}")
     };
     Ok(router::Options {
-        group: serde_json::from_slice(&std::fs::read(group)?)?,
+        group: match group {
+            Some(file) => Some(serde_json::from_slice(&std::fs::read(file)?)?),
+            None => None,
+        },
         config: serde_json::from_slice(&std::fs::read(config)?)?,
         events,
     })

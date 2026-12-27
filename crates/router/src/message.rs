@@ -119,6 +119,9 @@ pub enum Refusal {
 pub enum Close {
     /// The question has ended for everybody.
     Over,
+    /// The sender believes that the leader is gone. It can be wrong, so the question
+    /// may come back.
+    Abandoned,
     /// The sender leaves the path. Somebody else has to take its place.
     Leaving,
     /// The same, because its engine failed on this question.
@@ -148,10 +151,12 @@ pub enum Control {
         /// Measured time for one trip to other members, in milliseconds.
         delays: Vec<(MemberId, f32)>,
     },
-    /// The question is over. Sent when the link between is broken.
+    /// The same as [`Close::Over`] or [`Close::Abandoned`], for members without a
+    /// link to the sender.
     Release {
         question: QuestionId,
         version: Vec<u32>,
+        over: bool,
     },
 }
 

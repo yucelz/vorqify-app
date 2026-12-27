@@ -190,6 +190,38 @@ fn all_copies_of_a_part_gone_for_a_while() {
     }
 }
 
+/// The server takes a member off the list while it works on a question.
+#[test]
+fn a_removed_member_is_replaced() {
+    for part in 1..PARTS {
+        let mut removed = 0;
+        let world = check(6, |w| {
+            removed = w.path(0)[part];
+            now(w, Trouble::Remove(removed));
+        });
+        let used_later = world.notes.iter().any(|(at, _, note)| {
+            let id = MemberId(removed as u128 + 1).to_string();
+            let used = match note {
+                Note::Replaced { member, .. } => *member == id,
+                Note::Path { path, .. } => path.contains(&id),
+                _ => false,
+            };
+            used && *at > READY + 6 * SECOND // everybody has the new list by then
+        });
+        assert!(!used_later);
+    }
+}
+
+#[test]
+fn a_new_member_helps() {
+    check(3, |w| {
+        for copy in 0..COPIES {
+            now(w, Trouble::Remove(2 * COPIES + copy));
+        }
+        w.trouble(w.now + 10 * SECOND, Trouble::Repair(2 * COPIES + 1));
+    });
+}
+
 #[test]
 fn all_copies_gone_for_good() {
     let mut world = World::new(5, PARTS, COPIES, |_| {});
@@ -302,6 +334,7 @@ fn wrong_messages_are_refused() {
     let release = vorqify_router::Control::Release {
         question,
         version: vec![9, 9],
+        over: true,
     };
     world.inject(
         victim,
@@ -393,11 +426,12 @@ fn random_group(seed: u64) -> (u64, Result<(), String>) {
         // the first part has its own test
         let victim = random.usize(copies..parts * copies);
         let at = READY + random.u64(0..20 * SECOND);
-        let trouble = match random.u8(0..5) {
+        let trouble = match random.u8(0..6) {
             0 => Trouble::Kill(victim),
             1 => Trouble::PowerLoss(victim),
             2 => Trouble::KillEngine(victim),
             3 => Trouble::Freeze(victim),
+            4 => Trouble::Remove(victim),
             _ => Trouble::BreakLinks(random.usize(..parts * copies)),
         };
         lost += u64::from(!matches!(trouble, Trouble::BreakLinks(_)));

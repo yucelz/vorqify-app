@@ -65,7 +65,7 @@ SmolLM2 135M, Q4_K_M, 105 MB. We take it from the Docker Hub image `ai/smollm2`:
 
 This tests the router in Python. To test the real one, build it first and name it. Every copy then gets its own router, and the user asks through a stand-in server:
 
-    cargo build --release --manifest-path ../Cargo.toml
+    cargo build --release --bins --examples --manifest-path ../Cargo.toml
     export VORQIFY_AGENT=../target/release/vorqify-agent
 
 To try it by hand, run `python3 cluster.py up`. Each copy of the first part then answers on its own port, 9337 to 9339, at `/v1/completions`. Stop it with `python3 cluster.py down`.

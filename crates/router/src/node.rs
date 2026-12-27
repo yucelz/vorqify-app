@@ -68,6 +68,8 @@ pub struct Config {
     pub me: MemberId,
     /// Everybody in the group, ourselves included.
     pub members: Vec<Member>,
+    /// How many parts the model has.
+    pub parts: u16,
     /// Questions we can hold at once.
     pub places: u16,
     pub upload_mbps: f64,
@@ -96,6 +98,7 @@ impl Config {
         let seconds = Duration::from_secs;
         Self {
             me,
+            parts: members.iter().map(|m| m.part + 1).max().unwrap_or(0),
             members,
             places: 6,
             upload_mbps: 20.0,
@@ -152,6 +155,8 @@ pub enum Event {
     RunEnded(RunId),
     /// The engine as a whole answers, or not.
     EngineHealth(bool),
+    /// A new list of members. Our own part never changes.
+    Members(Vec<Member>),
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -294,6 +299,8 @@ struct Question {
 enum End {
     /// Answered, or given up by everybody.
     Over,
+    /// The leader seems to be gone. If it is not, it will ask again.
+    Abandoned,
     /// We leave the path, and the question goes on without us.
     Leave,
     /// The same, because our engine failed.
@@ -323,7 +330,7 @@ impl Node {
     /// `None` if we are not in the list of members.
     pub fn new(config: Config) -> Option<Self> {
         let part = config.members.iter().find(|m| m.id == config.me)?.part;
-        let last_part = config.members.iter().map(|m| m.part).max()?;
+        let last_part = config.parts.checked_sub(1)?;
         Some(Self {
             peers: Peers::new(&config),
             config,
@@ -402,6 +409,7 @@ impl Node {
             }
             Event::RunEnded(run) => self.run_ended(run),
             Event::EngineHealth(ok) => self.engine_health(ok),
+            Event::Members(members) => self.members_changed(members),
         }
         std::mem::take(&mut self.actions)
     }
@@ -496,7 +504,7 @@ impl Node {
         if since(q.previous.missing_since) > wait_for_previous {
             // If the leader works, we were replaced and the question goes on.
             let over = self.peers.is_down(id.leader);
-            self.end(id, if over { End::Over } else { End::Leave });
+            self.end(id, if over { End::Abandoned } else { End::Leave });
             return;
         }
         if let Some(link) = &q.next.link {
@@ -527,7 +535,27 @@ impl Node {
 
     // ---- other members
 
+    /// Members that are no longer in the list are gone for good. Questions that
+    /// used them go on with others.
+    fn members_changed(&mut self, members: Vec<Member>) {
+        self.config.members = members;
+        let gone = self.peers.set(&self.config);
+        for (member, was_up) in &gone {
+            if *was_up {
+                self.note(Note::MemberDown {
+                    member: member.to_string(),
+                });
+            }
+        }
+        for (member, _) in gone {
+            self.leave_member(member, "no longer a member");
+        }
+    }
+
     fn control(&mut self, from: MemberId, message: Control) {
+        if self.peers.part(from).is_none() {
+            return;
+        }
         if self.peers.heard(self.now, from, &message) {
             let member = from.to_string();
             if self.peers.down().contains(&from) {
@@ -547,7 +575,11 @@ impl Node {
                 };
                 self.act(Action::Control { to: from, message });
             }
-            Control::Release { question, version } => {
+            Control::Release {
+                question,
+                version,
+                over,
+            } => {
                 let release = self.questions.get(&question).is_some_and(|q| {
                     // Only if nobody has taken the place of the sender's branch.
                     let ours = &q.previous.version;
@@ -557,7 +589,7 @@ impl Node {
                         && version[..shared] >= ours[..shared]
                 });
                 if release {
-                    self.end(question, End::Over);
+                    self.end(question, if over { End::Over } else { End::Abandoned });
                 }
             }
             Control::Pong { .. } | Control::Status { .. } => {}
@@ -772,27 +804,36 @@ impl Node {
         }
     }
 
+    /// False if we know that the member holds another part. Lists of members do not
+    /// change at the same moment everywhere, so we may not know the member.
+    fn may_hold(&self, member: MemberId, part: u16) -> bool {
+        match member == self.config.me {
+            true => part == self.part,
+            false => self.peers.part(member).is_none_or(|p| p == part),
+        }
+    }
+
     fn check_open(&self, from: MemberId, open: &Open) -> Result<(), Refusal> {
         let me = usize::from(self.part);
         let parts = usize::from(self.last_part) + 1;
         let before = if me == 0 { parts - 1 } else { me - 1 };
-        let part_of = |m: MemberId| match m == self.config.me {
-            true => Some(self.part),
-            false => self.peers.part(m),
-        };
         let valid = open.part == self.part
             && open.path.len() == parts
             && open
                 .path
                 .iter()
                 .zip(0..)
-                .all(|(m, part)| part_of(*m) == Some(part))
+                .all(|(m, part)| self.may_hold(*m, part))
             && open.path[me] == self.config.me
             && open.path[before] == from
             && open.path[0] == open.question.leader
             && open.version.len() == before + 1;
         if !valid {
             return Err(Refusal::Gone);
+        }
+        let known = |m: MemberId| m == self.config.me || self.peers.part(m).is_some();
+        if !known(from) || !known(open.question.leader) {
+            return Err(Refusal::Busy); // our list of members may be older than theirs
         }
         if let Some(q) = self.questions.get(&open.question) {
             return if open.version > q.previous.version {
@@ -848,6 +889,7 @@ impl Node {
             // may have been replaced without knowing it.
             LinkMessage::Close(_) if leader => self.previous_lost(id),
             LinkMessage::Close(Close::Over) => self.end(id, End::Over),
+            LinkMessage::Close(Close::Abandoned) => self.end(id, End::Abandoned),
             LinkMessage::Close(Close::Replaced) => self.end(id, End::Leave),
             LinkMessage::Close(Close::Leaving | Close::EngineFailed) => self.previous_lost(id),
             // Something is missing or makes no sense. Start this step again.
@@ -917,7 +959,9 @@ impl Node {
                     self.next_lost(id, "engine failed", true);
                 }
             }
-            LinkMessage::Close(Close::Leaving) => self.next_lost(id, "left", true),
+            LinkMessage::Close(Close::Leaving | Close::Abandoned) => {
+                self.next_lost(id, "left", true);
+            }
             _ => self.next_lost(id, "wrong message", true),
         }
     }
@@ -959,8 +1003,8 @@ impl Node {
     fn replace_tail(&mut self, id: QuestionId, at: usize, tail: &[MemberId]) -> bool {
         let right = tail
             .iter()
-            .zip(at..)
-            .all(|(m, part)| self.peers.part(*m).map(usize::from) == Some(part));
+            .zip((0..).skip(at))
+            .all(|(m, part)| self.may_hold(*m, part));
         let Some(q) = self.questions.get_mut(&id) else {
             return false;
         };
@@ -1021,7 +1065,7 @@ impl Node {
             if !std::mem::replace(&mut q.next.confirmed, true) && part != self.last_part {
                 self.actions.push(Action::ConfirmStop(q.run));
             }
-            self.release_tail(id);
+            self.release_tail(id, true);
             if self.is_leader() {
                 self.end(id, End::Over);
             } else if let Some(q) = self.questions.get_mut(&id) {
@@ -1120,7 +1164,7 @@ impl Node {
         let now = self.now;
         let next = self.next_part();
         let first_choice = q.next.attempt == 0 && !q.path.is_empty();
-        if first_choice && !self.peers.down().contains(&q.path[usize::from(next)]) {
+        if first_choice && !self.peers.is_down(q.path[usize::from(next)]) {
             return Some(q.path.clone()); // chosen by the leader
         }
         let busy = |m: MemberId| q.next.busy.iter().any(|(b, until)| *b == m && *until > now);
@@ -1187,7 +1231,7 @@ impl Node {
     // ---- the end
 
     /// Tell the members after a broken step that the question is over.
-    fn release_tail(&mut self, id: QuestionId) {
+    fn release_tail(&mut self, id: QuestionId, over: bool) {
         let Some(q) = self.questions.get(&id) else {
             return;
         };
@@ -1201,19 +1245,20 @@ impl Node {
             let message = Control::Release {
                 question: id,
                 version: version.clone(),
+                over,
             };
             self.act(Action::Control { to, message });
         }
     }
 
     fn end(&mut self, id: QuestionId, how: End) {
-        if how == End::Over
+        if matches!(how, End::Over | End::Abandoned)
             && self
                 .questions
                 .get(&id)
                 .is_some_and(|q| q.next.link.is_none())
         {
-            self.release_tail(id);
+            self.release_tail(id, how == End::Over);
         }
         let Some(q) = self.questions.remove(&id) else {
             return;
@@ -1227,6 +1272,7 @@ impl Node {
         self.past.insert(id, (self.now + keep, over));
         let close = match how {
             End::Over => Close::Over,
+            End::Abandoned => Close::Abandoned,
             End::Leave => Close::Leaving,
             End::EngineFailed => Close::EngineFailed,
         };
