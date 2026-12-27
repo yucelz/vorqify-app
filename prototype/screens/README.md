@@ -6,8 +6,8 @@ A throwaway prototype of what members see: the vorqify panel in VS Code, the sha
 
 ## What to try
 
-1. Sign in, then ask one of the sample questions. Accept or reject the change.
-2. Open **Sharing** and turn on **Share my GPU**. Follow the check, the limits and the download.
+1. Sign in. vorqify asks once whether you want to share your GPU. Press **Share my GPU**, or **Not now**.
+2. Ask one of the sample questions, then accept or reject the change.
 3. Close VS Code with the × and use the vorqify icon near the clock.
 
 The white bar at the top belongs to the prototype, not to the product:

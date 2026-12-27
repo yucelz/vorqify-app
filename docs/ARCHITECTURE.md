@@ -1,6 +1,6 @@
 # vorqify-app architecture
 
-Version 1.1, 27 December 2026. New in 1.1: members install only the VS Code extension (section 8). This version is for reading and approval before any app code is written.
+Version 1.2, 27 December 2026. New in 1.2, after yucelz tried the [clickable screens](../prototype/screens/README.md): the extension asks about sharing right after sign-in, the warning before coding is one line, and there is no internet limit (sections 6 and 8). New in 1.1: members install only the VS Code extension. This version is for reading and approval before any app code is written.
 
 - **Decided** means yucelz chose it.
 - **Measured** means we tested it ourselves.
@@ -38,7 +38,7 @@ The app checks the computer, downloads one part of a model, runs it, and passes 
 | One model part per computer, or a whole small model | Several parts or models on one computer |
 | A new path for each question, and recovery | A second computer that follows along, so that long conversations do not pause |
 | Up to 6 questions at once, with 16,000 tokens each | More at once, when tests show that it fits |
-| Pause, hours, and power and data limits | A separate installer, for people who do not use VS Code |
+| Pause, hours and a power limit | A separate installer, for people who do not use VS Code |
 | Invited members only | Open registration |
 | | Several words per trip, and reuse of text already read |
 
@@ -116,7 +116,7 @@ A **group** is the set of computers that run one model together. A model that fi
 | **Engine** | Runs the layers on the GPU |
 | **Checker** | Tests the GPU, free memory, disk, upload speed and delay |
 | **Downloader** | Gets only the files this computer needs, and checks each file's fingerprint |
-| **Owner controls** | Pause, hours, power limit and data limit |
+| **Owner controls** | Pause, hours and power limit |
 | **Server link** | Keeps one connection to vorqify-server |
 | **Tray icon** | Shows that sharing is on, with *Pause* and *Stop*. Needed because VS Code may be closed |
 
@@ -273,7 +273,7 @@ It is kept **on disk**, with only a small buffer in normal memory. It is encrypt
 | vorqify-server | The full question and answer, because it passes them on |
 | Relays and internet providers | Only encrypted data, its size and its timing |
 
-The app does not show or log questions, but a member can change their own copy of the app. So every tool that sends questions must warn the user first.
+The app does not show or log questions, but a member can change their own copy of the app. So every tool that sends questions must warn the user first. In our extension this is one short line with a *Start coding* button: "Your code is processed on other members' computers, so don't send secrets."
 
 ### 6.2 How computers prove who they are
 
@@ -323,12 +323,15 @@ The app does not show or log questions, but a member can change their own copy o
 | Step | What happens |
 |---|---|
 | 1. The member installs the extension | It contains the small agent program. **Nothing runs on the GPU yet** |
-| 2. They use the coding model | They can do this without sharing |
-| 3. They turn on **Share my GPU** | The extension explains what will happen, then the agent starts and downloads the engine and one model part |
+| 2. They sign in | The extension asks once, with a large **Share my GPU** button and a small *Not now* |
+| 3. They press **Share my GPU** | The agent starts, checks the computer, and downloads the engine and one model part. They can code while it downloads |
+| Or they press *Not now* | They can use the coding model without sharing. A small reminder stays in the panel |
 | 4. They close VS Code | **Sharing continues.** The tray icon stays |
 | 5. They turn the setting off, or press *Stop* | Sharing stops and the GPU memory is free |
 
-Sharing is **off until the member turns it on** (proposed). A coding extension that used the GPU without asking would look like hidden crypto mining, and could be removed from the Marketplace.
+**Why we ask during setup:** yucelz expects that almost 90% of members would forget a switch hidden in the settings.
+
+Sharing is still **off until the member presses the button** (proposed). A coding extension that used the GPU without asking would look like hidden crypto mining, and could be removed from the Marketplace.
 
 **One package for each system.** VS Code supports [separate packages](https://code.visualstudio.com/api/working-with-extensions/publishing-extension.md) for Windows and Linux under one name, and gives each member the right one. We keep the engine and model parts out of the package, because they are large.
 
@@ -353,10 +356,10 @@ VS Code does not tell us when someone only switches the extension off. So the ex
 
 ### 8.2 Joining
 
-1. **Turn on** *Share my GPU* and sign in with an invitation.
+1. **Sign in** with an invitation, then press *Share my GPU*.
 2. **Check:** card, driver, free GPU memory, disk space, upload speed, and delay to other members.
 3. **Speed test:** a small model runs for about a minute. This shows that the GPU works and how fast it is.
-4. **Choose:** the owner sets hours, power and data limits. The extension shows the download size first.
+4. **Confirm:** the extension shows the download size and about how much internet sharing uses. One button starts it with normal settings. Hours and power can be changed there or later.
 5. **Get a part:** the server gives the computer the part with the fewest copies near it.
 6. **Download** only that part. It can stop and continue. For the 80B, an 8 GB card needs about 6 GB.
 7. **Load and test** one question, then join the group.
@@ -383,6 +386,7 @@ Any state can also move to *Problem*, which shows a clear message and what to do
 | **Back again** | Waits until the GPU is free for 5 minutes, then loads the part from disk | Depends on the disk |
 
 - **How it notices:** a full-screen program, or another program using much of the GPU or its memory. Windows and Linux need different code here, so this must be tested on each.
+- **Internet:** there is no limit to set. The app slows down by itself when the owner needs the connection. How well it notices this must be tested. Section 7 has our estimates of the use.
 - **Sleep:** the app does not keep a computer awake unless the owner agrees.
 - **Laptops:** sharing stops on battery.
 - **Heat:** sharing pauses if the card is too hot. The owner can set a lower power limit. On some systems this needs administrator rights, and then the app limits the work instead.
@@ -504,7 +508,7 @@ vorqify-app/
 | 4 | Questions and answers | They pass through vorqify-server, which does not store their text in its logs |
 | 5 | Minimum upload | 20 Mbit/s |
 | 6 | Order of building | As in section 12, starting with the engine check |
-| 7 | Sharing at first | Off until the member turns it on |
+| 7 | Sharing at first | Asked right after sign-in, and off until the member presses the button |
 | 8 | After a restart | Sharing starts again when VS Code is opened |
 | 9 | Extension gone or switched off | The agent stops after 7 days without it |
 

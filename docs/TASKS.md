@@ -10,9 +10,9 @@ Last updated: 27 December 2026. The details of each step are in the [architectur
 |---|---|---|---|---|---|---|---|
 | 1 | None | Test router in Python, with a first architecture document | A1 | `prototype/`, `docs/` | Free | Answers continue after a copy is lost | ✅ Done, PR 1 |
 | 2 | A1 | 80B model split over 3 rented GPUs | A2 | `prototype/gpu-test/` | $2.77 (real cost) | 7 tokens a second for one question, and 3 times more in total with many | ✅ Done, PR 2 |
-| 3 | A2 | Full architecture, with one install through VS Code | A3 | `docs/ARCHITECTURE.md` | Free | Version 1.1 is on `dev` | ✅ Done |
+| 3 | A2 | Full architecture, with one install through VS Code | A3 | `docs/ARCHITECTURE.md` | Free | Version 1.2 is on `dev` | ✅ Done |
 | 4 | None | **yucelz:** read the architecture, then ask for changes or say "start" | A4 | `docs/ARCHITECTURE.md` | Free | yucelz says "start" | 👤 Waiting for yucelz |
-| 5 | None | Clickable screens with made-up data: side panel, sharing view and tray icon | A5 | `prototype/screens/` | 1 to 2 hours, free | Every screen can be clicked through in a browser | ✅ Done |
+| 5 | None | Clickable screens with made-up data: side panel, sharing view and tray icon | A5 | `prototype/screens/` | 1 to 2 hours, free | Every screen can be clicked through in a browser | ✅ Done, second version after yucelz's comments |
 | 6 | A5 | **yucelz:** try the screens, then ask for changes or approve them | A6 | `prototype/screens/` | About 15 minutes, free | yucelz says the screens are right | 👤 Waiting for yucelz |
 | 7 | A4 | Try the current engine with the test router on Ubuntu | B1 | `prototype/` | 1 to 2 hours, free | We know which engine version to use | ⛔ Blocked |
 | 8 | B1 | Try the split engine on GitHub's Windows, without a GPU | B2 | `.github/workflows/` | 1 to 3 hours, inside GitHub's free amount | A tiny model in 8 parts answers on Windows | ⛔ Blocked |
@@ -24,7 +24,7 @@ Last updated: 27 December 2026. The details of each step are in the [architectur
 | 14 | D1 | Signed member list, with a stand-in server | D2 | `crates/network/`, `tests/` | 1 to 2 hours, free | A removed member is refused within 10 minutes | ⛔ Blocked |
 | 15 | D2 | **With yucelz:** test between the Ubuntu computer and the Mac | D3 | yucelz's two computers | About 1 hour together, free | A tiny model answers across both | ⛔ Blocked |
 | 16 | B4, D2 | Agent: checks, download, start and stop the engine | E1 | `crates/agent/` | 2 to 4 hours, free | A new computer joins with one command, on Linux and Windows | ⛔ Blocked |
-| 17 | E1 | Pause, hours, and power and data limits | E2 | `crates/agent/` | 1 to 3 hours, free | The GPU memory is free within 2 seconds of *Stop* | ⛔ Blocked |
+| 17 | E1 | Pause, hours, power limit, and slowing down when the internet is busy | E2 | `crates/agent/` | 1 to 3 hours, free | The GPU memory is free within 2 seconds of *Stop* | ⛔ Blocked |
 | 18 | E1 | **yucelz:** approve the exact price of the 6 GPU test | F1 | Project chat | Price comes first | yucelz says yes to the price | ⛔ Blocked |
 | 19 | F1 | 80B on 6 rented GPUs, two copies of each part | F2 | Rented computers | About 4 hours, $5 to $15 | Answers continue after losing any part except the first, with a pause under 10 seconds at 1,500 tokens | ⛔ Blocked |
 | 20 | A6, B3, E2 | *Share my GPU* in the VS Code extension, and the tray icon | G1 | `vorqify-vscode`, `crates/tray/` | 2 to 4 hours, free | One install works on Ubuntu, including update and uninstall | ⛔ Blocked |

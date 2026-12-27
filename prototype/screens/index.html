@@ -73,7 +73,8 @@ h2,h3,p,ul{margin:0}h2{font-size:18px;line-height:1.3;font-weight:600}h3{font-si
 .b{border:1px solid var(--fline);background:none;border-radius:4px;padding:6px 12px;min-height:32px}
 .b:hover{border-color:var(--link)}
 .p{background:var(--btn);border-color:var(--btn);color:#fff}.b:disabled{opacity:.5;cursor:default}
-.full{width:100%}.l{background:none;border:0;padding:0;color:var(--link);text-decoration:underline}
+.full{width:100%}.huge{font-size:17px;font-weight:600;min-height:52px}
+.nudge{padding-bottom:10px}.l{background:none;border:0;padding:0;color:var(--link);text-decoration:underline}
 .box{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:12px;display:grid;gap:10px}
 ul{padding-left:18px;display:grid;gap:6px}
 #body input[type=text],#body input[type=time],#body select,#comp select{background:var(--field);border:1px solid var(--fline);border-radius:4px;height:34px;padding:0 8px}
@@ -218,14 +219,14 @@ const REASONS = {
   heat:'The graphics card is too hot. Sharing starts again when it cools down.',
   hours:'It is outside the hours you chose. Sharing starts again at the next start time.'
 };
-const JUMPS = {start:'First start', ask:'Ask for code', change:'A change to review', setup:'Sharing setup', sharing:'Sharing is on', paused:'Paused by a game', problem:'A problem', closed:'VS Code closed'};
+const JUMPS = {start:'First start', offer:'Share my GPU question', ask:'Ask for code', change:'A change to review', setup:'Sharing setup', sharing:'Sharing is on', paused:'Paused by a game', problem:'A problem', closed:'VS Code closed'};
 const EVENTS = {game:'A game starts', battery:'Laptop on battery', heat:'Card gets too hot', hours:'Chosen hours end', net:'Internet is lost', over:'Everything is normal again', busy:'vorqify gets busy', calm:'vorqify is quiet', restart:'Computer restarts'};
 
 // ---------- State ----------
-const START = () => ({sys:'ubuntu', open:true, side:true, tab:'ask', signed:false, agreed:false, credits:0, free:20, busyNet:false,
+const START = () => ({sys:'ubuntu', open:true, side:true, tab:'ask', signed:false, offered:false, agreed:false, credits:0, free:20, busyNet:false,
   model:'big', files:['durations.py'], draft:'', warn:'', msgs:[], thinking:false, done:{}, pending:null, file:'durations.py',
-  share:'off', step:0, checks:0, prog:0, reason:'', limited:false, from:'22:00', to:'08:00', power:70, data:200,
-  hours:0, today:0, up:0, menu:false, note:'', settings:false});
+  share:'off', checks:0, prog:0, reason:'', limited:false, from:'22:00', to:'08:00', power:70,
+  hours:0, today:0, menu:false, note:'', settings:false});
 let S = START(), shareRun = 0, chatRun = 0, noteRun = 0;
 const $ = id => document.getElementById(id);
 const esc = t => String(t).replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
@@ -233,6 +234,7 @@ const num = n => Math.floor(n).toLocaleString('en-GB');
 const later = (kind, ms, fn) => { const run = kind === 'share' ? shareRun : chatRun; setTimeout(() => { if (run === (kind === 'share' ? shareRun : chatRun)) { fn(); render(); } }, ms); };
 const mark = c => `<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M5 6l7 12 7-12"/><circle cx="5" cy="5" r="2.500" fill="${c}"/><circle cx="19" cy="5" r="2.500" fill="${c}"/><circle cx="12" cy="19" r="2.500" fill="${c}"/></svg>`;
 const on = () => ['ready','work'].includes(S.share);
+const offering = () => S.signed && !S.offered && SYS[S.sys].ok;
 const active = () => !['off','setup','wait'].includes(S.share);
 const size = () => PART[SYS[S.sys].mem];
 const btn = (act, text, cls = '', extra = '') => `<button class="b ${cls}" data-act="${act}" ${extra}>${text}</button>`;
@@ -244,7 +246,7 @@ function download() { S.share = 'down'; const run = () => later('share', 180, ()
 function load() { shareRun++; S.share = 'load'; later('share', 1800, () => { S.share = 'ready'; cycle(); }); }
 function cycle() { later('share', 3500, () => { S.share = S.share === 'ready' ? 'work' : 'ready'; cycle(); }); }
 function pause(reason) { shareRun++; S.menu = false; S.share = 'leave'; later('share', 900, () => { S.share = 'paused'; S.reason = reason; }); }
-function stop() { shareRun++; S.menu = false; S.share = 'leave'; later('share', 900, () => { S.share = 'off'; S.step = 0; notify('Sharing has stopped. The GPU memory is free.'); }); }
+function stop() { shareRun++; S.menu = false; S.share = 'leave'; later('share', 900, () => { S.share = 'off'; notify('Sharing has stopped. The GPU memory is free.'); }); }
 function notify(t) { S.note = t; const n = ++noteRun; setTimeout(() => { if (n === noteRun) { S.note = ''; render(); } }, 6000); }
 
 // ---------- Asking ----------
@@ -274,18 +276,20 @@ function decide(yes) { const c = S.pending; if (!c) return; S.done[c] = yes ? 'y
 function head() {
   if (!S.signed) return `<div class="row"><b>vorqify</b></div>`;
   const left = S.credits >= 1 ? `<span data-live="credits">${num(S.credits)}</span> credits` : `${S.free} free questions today`;
-  return `<div class="row"><b>vorqify</b><span class="dim">${left}</span></div><div id="tabs" role="tablist">
-    ${[['ask','Ask'],['share','Sharing']].map(([k, t]) => `<button role="tab" data-act="tab" data-v="${k}" aria-selected="${S.tab === k}">${t}</button>`).join('')}</div>`;
+  return `<div class="row"><b>vorqify</b><span class="dim">${left}</span></div>${offering() ? '' : `<div id="tabs" role="tablist">
+    ${[['ask','Ask'],['share','Sharing']].map(([k, t]) => `<button role="tab" data-act="tab" data-v="${k}" aria-selected="${S.tab === k}">${t}</button>`).join('')}</div>`}`;
 }
 function body() {
   if (!S.signed) return `<h2>Big coding models, run by people like you</h2><p>Share your GPU, use vorqify free. Credits you earn never expire.</p>
     <form class="box" data-form="signin"><label for="invite"><b>Invitation code</b></label><input type="text" id="invite" value="SAMPLE-4821" autocomplete="off">
     <button class="b p full">Sign in</button></form>
     <p class="dim sm">You can ask for code without sharing your GPU. Sharing stays off until you turn it on.</p>`;
+  if (offering()) return `<h2>Share your GPU and get more from vorqify</h2><p>Your <b>${SYS[S.sys].card}</b> can run a part of a big model for other members.</p>
+    <ul><li>Earn credits that never expire</li><li>Go first in the queue while you share</li><li>Your games and your work always come first</li></ul>
+    ${btn('offer', 'Share my GPU', 'p full huge')}<button class="l" data-act="notnow" style="justify-self:center;align-self:center;min-height:32px">Not now</button>
+    <p class="dim sm">It keeps running after you close VS Code. You can stop it at any time from the icon near the clock.</p>`;
   if (S.tab === 'share') return sharing();
-  if (!S.agreed) return `<h2>Before your first question</h2><p>vorqify runs on other members’ computers. To answer you, it sends your question and the files you choose to them.</p>
-    <ul><li><b>A member could read what you send.</b> Use it only for public code, or code that is not secret.</li><li>Files such as .env, and files your project ignores, are never sent.</li><li>You always see which files go with a question.</li><li>Your code is not used for training.</li></ul>
-    ${btn('agree', 'I understand, continue', 'p full')}`;
+  if (!S.agreed) return `<p>Your code is processed on other members’ computers, so don’t send secrets.</p>${btn('agree', 'Start coding', 'p full')}`;
   if (!S.msgs.length) return `<h2>What should we change?</h2><p class="dim">Ask about the open file, or try one of these.</p>${samples()}`;
   return S.msgs.map((m, i) => `<div class="me">${esc(m.q)}</div><div class="ai">${m.a ? `<p>${esc(m.a)}</p>` : m.queue ? `<p class="dim" role="status">vorqify is busy. Your place in the queue: ${m.queue}${on() ? '. You are sharing, so you go first.' : ''}</p>` : `<p class="dim" role="status">Reading ${m.sent.length ? esc(m.sent.join(', ')) : 'your question'}…</p>`}
     ${m.change ? change(m, i) : ''}${m.cost ? `<p class="dim sm">${m.model} · ${m.cost}</p>` : ''}</div>`).join('') + (S.thinking ? '' : samples(true));
@@ -297,9 +301,10 @@ function change(m) {
     ${st ? `<p class="${st === 'yes' ? 'ok' : 'dim'}">${st === 'yes' ? 'Accepted' : 'Rejected. Nothing was changed.'}</p>` : `<div class="wrap">${btn('accept', 'Accept', 'p')}${btn('reject', 'Reject')}</div>`}</div>`;
 }
 function composer() {
-  if (!S.signed || !S.agreed || S.tab !== 'ask') return '';
+  if (!S.signed || offering() || !S.agreed || S.tab !== 'ask') return '';
+  const nudge = S.share === 'off' && SYS[S.sys].ok ? `<div class="row nudge sm"><span class="dim">Your GPU could be earning credits.</span><button class="l" data-act="offer">Share my GPU</button></div>` : '';
   const files = S.files.map(f => `<span class="chip">${f}<button data-act="unfile" data-v="${f}" aria-label="Do not send ${f}">&times;</button></span>`).join('') || btn('addfile', 'Add durations.py');
-  return `${S.warn ? `<p class="bad" role="alert" style="padding-bottom:8px">${S.warn}</p>` : ''}<form class="ask" data-form="ask"><div class="chips">${files}</div>
+  return `${nudge}${S.warn ? `<p class="bad" role="alert" style="padding-bottom:8px">${S.warn}</p>` : ''}<form class="ask" data-form="ask"><div class="chips">${files}</div>
     <textarea id="q" rows="2" aria-label="Your question" placeholder="Ask about your code">${esc(S.draft)}</textarea>
     <div class="row"><select id="model" aria-label="Model">${Object.entries(MODELS).map(([k, m]) => `<option value="${k}" ${S.model === k ? 'selected' : ''}>${m.name}, ${m.cost} credits</option>`).join('')}</select>
     ${S.thinking ? btn('cancel', 'Cancel', '', 'type="button"') : `<button class="b p">Ask</button>`}</div></form>`;
@@ -308,8 +313,7 @@ const limits = () => `<fieldset><legend>When may we use the GPU?</legend>
    <label><input type="radio" name="when" id="any" ${S.limited ? '' : 'checked'}> Any time the GPU is free</label>
    <label><input type="radio" name="when" id="only" ${S.limited ? 'checked' : ''}> Only between these hours</label>
    ${S.limited ? `<div class="wrap" style="align-items:center"><input type="time" id="from" value="${S.from}" aria-label="From"> to <input type="time" id="to" value="${S.to}" aria-label="To"></div>` : ''}</fieldset>
-   <label><span class="row"><b>Power limit</b><span id="pv">${S.power}%</span></span><input type="range" id="power" min="50" max="100" step="5" value="${S.power}"></label>
-   <label><span class="row"><b>Internet limit</b><span id="dv">${S.data} GB a month</span></span><input type="range" id="data" min="50" max="1000" step="50" value="${S.data}"></label>`;
+   <label><span class="row"><b>Power limit</b><span id="pv">${S.power}%</span></span><input type="range" id="power" min="50" max="100" step="5" value="${S.power}"></label>`;
 function sharing() {
   const c = SYS[S.sys];
   if (!c.ok) return `<h2>This computer cannot share yet</h2><p>Sharing needs Windows or Linux and an NVIDIA card with at least 8 GB.</p><p>You can still ask for code here, up to the free daily limit when there is spare power.</p>${btn('tab', 'Ask for code', '', 'data-v="ask"')}`;
@@ -317,22 +321,22 @@ function sharing() {
   if (S.share === 'off') return sw + `<p>Your GPU is not being used. Turn this on to run a part of a big model for other members.</p>
     <ul><li>Earn credits for checked work. They never expire.</li><li>Go first in the queue while you share.</li><li>Games and your own work come first. Sharing pauses by itself.</li></ul>
     <p class="dim sm">Sharing continues after you close VS Code. The icon near the clock shows that it is on and can stop it.</p>${rewards()}`;
-  if (S.share === 'setup' && S.step === 1) {
+  if (S.share === 'setup') {
     const rows = [['Graphics card', c.card], ['Driver', c.driver], ['Free GPU memory', (c.mem - 0.7).toFixed(1) + ' GB'], ['Free disk space', '212 GB'], ['Upload speed', '38 Mbit/s'], ['Delay to other members', '24 ms'], ['Speed test', 'Passed']];
     return sw + `<div class="box"><h3>Checking this computer</h3><ul class="chk">${rows.map(([a, b], i) => `<li><span>${a}</span><span class="${i < S.checks ? 'ok' : 'dim'}">${i < S.checks ? b : i === S.checks ? 'Checking…' : 'Waiting'}</span></li>`).join('')}</ul></div>
-      ${S.checks === 7 ? `<p class="ok">This computer can share.</p>${btn('limits', 'Choose limits', 'p full')}` : ''}`;
+      ${S.checks === 7 ? `<p><span class="ok">This computer can share.</span> vorqify downloads one part of the model. While it works, it uses about 1 GB of internet an hour, and slows down when you need the connection.</p>
+      ${btn('download', `Download ${size()} GB and start`, 'p full huge')}${limitBox()}` : ''}`;
   }
-  if (S.share === 'setup') return sw + `<div class="box">${limits()}</div><p>Next, vorqify downloads the engine and one part of the model, about <b>${size()} GB</b>. You can pause the download.</p>${btn('download', `Download ${size()} GB and start`, 'p full')}`;
   if (S.share === 'wait') return sw + `<p>Starting again…</p>`;
   const text = {down:`${(size() * S.prog / 100).toFixed(1)} of ${size()} GB. You can close VS Code, and it continues.`, load:'Putting the model part into GPU memory and testing one question.', ready:'Ready for work. Waiting for a question from a member.', work:'Helping to answer a member’s question.', leave:'Freeing the GPU memory. Other members take over.', paused:REASONS[S.reason], problem:'This computer lost its internet connection. Check your network. vorqify tries again every minute.'}[S.share];
-  const live = on() ? `<dl><dt>GPU memory in use</dt><dd>${(size() + 0.6).toFixed(1)} GB</dd><dt>Temperature</dt><dd data-live="temp">61 °C</dd><dt>Internet used this month</dt><dd data-live="up">${S.up.toFixed(1)} of ${S.data} GB</dd></dl>` : '';
+  const live = on() ? `<dl><dt>GPU memory in use</dt><dd>${(size() + 0.6).toFixed(1)} GB</dd><dt>Temperature</dt><dd data-live="temp">61 °C</dd></dl>` : '';
   return sw + `<div class="box"><div class="row"><h3 class="row" role="status">${dot()} ${STATES[S.share][0]}</h3></div><p>${text}</p>
-    ${S.share === 'down' ? `<div class="prog"><i style="width:${S.prog}%"></i></div>` : ''}${live}
+    ${S.share === 'down' ? `<div class="prog"><i style="width:${S.prog}%"></i></div>${btn('tab', 'Start coding while it downloads', 'p full', 'data-v="ask"')}` : ''}${live}
     <div class="wrap">${S.share === 'paused' ? btn('resume', ['game','heat'].includes(S.reason) ? 'Try now' : 'Resume', 'p') : S.share === 'problem' ? btn('retry', 'Try again', 'p') : on() || S.share === 'load' ? btn('pausehour', 'Pause for 1 hour') + btn('pause', 'Pause') : S.share === 'down' ? btn('pause', 'Pause download') : ''}
     ${S.share !== 'leave' ? btn('stop', 'Stop') : ''}</div></div>
-    ${rewards()}
-    <div class="box"><div class="row"><h3>Limits</h3><button class="l" data-act="settings">${S.settings ? 'Done' : 'Change'}</button></div>${S.settings ? limits() : `<p class="dim">${S.limited ? `${S.from} to ${S.to}` : 'Any time'}, ${S.power}% power, ${S.data} GB a month</p>`}</div>`;
+    ${rewards()}${limitBox()}`;
 }
+const limitBox = () => `<div class="box"><div class="row"><h3>Limits</h3><button class="l" data-act="settings">${S.settings ? 'Done' : 'Change'}</button></div>${S.settings ? limits() : `<p class="dim">${S.limited ? `${S.from} to ${S.to}` : 'Any time'}, ${S.power}% power</p>`}</div>`;
 function rewards() {
   if (!S.hours && !S.credits) return '';
   const b = [['Founding member', 'One of the first 100 members', true], ['Reliable', S.hours ? '30 days online: 12 days so far' : '30 days online', false], ['100 hours shared', `<span data-live="hrs">${num(S.hours)}</span> of 100 hours`, S.hours >= 100]];
@@ -371,7 +375,7 @@ function render() {
   $('closed').hidden = S.open; $('win').hidden = !S.open; $('win').className = S.side ? '' : 'noside';
   $('hint').textContent = S.share === 'wait' ? 'The computer has restarted. Sharing starts again when you open VS Code.' : active() ? 'VS Code is closed and sharing continues. Click the vorqify icon near the clock to pause or stop it.' : 'VS Code is closed. The GPU is not being used.';
   put('actv', mark('currentColor')); $('actv').setAttribute('aria-pressed', S.side);
-  put('head', head()); const key = S.tab + S.signed + S.agreed + S.share + S.step + S.msgs.length;
+  put('head', head()); const key = S.tab + S.signed + S.agreed + S.share + S.offered + S.msgs.length;
   const stuck = $('body').scrollHeight - $('body').scrollTop - $('body').clientHeight < 80;
   if (put('body', body())) { if (S.signed && S.tab === 'ask' && S.msgs.length && (stuck || last.key !== key)) $('body').scrollTop = 1e6; else if (last.tab !== S.tab) $('body').scrollTop = 0; }
   last.key = key; last.tab = S.tab;
@@ -391,13 +395,14 @@ const ACT = {
   open() { S.open = true; if (S.share === 'wait') { S.side = true; if (S.signed) S.tab = 'share'; load(); } },
   opensharing() { ACT.open(); S.menu = false; S.side = true; S.tab = 'share'; },
   close() { S.open = false; if (active()) notify('VS Code is closed. Sharing continues.'); },
-  status() { S.side = true; if (S.signed) S.tab = 'share'; },
+  status() { S.side = true; if (S.signed && !offering()) S.tab = 'share'; },
   tab(v) { S.tab = v; S.warn = ''; }, agree() { S.agreed = true; }, sample(v) { send(v); }, file(v) { S.file = v; },
   unfile(v) { S.files = S.files.filter(f => f !== v); }, addfile() { S.files = ['durations.py']; },
   cancel() { chatRun++; S.thinking = false; S.draft = S.msgs.pop().q; },
   accept() { decide(true); }, reject() { decide(false); },
-  switch() { if (S.share === 'off') { S.share = 'setup'; S.step = 1; runChecks(); } else if (S.share === 'setup') { shareRun++; S.share = 'off'; } else if (S.share !== 'leave') stop(); },
-  limits() { S.step = 2; }, download() { S.prog = 0; if (!S.credits && !S.hours) { S.today = 0; } download(); },
+  switch() { if (S.share === 'off') { S.share = 'setup'; runChecks(); } else if (S.share === 'setup') { shareRun++; S.share = 'off'; } else if (S.share !== 'leave') stop(); },
+  offer() { S.offered = true; S.tab = 'share'; ACT.switch(); }, notnow() { S.offered = true; S.tab = 'ask'; },
+  download() { S.prog = 0; if (!S.credits && !S.hours) { S.today = 0; } download(); },
   pause() { pause('user'); }, pausehour() { pause('hour'); }, stop() { stop(); },
   resume() { S.menu = false; shareRun++; S.prog < 100 ? download() : load(); }, retry() { ACT.resume(); },
   settings() { S.settings = !S.settings; }
@@ -412,10 +417,11 @@ function event(e) {
 }
 function jump(v) {
   ACT.reset(); if (!JUMPS[v] || v === 'start') return;
-  Object.assign(S, {signed:true, agreed:true});
-  const share = {tab:'share', share:'ready', prog:100, credits:1240, hours:86, today:46, up:31.4};
+  Object.assign(S, {signed:true}); if (v === 'offer') return;
+  Object.assign(S, {offered:true, agreed:true});
+  const share = {tab:'share', share:'ready', prog:100, credits:1240, hours:86, today:46};
   if (v === 'change') { S.msgs = [{q:SAMPLES[0].q, sent:['durations.py'], queue:0, a:SAMPLES[0].a, model:'Big and slower', cost:'1 free question', change:'fix', file:'durations.py'}]; S.pending = 'fix'; S.free = 19; }
-  if (['sharing','paused','problem','closed','setup'].includes(v) && !SYS[S.sys].ok) S.sys = 'ubuntu';
+  if (['sharing','paused','problem','closed','setup','offer'].includes(v) && !SYS[S.sys].ok) S.sys = 'ubuntu';
   if (v === 'setup') { S.tab = 'share'; ACT.switch(); }
   if (['sharing','closed'].includes(v)) { Object.assign(S, share); cycle(); }
   if (v === 'paused') Object.assign(S, share, {share:'paused', reason:'game'});
@@ -438,7 +444,6 @@ document.addEventListener('input', e => {
   const {id, value} = e.target;
   if (id === 'q') S.draft = value;                       // no redraw while typing
   if (id === 'power') { S.power = +value; $('pv').textContent = value + '%'; }
-  if (id === 'data') { S.data = +value; $('dv').textContent = value + ' GB a month'; }
   if (id === 'from' || id === 'to') S[id] = value;
 });
 document.addEventListener('change', e => {
@@ -452,9 +457,9 @@ document.addEventListener('change', e => {
 // Numbers grow while sharing. Only the numbers are redrawn, so buttons stay clickable.
 setInterval(() => {
   if (!on()) return;
-  if (S.share === 'work') { S.credits += 1; S.today += 1; S.up += 0.1; }
+  if (S.share === 'work') { S.credits += 1; S.today += 1; }
   S.hours += 1 / 3600;
-  const v = {credits:num(S.credits), today:num(S.today), hrs:num(S.hours), up:`${S.up.toFixed(1)} of ${S.data} GB`, temp:(S.share === 'work' ? 66 : 58) + ' °C'};
+  const v = {credits:num(S.credits), today:num(S.today), hrs:num(S.hours), temp:(S.share === 'work' ? 66 : 58) + ' °C'};
   for (const e of document.querySelectorAll('[data-live]')) e.textContent = v[e.dataset.live];
 }, 1000);
 addEventListener('hashchange', () => { jump(location.hash.slice(1)); render(); });
