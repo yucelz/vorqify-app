@@ -24,6 +24,9 @@ const DESKTOP_ANSWERS: Duration = Duration::from_secs(2);
 const BUSY: f64 = 25.0;
 /// For so many seconds. A short peak, like opening a window, does not count.
 const BUSY_SECONDS: u32 = 2;
+/// They draw the desktop itself. They can look busy when the card has slowed down to save
+/// power, and they do not need all of it.
+const DESKTOPS: [&str; 4] = ["Xorg", "Xwayland", "gnome-shell", "kwin_wayland"];
 const POWER: &str = "/sys/class/power_supply";
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -227,16 +230,23 @@ async fn follow_card(id: &str, busy: &watch::Sender<Option<Instant>>) -> Result<
         tokio::select! {
             line = lines.next_line() => {
                 let line = line?.context("the NVIDIA driver has stopped to tell us")?;
-                if let Some((process, share)) = columns.read(&line)
+                if let Some((process, share, name)) = columns.read(&line)
+                    && !DESKTOPS.contains(&name.as_str())
                     && !is_ours(process)
                 {
-                    others.insert(process, share);
+                    others.insert(process, (share, name));
                 }
             }
             _ = clock.tick() => {
-                let busy_now = others.values().sum::<f64>() > BUSY;
-                others.clear();
+                let busy_now = others.values().map(|(share, _)| share).sum::<f64>() > BUSY;
                 seconds = if busy_now { seconds + 1 } else { 0 };
+                if seconds == BUSY_SECONDS {
+                    // So that the owner can see why. This stays on this computer.
+                    for (share, name) in others.values().filter(|(share, _)| *share > 0.0) {
+                        eprintln!("{name} uses {share}% of the card");
+                    }
+                }
+                others.clear();
                 if seconds >= BUSY_SECONDS {
                     busy.send_replace(Some(Instant::now()));
                 }
@@ -257,15 +267,17 @@ fn is_ours(process: u32) -> bool {
 struct Columns {
     process: Option<usize>,
     share: Option<usize>,
+    name: Option<usize>,
 }
 
 impl Columns {
-    /// A program, and how much of the card's time it uses, in percent.
-    fn read(&mut self, line: &str) -> Option<(u32, f64)> {
+    /// A program, how much of the card's time it uses, in percent, and its name.
+    fn read(&mut self, line: &str) -> Option<(u32, f64, String)> {
         if let Some(names) = line.trim().strip_prefix('#') {
             let find = |name| names.split_whitespace().position(|n| n == name);
             if let (Some(process), Some(share)) = (find("pid"), find("sm")) {
                 (self.process, self.share) = (Some(process), Some(share));
+                self.name = find("command");
             }
             return None;
         }
@@ -273,7 +285,11 @@ impl Columns {
         let process = fields.get(self.process?)?.parse().ok()?;
         // "-" means that it does nothing.
         let share = fields.get(self.share?)?.parse().unwrap_or(0.0);
-        Some((process, share))
+        let name = self.name.and_then(|at| fields.get(at));
+        let name = name.map_or("Another program", |path| {
+            path.rsplit('/').next().unwrap_or(path)
+        });
+        Some((process, share, name.into()))
     }
 }
 
@@ -296,11 +312,11 @@ mod tests {
         let mut read = |line| columns.read(line);
         assert_eq!(
             read("    0       1234     G     50     1      -      -    game"),
-            Some((1234, 50.0))
+            Some((1234, 50.0, "game".into()))
         );
         assert_eq!(
             read("    0       1234     G      -      -      -      -    Xorg"),
-            Some((1234, 0.0))
+            Some((1234, 0.0, "Xorg".into()))
         );
         assert_eq!(
             read("    0          -     -      -      -      -      -    -"),

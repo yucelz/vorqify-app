@@ -106,7 +106,7 @@ def share(name, *options, remember=True, card=False, env=None):
             "--server-key", cluster.public_key(cluster.SERVER_KEY),
             "--maker-key", cluster.public_key(FOLDER / "maker-key"),
             "--data", FOLDER / name, "--listen", "127.0.0.1:0",
-            "--events", cluster.EVENTS,
+            "--events", cluster.EVENTS, "--idle-after", "5",
             *([] if card else ["--processor", "yes"]), *(options or ["--mode", "always"])], stdout=log, stderr=log, env=env)
     if remember:
         agents[name] = process
@@ -207,6 +207,7 @@ def test(report, model, small):
     share("c")
     for name in "bc":
         wait_for_computer(name)
+    wait_for_computer("a")   # it may have made room for another program on the card
     parts = {status(name)["model"]["part"] - 1: name for name in "abc"}
     check("three new computers take three different parts", len(parts) == 3)
 
