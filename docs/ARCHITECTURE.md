@@ -1,6 +1,6 @@
 # vorqify-app architecture
 
-Version 1.3, 27 December 2026. New in 1.3: registration with a user agreement (section 8.2), and a plan to lock the sharing program away from personal files (section 6.4). New in 1.2, after yucelz tried the [clickable screens](../prototype/screens/README.md): the extension asks about sharing right after sign-in, the warning before coding is one line, and there is no internet limit (sections 6 and 8). New in 1.1: members install only the VS Code extension. This version is for reading and approval before any app code is written.
+Version 1.4, 27 December 2026. New in 1.4: members register and log in on the vorqify website, with no invitations (section 8.2). New in 1.3: a plan to lock the sharing program away from personal files (section 6.4). New in 1.2, after yucelz tried the [clickable screens](../prototype/screens/README.md): the extension asks about sharing right after sign-in, the warning before coding is one line, and there is no internet limit (sections 6 and 8). New in 1.1: members install only the VS Code extension. This version is for reading and approval before any app code is written.
 
 - **Decided** means yucelz chose it.
 - **Measured** means we tested it ourselves.
@@ -39,7 +39,7 @@ The app checks the computer, downloads one part of a model, runs it, and passes 
 | A new path for each question, and recovery | A second computer that follows along, so that long conversations do not pause |
 | Up to 6 questions at once, with 16,000 tokens each | More at once, when tests show that it fits |
 | Pause, hours and a power limit | A separate installer, for people who do not use VS Code |
-| Invited members only | Open registration |
+| Normal registration on the website | Invitations, or anything else made only for the first members |
 | | Several words per trip, and reuse of text already read |
 
 The Mac runs development builds, because the engine supports Apple GPUs. That gives us two different real computers for free tests.
@@ -120,7 +120,7 @@ A **group** is the set of computers that run one model together. A model that fi
 | **Server link** | Keeps one connection to vorqify-server |
 | **Tray icon** | Shows that sharing is on, with *Pause* and *Stop*. Needed because VS Code may be closed |
 
-The **VS Code extension** is what the member sees: sign in, ask for code, settings, and what the GPU is doing. Its code is in a separate project, `vorqify-vscode`. This project builds the agent, and the extension carries a finished copy of it.
+The **VS Code extension** is what the member sees: register or log in, ask for code, settings, and what the GPU is doing. Its code is in a separate project, `vorqify-vscode`. This project builds the agent, and the extension carries a finished copy of it.
 
 ### The engine
 
@@ -288,6 +288,7 @@ The app does not show or log questions, but a member can change their own copy o
 | Danger | Protection |
 |---|---|
 | A stranger connects | Only approved keys are accepted, and all connections are encrypted |
+| Anyone can register, so a bad member can too | A new computer first gets test questions with known answers, and its work is checked more often (proposed). Accounts can be blocked |
 | A member sends broken data to crash or take over an engine | The router checks the type, size and order of each message first. The engine runs with as few permissions as each system allows |
 | Someone changes a model file | Every file's fingerprint is in a signed list |
 | Someone changes the app | The Marketplace signs the extension, and VS Code checks it. The agent checks our own signature on the engine. Our signing key is not kept on GitHub or on the server |
@@ -347,7 +348,7 @@ The plan: the agent and the engine give up access to everything except their own
 | Step | What happens |
 |---|---|
 | 1. The member installs the extension | It contains the small agent program. **Nothing runs on the GPU yet** |
-| 2. They sign in | The extension asks once, with a large **Share my GPU** button and a small *Not now* |
+| 2. They register or log in on the website | They come back to VS Code, and the extension asks once, with a large **Share my GPU** button and a small *Not now* |
 | 3. They press **Share my GPU** | The agent starts, checks the computer, and downloads the engine and one model part. They can code while it downloads |
 | Or they press *Not now* | They can use the coding model without sharing. A small reminder stays in the panel |
 | 4. They close VS Code | **Sharing continues.** The tray icon stays |
@@ -380,9 +381,17 @@ VS Code does not tell us when someone only switches the extension off. So the ex
 
 ### 8.2 Joining
 
-**Registration comes first,** before coding or sharing (proposed):
+**An account comes first,** before coding or sharing. **Decided:** the extension has *Register* and *Log in*, and both open the vorqify website. There are no invitations and no special steps for the first members.
 
-- The invitation code, then the account.
+1. The extension opens the website in the browser. The member registers or logs in there, so the extension never sees the password.
+2. The website sends the browser back to VS Code with a code that works once and only for a short time. VS Code lets an extension [receive such links](https://code.visualstudio.com/api/references/vscode-api).
+3. The extension swaps the code for a login key and keeps it in VS Code's secret storage. An extra secret from step 1 must match, so a stolen code is useless.
+4. If the browser cannot open VS Code, the website shows the code to copy (proposed).
+
+The website is part of `vorqify-server`. It also handles email confirmation and forgotten passwords. Its address is not chosen yet.
+
+**On the registration page:**
+
 - One required checkbox for the **user agreement** and the **privacy notice**. Each opens in a pop-up. The server records which version was accepted and when, and asks again if the terms change in an important way.
 - A lawyer must write or check both texts before the first members join.
 
@@ -471,7 +480,7 @@ Until the real server exists, a small stand-in inside this project's tests plays
 | Microsoft's signing service | About $10 a month | Individuals only in the USA and Canada |
 | Normal certificate | About $150 to $300 a year | Available everywhere |
 
-The first invited members can start without a signature if the test goes well. **We need one before the public launch.**
+The first members can start without a signature if the test goes well. **We need one before the public launch.**
 
 **The Marketplace** [scans every version, runs it in a test computer and watches for unusual behaviour](https://code.visualstudio.com/docs/configure/extensions/extension-runtime-security). If it blocks an extension as harmful, VS Code removes it from every computer. To lower that risk, sharing is off at first, the description says clearly what the program does, the tray icon is always visible, and the code is public. The first members can also install the extension from a file.
 
@@ -510,7 +519,7 @@ Each step ends with something we can see working.
 | **4. Agent** | Checks, downloads, engine start and stop, pause and limits, from the command line | A new computer joins with one command, on Linux and Windows |
 | **5. GPU test** | The 80B on 6 rented GPUs with our router, two copies of each part | Answers continue after losing any part except the first, with a pause under 10 seconds at 1,500 tokens |
 | **6. Extension and Windows** | The sharing part of the extension, tray icon, updates and uninstall. The code chat is built in `vorqify-vscode` | One install works on Ubuntu and on a real Windows computer with an NVIDIA card |
-| **7. First members** | Link to the real vorqify-server | About 10 invited members run it for two weeks |
+| **7. First members** | Link to the real vorqify-server | About 10 members run it for two weeks |
 
 **Steps 5 and possibly 6 cost money,** and each needs its own yes. If step 1 shows that splitting does not work on Windows, we stop and decide together: help fix the engine, or release Linux first.
 
@@ -544,7 +553,7 @@ vorqify-app/
 | 8 | After a restart | Sharing starts again when VS Code is opened |
 | 9 | Extension gone or switched off | The agent stops after 7 days without it |
 | 10 | Personal files | The system blocks the sharing program from them wherever our tests show it works |
-| 11 | Registration | Invitation, account, and one checkbox for the agreement and privacy notice |
+| 11 | Agreement | One checkbox on the registration page for the user agreement and privacy notice |
 
 Approving this document means yes to all eleven, unless you say otherwise. It does not approve any spending.
 
