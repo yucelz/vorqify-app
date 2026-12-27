@@ -1,0 +1,347 @@
+//! The owner comes first: decides when this computer may share.
+//!
+//! It looks twice a second whether the owner uses the computer, and once a second
+//! whether another program works on the card. After any of that, the computer must be
+//! left alone for a few minutes before it shares again.
+
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+use std::process::Stdio;
+use std::time::{Duration, Instant};
+
+use anyhow::{Context, Result};
+use serde::{Deserialize, Serialize};
+use tokio::io::{AsyncBufReadExt, BufReader};
+use tokio::process::Command;
+use tokio::sync::watch;
+use tokio::time::{sleep, timeout};
+
+/// Share after this long without keyboard, mouse, or other programs on the card.
+pub const IDLE_AFTER: Duration = Duration::from_secs(300);
+const LOOK_EVERY: Duration = Duration::from_millis(500);
+const DESKTOP_ANSWERS: Duration = Duration::from_secs(2);
+/// Another program that uses more of the card than this, in percent, needs it.
+const BUSY: f64 = 25.0;
+/// For so many seconds. A short peak, like opening a window, does not count.
+const BUSY_SECONDS: u32 = 2;
+const POWER: &str = "/sys/class/power_supply";
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Mode {
+    /// Share when nobody uses the computer.
+    #[default]
+    Idle,
+    Always,
+}
+
+/// Why this computer does not share now.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Pause {
+    /// The owner pressed *Pause*.
+    Asked,
+    /// A game, or another program that works on the card.
+    CardInUse,
+    Battery,
+    /// The owner uses the computer.
+    InUse,
+    /// This desktop does not tell us whether somebody uses it.
+    Unknown,
+}
+
+impl Pause {
+    /// While the owner only uses the computer, we can still download, and test the
+    /// speed for a minute after they have pressed *Share my GPU*.
+    pub fn stops_everything(self) -> bool {
+        matches!(self, Self::Asked | Self::CardInUse | Self::Battery)
+    }
+
+    pub fn message(self) -> &'static str {
+        match self {
+            Self::Asked => "paused by you",
+            Self::CardInUse => "another program is using the card",
+            Self::Battery => "the computer runs on battery",
+            Self::InUse => "starts when you are not using this computer",
+            Self::Unknown => {
+                "cannot see whether you are using this computer. To share now, choose Always"
+            }
+        }
+    }
+}
+
+/// What the owner has chosen.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Choice {
+    pub mode: Mode,
+    /// Forgotten when the agent ends.
+    #[serde(skip)]
+    pub paused: bool,
+}
+
+impl Choice {
+    pub fn load(folder: &Path) -> Self {
+        let data = std::fs::read(file(folder)).ok();
+        let choice = data.and_then(|data| serde_json::from_slice(&data).ok());
+        choice.unwrap_or_default()
+    }
+
+    pub fn save(self, folder: &Path) -> Result<()> {
+        let new = folder.join("choice.new");
+        std::fs::write(&new, serde_json::to_vec(&self)?)?;
+        std::fs::rename(new, file(folder))?;
+        Ok(())
+    }
+}
+
+fn file(folder: &Path) -> PathBuf {
+    folder.join("choice.json")
+}
+
+/// Keep `pause` up to date, for ever. `card` is the card we use, if any.
+pub async fn watch(
+    mut choice: watch::Receiver<Choice>,
+    card: watch::Receiver<Option<String>>,
+    idle_after: Duration,
+    pause: watch::Sender<Option<Pause>>,
+) {
+    let busy = watch::Sender::new(None);
+    let look = async {
+        let mut desktop = Desktop::default();
+        loop {
+            let now = *choice.borrow_and_update();
+            let recently = |at: &Instant| at.elapsed() < idle_after;
+            let new = if now.paused {
+                Some(Pause::Asked)
+            } else if busy.borrow().as_ref().is_some_and(recently) {
+                Some(Pause::CardInUse)
+            } else if on_battery(Path::new(POWER)) {
+                Some(Pause::Battery)
+            } else if now.mode == Mode::Always {
+                None
+            } else {
+                match desktop.idle_time().await {
+                    Some(time) if time >= idle_after => None,
+                    Some(_) => Some(Pause::InUse),
+                    None => Some(Pause::Unknown),
+                }
+            };
+            pause.send_if_modified(|old| std::mem::replace(old, new) != new);
+            tokio::select! {
+                () = sleep(LOOK_EVERY) => {}
+                Ok(()) = choice.changed() => {}
+            }
+        }
+    };
+    tokio::join!(look, watch_card(card, &busy));
+}
+
+/// The connection to the desktop of the owner.
+#[derive(Default)]
+struct Desktop(Option<zbus::Connection>);
+
+impl Desktop {
+    /// How long nobody has touched keyboard or mouse. So far only for GNOME, the
+    /// normal desktop of Ubuntu.
+    async fn idle_time(&mut self) -> Option<Duration> {
+        let time = timeout(DESKTOP_ANSWERS, self.ask()).await;
+        let time = time.ok().and_then(Result::ok);
+        if time.is_none() {
+            self.0 = None; // the owner may have logged in again
+        }
+        time
+    }
+
+    async fn ask(&mut self) -> Result<Duration> {
+        let connection = match &self.0 {
+            Some(connection) => connection,
+            None => self.0.insert(zbus::Connection::session().await?),
+        };
+        let answer = connection
+            .call_method(
+                Some("org.gnome.Mutter.IdleMonitor"),
+                "/org/gnome/Mutter/IdleMonitor/Core",
+                Some("org.gnome.Mutter.IdleMonitor"),
+                "GetIdletime",
+                &(),
+            )
+            .await?;
+        Ok(Duration::from_millis(answer.body().deserialize()?))
+    }
+}
+
+/// A laptop without its power supply.
+fn on_battery(folder: &Path) -> bool {
+    let Ok(entries) = std::fs::read_dir(folder) else {
+        return false;
+    };
+    let (mut battery, mut power) = (false, false);
+    for entry in entries.flatten() {
+        let read = |name| std::fs::read_to_string(entry.path().join(name)).unwrap_or_default();
+        match read("type").trim() {
+            // The battery of a mouse or keyboard says "Device".
+            "Battery" if read("scope").trim() != "Device" => {
+                battery |= read("status").trim() == "Discharging";
+            }
+            "Mains" | "USB" => power |= read("online").trim() == "1",
+            _ => {}
+        }
+    }
+    battery && !power
+}
+
+/// Write down when another program last worked on our card.
+async fn watch_card(
+    mut card: watch::Receiver<Option<String>>,
+    busy: &watch::Sender<Option<Instant>>,
+) {
+    let mut reported = false;
+    loop {
+        let Ok(id) = card.wait_for(Option::is_some).await.map(|id| id.clone()) else {
+            return std::future::pending().await;
+        };
+        if let Err(error) = follow_card(&id.unwrap_or_default(), busy).await
+            && !reported
+        {
+            eprintln!("Cannot see whether other programs use the card: {error:#}");
+            reported = true;
+        }
+        sleep(Duration::from_secs(10)).await;
+    }
+}
+
+async fn follow_card(id: &str, busy: &watch::Sender<Option<Instant>>) -> Result<()> {
+    let mut monitor = Command::new("nvidia-smi")
+        .args(["pmon", "-s", "u", "-d", "1", "-i", id])
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .kill_on_drop(true)
+        .spawn()?;
+    let output = monitor.stdout.take().context("no output")?;
+    let mut lines = BufReader::new(output).lines();
+    let mut columns = Columns::default();
+    let mut clock = tokio::time::interval(Duration::from_secs(1));
+    let (mut others, mut seconds) = (BTreeMap::new(), 0);
+    loop {
+        tokio::select! {
+            line = lines.next_line() => {
+                let line = line?.context("the NVIDIA driver has stopped to tell us")?;
+                if let Some((process, share)) = columns.read(&line)
+                    && !is_ours(process)
+                {
+                    others.insert(process, share);
+                }
+            }
+            _ = clock.tick() => {
+                let busy_now = others.values().sum::<f64>() > BUSY;
+                others.clear();
+                seconds = if busy_now { seconds + 1 } else { 0 };
+                if seconds >= BUSY_SECONDS {
+                    busy.send_replace(Some(Instant::now()));
+                }
+            }
+        }
+    }
+}
+
+/// Every engine that vorqify runs has our folder of engines in its path.
+fn is_ours(process: u32) -> bool {
+    let program = std::fs::read_link(format!("/proc/{process}/exe"));
+    program.is_ok_and(|p| p.ends_with(crate::engine::PROGRAM))
+}
+
+/// Where to find what in the table of `nvidia-smi pmon`. It has a line for each
+/// program, every second. The columns differ between versions of the driver.
+#[derive(Default)]
+struct Columns {
+    process: Option<usize>,
+    share: Option<usize>,
+}
+
+impl Columns {
+    /// A program, and how much of the card's time it uses, in percent.
+    fn read(&mut self, line: &str) -> Option<(u32, f64)> {
+        if let Some(names) = line.trim().strip_prefix('#') {
+            let find = |name| names.split_whitespace().position(|n| n == name);
+            if let (Some(process), Some(share)) = (find("pid"), find("sm")) {
+                (self.process, self.share) = (Some(process), Some(share));
+            }
+            return None;
+        }
+        let fields: Vec<&str> = line.split_whitespace().collect();
+        let process = fields.get(self.process?)?.parse().ok()?;
+        // "-" means that it does nothing.
+        let share = fields.get(self.share?)?.parse().unwrap_or(0.0);
+        Some((process, share))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_table_of_the_driver_is_understood() {
+        let mut columns = Columns::default();
+        assert_eq!(columns.read("    0    1234     G    50     1"), None);
+        assert_eq!(
+            columns.read("# gpu         pid   type     sm    mem    enc    dec    command"),
+            None
+        );
+        assert_eq!(
+            columns.read("# Idx           #    C/G      %      %      %      %    name"),
+            None
+        );
+        let mut read = |line| columns.read(line);
+        assert_eq!(
+            read("    0       1234     G     50     1      -      -    game"),
+            Some((1234, 50.0))
+        );
+        assert_eq!(
+            read("    0       1234     G      -      -      -      -    Xorg"),
+            Some((1234, 0.0))
+        );
+        assert_eq!(
+            read("    0          -     -      -      -      -      -    -"),
+            None
+        );
+    }
+
+    #[test]
+    fn a_laptop_without_power_is_noticed() {
+        let folder = std::env::temp_dir().join(format!("vorqify-power-{}", std::process::id()));
+        let write = |device: &str, name: &str, text: &str| {
+            std::fs::create_dir_all(folder.join(device)).unwrap();
+            std::fs::write(folder.join(device).join(name), format!("{text}\n")).unwrap();
+        };
+        assert!(!on_battery(&folder)); // a desktop computer
+        write("mouse", "type", "Battery");
+        write("mouse", "scope", "Device");
+        write("mouse", "status", "Discharging");
+        assert!(!on_battery(&folder));
+        write("BAT0", "type", "Battery");
+        write("BAT0", "status", "Discharging");
+        write("AC", "type", "Mains");
+        write("AC", "online", "0");
+        assert!(on_battery(&folder));
+        write("AC", "online", "1");
+        assert!(!on_battery(&folder));
+        std::fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
+    fn the_choice_is_remembered_but_not_the_pause() {
+        let folder = std::env::temp_dir().join(format!("vorqify-choice-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        assert_eq!(Choice::load(&folder).mode, Mode::Idle);
+        let choice = Choice {
+            mode: Mode::Always,
+            paused: true,
+        };
+        choice.save(&folder).unwrap();
+        let loaded = Choice::load(&folder);
+        assert_eq!((loaded.mode, loaded.paused), (Mode::Always, false));
+        std::fs::remove_dir_all(folder).unwrap();
+    }
+}

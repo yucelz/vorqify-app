@@ -17,15 +17,17 @@ use std::time::{Duration, Instant, SystemTime};
 use anyhow::{Context, Result, bail};
 use reqwest::Url;
 use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value};
 use tokio::sync::watch;
 use tokio::time::{sleep, timeout};
 use vorqify_network::members::seconds;
 use vorqify_network::orders::{Computer, Description, REPORT_EVERY, Report, Speed, State, Task};
 use vorqify_network::{PublicKey, SecretKey, load_or_create_key};
 
-use crate::control::{self, Holding, Progress, Shown};
+use crate::control::{self, Holding, Progress, Shown, Wishes};
 use crate::engine::{self, Device, Engine, Ports};
 use crate::files::Files;
+use crate::owner::{self, Choice, Mode, Pause};
 use crate::router::{self, Options, ThisComputer};
 use crate::server::{self, Server};
 
@@ -55,6 +57,10 @@ pub struct Sharing {
     pub listen: Option<SocketAddr>,
     /// Compute on the processor, for tests on computers without a card.
     pub processor: bool,
+    /// Change the choice of the owner. Without it, the last one counts.
+    pub mode: Option<Mode>,
+    /// How long nobody must have used the computer.
+    pub idle_after: Duration,
     /// Write down what the router does, for tests.
     pub events: Option<PathBuf>,
 }
@@ -68,6 +74,17 @@ struct SpeedTest {
     speed: Speed,
 }
 
+/// Our part, with everything it needs.
+struct Place {
+    member: String,
+    number: usize,
+    /// The fingerprint of the model's description.
+    model: String,
+    settings: Map<String, Value>,
+    program: PathBuf,
+    file: PathBuf,
+}
+
 /// What the parts of this program tell each other.
 struct Agent {
     sharing: Sharing,
@@ -75,6 +92,10 @@ struct Agent {
     key: SecretKey,
     key_file: PathBuf,
     shown: watch::Sender<Shown>,
+    pause: watch::Receiver<Option<Pause>>,
+    choice: watch::Receiver<Choice>,
+    /// The card we use, once we know it.
+    card: watch::Sender<Option<String>>,
     addresses: watch::Sender<Vec<SocketAddr>>,
     orders: watch::Receiver<Option<Task>>,
 }
@@ -96,7 +117,27 @@ pub async fn run(sharing: Sharing) -> Result<()> {
         version: env!("CARGO_PKG_VERSION"),
         ..Shown::default()
     });
-    control::serve(&sharing.folder, watching.clone(), stop.clone())?;
+    let mut choice = Choice::load(&sharing.folder);
+    if let Some(mode) = sharing.mode {
+        choice.mode = mode;
+        choice.save(&sharing.folder)?;
+    }
+    let choice = watch::Sender::new(choice);
+    let wishes = Wishes {
+        folder: sharing.folder.clone(),
+        stop: stop.clone(),
+        choice: choice.clone(),
+    };
+    control::serve(watching.clone(), wishes)?;
+    // Before we know better, the owner is using it.
+    let pause = watch::Sender::new(Some(Pause::InUse));
+    let card = watch::Sender::new(None);
+    tokio::spawn(owner::watch(
+        choice.subscribe(),
+        card.subscribe(),
+        sharing.idle_after,
+        pause.clone(),
+    ));
     tokio::spawn(async move {
         router::stop_signal().await;
         stop.send_replace(true);
@@ -113,12 +154,16 @@ pub async fn run(sharing: Sharing) -> Result<()> {
         key_file,
         sharing,
         shown,
+        pause: pause.subscribe(),
+        choice: choice.subscribe(),
+        card,
         addresses: watch::Sender::new(Vec::new()),
         orders,
     };
     tokio::select! {
         () = agent.report(orders_in) => {}
         () = agent.work(stopped) => {}
+        () = agent.show_mode() => {}
     }
     agent.show(|s| {
         s.state = State::Off;
@@ -190,8 +235,50 @@ impl Agent {
         self.show(|s| {
             s.state = state;
             s.message = message.into();
+            s.pause = None;
             s.download = None;
         });
+    }
+
+    fn show_pause(&self, pause: Pause) {
+        self.show_state(State::Paused, pause.message());
+        self.show(|s| {
+            s.pause = Some(pause);
+            (s.questions, s.connected, s.answers_at) = (0, 0, None);
+        });
+    }
+
+    async fn show_mode(&self) {
+        let mut choice = self.choice.clone();
+        loop {
+            let mode = choice.borrow_and_update().mode;
+            self.show(|s| s.mode = mode);
+            if choice.changed().await.is_err() {
+                std::future::pending().await
+            }
+        }
+    }
+
+    /// Wait until there is no reason to pause, except those that `allowed` names.
+    async fn may_go_on(&self, allowed: impl Fn(Pause) -> bool) {
+        let mut pause = self.pause.clone();
+        loop {
+            match *pause.borrow_and_update() {
+                Some(reason) if !allowed(reason) => self.show_pause(reason),
+                _ => return,
+            }
+            if pause.changed().await.is_err() {
+                std::future::pending().await
+            }
+        }
+    }
+
+    /// Wait until there is a reason to pause.
+    async fn must_pause(&self, matters: impl Fn(Pause) -> bool) {
+        let mut pause = self.pause.clone();
+        if pause.wait_for(|p| p.is_some_and(&matters)).await.is_err() {
+            std::future::pending().await
+        }
     }
 
     async fn send_report(&self) -> Result<Task> {
@@ -255,6 +342,10 @@ impl Agent {
         let mut retry = FIRST_RETRY;
         let mut device = None;
         loop {
+            tokio::select! {
+                () = self.may_go_on(|p| !p.stops_everything()) => {}
+                () = is_true(&mut stopped) => return,
+            }
             let order = orders.borrow_and_update().clone();
             let started = Instant::now();
             // Everything that is running stops cleanly when this becomes true.
@@ -264,6 +355,7 @@ impl Agent {
                 let result = tokio::select! {
                     result = &mut work => Some(result),
                     () = is_true(&mut stopped) => None,
+                    () = self.must_pause(Pause::stops_everything) => None,
                     Ok(()) = orders.changed() => None,
                 };
                 if result.is_none() {
@@ -306,6 +398,10 @@ impl Agent {
             let check = crate::computer::check(self.sharing.processor, &self.sharing.folder);
             let (mut found, its_device) = check.await?;
             found.speed = computer.and_then(|c| c.speed);
+            self.card.send_replace(match &its_device {
+                Device::Card(id) => Some(id.clone()),
+                Device::Processor => None,
+            });
             *device = Some(its_device);
             self.show(|s| s.computer = Some(found));
             return Ok(());
@@ -444,6 +540,41 @@ impl Agent {
             () = is_true(&mut over) => return Ok(()),
         };
 
+        let place = Place {
+            member,
+            number,
+            model: from.sha256.clone(),
+            settings,
+            program,
+            file,
+        };
+        loop {
+            tokio::select! {
+                () = self.may_go_on(|_| false) => {}
+                () = is_true(&mut over) => return Ok(()),
+            }
+            let (stop, stopped) = watch::channel(false);
+            let mut work = std::pin::pin!(self.serve(&place, device, stopped));
+            let leave = tokio::select! {
+                result = &mut work => return result,
+                () = is_true(&mut over) => true,
+                () = self.must_pause(|_| true) => false,
+            };
+            stop.send_replace(true);
+            work.await?;
+            if leave {
+                return Ok(());
+            }
+        }
+    }
+
+    /// Run the engine and the router until `over`.
+    async fn serve(
+        &self,
+        place: &Place,
+        device: &Device,
+        mut over: watch::Receiver<bool>,
+    ) -> Result<()> {
         // The router comes first, because the engine of the first part looks for it.
         self.show_state(State::Loading, "");
         let ports = Ports::free()?;
@@ -451,7 +582,7 @@ impl Agent {
         let options = Options {
             group: None,
             config: ThisComputer {
-                member,
+                member: place.member.clone(),
                 key: self.key_file.clone(),
                 saved_data: self.sharing.folder.join("questions"),
                 server: Some(Server {
@@ -462,7 +593,7 @@ impl Agent {
                 engine: ports.engine,
                 engine_out: ports.out,
                 status: None,
-                model: Some(from.sha256.clone()),
+                model: Some(place.model.clone()),
                 work_ms: None,
                 upload_mbps: None,
                 test_delay_ms: 0.0,
@@ -478,11 +609,18 @@ impl Agent {
         let engine = async {
             // It must be there before the engine asks for it.
             watched.wait_for(|s| s.list > 0).await?;
-            let mut engine = Engine::start_part(&program, &file, &settings, device, ports, folder)?;
+            let mut engine = Engine::start_part(
+                &place.program,
+                &place.file,
+                &place.settings,
+                device,
+                ports,
+                folder,
+            )?;
             let work = async {
                 engine.loaded().await?;
                 self.show_state(State::Ready, "");
-                if number == 0 {
+                if place.number == 0 {
                     self.show(|s| s.answers_at = Some(format!("http://{}", ports.answers)));
                 }
                 let status = engine.ended().await?;

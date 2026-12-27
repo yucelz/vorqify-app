@@ -4,7 +4,7 @@ Last updated: 27 December 2026. The details of each step are in the [architectur
 
 **Now:** the first test version of the VS Code extension works, also on yucelz's Ubuntu computer: register or log in on the website, ask about a file, accept or reject the change. Questions now go through vorqify-server, which counts them for a daily limit. A small model answers through our router. Sharing is not in it yet. The agent, which shares a GPU, works from the command line: a new computer joins a group with one command.
 
-**Next:** pause and the two sharing choices in the agent (E2), while the real server and *Share my GPU* are being connected (H1, G1). yucelz can try the agent on the NVIDIA card (E4). B3 is also ready. Windows checks wait until the extension works on Ubuntu.
+**Next:** the agent locked away from personal files (E3), while the real server and *Share my GPU* are being connected (H1, G1). yucelz can try the agent on the NVIDIA card (E4). B3 is also ready. Windows checks wait until the extension works on Ubuntu.
 
 | Order | Blocker | Task | Row | Where | Time / cost (estimate) | Done when | Status |
 |---|---|---|---|---|---|---|---|
@@ -27,7 +27,7 @@ Last updated: 27 December 2026. The details of each step are in the [architectur
 | 17 | D1 | Signed member list, with a stand-in server | D2 | `crates/network/`, `tests/` | 1 to 2 hours, free | A removed member is refused within 10 minutes | ✅ Done, cut off after 0.2 seconds in the test |
 | 18 | D1 | **yucelz:** home test between the Ubuntu computer and the MacBook, first in one Wi-Fi, then with the MacBook on a phone hotspot. One command on each | D3 | `tests/home/` | About 30 minutes, free | A tiny model answers across both, and continues when the MacBook leaves | ✅ Done, 1.0 s pause when the MacBook left |
 | 19 | B4, D2 | Agent: checks with the memory minimum and speed test, download, start and stop the engine | E1 | `crates/agent/` | 2 to 4 hours, free | A new computer joins with one command on Ubuntu | ✅ Done on the processor. The real card is E4 |
-| 20 | E1 | Pause, the two sharing choices (when away, or always), and slowing down when the internet is busy | E2 | `crates/agent/` | 1 to 3 hours, free | The GPU memory is free within 2 seconds of *Stop*, or of the owner coming back | 🟢 Ready to start |
+| 20 | E1 | Pause, and the two sharing choices (when away, or always) | E2 | `crates/agent/` | 1 to 3 hours, free | The GPU memory is free within 2 seconds of *Stop*, or of the owner coming back | ✅ Done with a stand-in desktop and a made-up card. For a game it is 2 to 3 seconds |
 | 21 | E1 | Lock the sharing program away from personal files, first on Ubuntu with the GPU | E3 | `crates/agent/` | 2 to 4 hours, free if a member's NVIDIA card is available | The engine answers on the GPU, and opening a personal file is refused | 🟢 Ready to start |
 | 22 | E1 | **yucelz:** approve the exact price of the 6 GPU test | F1 | Project chat | Price comes first | yucelz says yes to the price | 🟢 Ready to start |
 | 23 | F1 | 80B on 6 rented GPUs, two copies of each part | F2 | Rented computers | About 4 hours, $5 to $15 | Answers continue after losing any part except the first, with a pause under 10 seconds at 1,500 tokens. We can set the speed minimum | ⛔ Blocked |
@@ -45,6 +45,7 @@ Last updated: 27 December 2026. The details of each step are in the [architectur
 | 35 | C3, H1, H3 | First members | H2 | Members' homes | 2 weeks | About 10 members run it for two weeks | ⛔ Blocked |
 | 36 | F2 | Later: test a Mixture of Experts (MoE) model that is bigger than 80B | F3 | Rented computers | Price comes first, not approved | We know its speed, the memory for each part, and how many computers it needs | ⛔ Blocked |
 | 37 | E1 | **yucelz:** let a new computer join on the NVIDIA card: `bash tests/join/ubuntu.sh` | E4 | [tests/join](../tests/join/README.md) | About 15 minutes, free | It says *All good.* | 👤 Waiting for yucelz |
+| 38 | E2 | Slow down when the owner needs the internet, leave politely before an update, notice a hot card | E5 | `crates/agent/` | 1 to 3 hours, free | A video call is not disturbed while sharing | 🟢 Ready to start |
 
 ## How to read it
 

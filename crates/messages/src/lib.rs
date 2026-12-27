@@ -12,7 +12,7 @@
 //!
 //! A computer must be in the list as soon as it reports the state `loading`, because
 //! its router gets the list before the engine starts. It leaves the list with
-//! `problem`, `off`, or when it reports nothing for about 30 seconds.
+//! `paused`, `problem`, `off`, or when it reports nothing for about 30 seconds.
 //! `crates/network/examples/member_server.rs` is a small server that does all this.
 
 pub mod members;

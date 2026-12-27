@@ -18,6 +18,7 @@ At the end it says **All good.** If not, please send me the output. The download
 
     vorqify-agent share --server URL --server-key KEY --maker-key KEY
     vorqify-agent status
+    vorqify-agent pause      # also: resume, idle, always
     vorqify-agent stop
 
 Members will never type this. The VS Code extension starts and stops the agent.

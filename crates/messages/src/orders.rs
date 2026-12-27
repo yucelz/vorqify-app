@@ -54,6 +54,8 @@ pub enum State {
     /// From here on, it must be in the list of members.
     Loading,
     Ready,
+    /// Its owner uses it, or has pressed *Pause*. It keeps its files and its order.
+    Paused,
     /// Something is wrong. It tries again by itself.
     Problem,
     /// It has left the group.

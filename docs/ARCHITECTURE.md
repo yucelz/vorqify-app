@@ -1,6 +1,6 @@
 # vorqify-app architecture
 
-Version 1.18, 27 December 2026. New in 1.18: the agent exists, and a new computer joins a group with one command (sections 8.2, 9, 10, 12 and 14). A note about bigger models with Mixture of Experts (section 13). New in 1.17: questions from VS Code go through vorqify-server, which counts them (section 12). New in 1.16: a computer downloads only its own part of a model, and we do not have to publish model files (sections 8.2, 12 and 14). New in 1.15: saved data is in encrypted files, not in memory (sections 5.5 and 14). New in 1.14: the first test version of the extension, with login and code chat (sections 8.2 and 12). New in 1.13: the server's signed list of members (sections 6.2, 9 and 14). New in 1.12: a model answered across two real computers (section 14). New in 1.11: connections between computers are encrypted, and each computer has its own key (sections 6.2, 7 and 14). New in 1.10: the router exists in Rust and passed its tests (sections 5, 12 and 14), and the Mac has an Intel processor (sections 2 and 11). New in 1.9: results of losing parts on a real GPU (section 14). New in 1.8: the engine version is chosen, and Windows checks move to step 6 (sections 4, 11, 12 and 14). New in 1.7: the extension's code is in this project, and the website gets its own project (section 12). New in 1.6: two simple sharing choices instead of a power limit and hours, a minimum for sharing, and credits only for work done (section 8.5). New in 1.5: internet addresses are never shown, members and computers have random IDs (section 6.4), and members who do not share have a free daily limit (section 8.1). New in 1.4: members register and log in on the vorqify website, with no invitations (section 8.2). New in 1.3: a plan to lock the sharing program away from personal files (section 6.4). New in 1.2, after yucelz tried the [clickable screens](../prototype/screens/README.md): the extension asks about sharing right after sign-in, the warning before coding is one line, and there is no internet limit (sections 6 and 8). New in 1.1: members install only the VS Code extension. This version is for reading and approval before any app code is written.
+Version 1.19, 27 December 2026. New in 1.19: the agent has the two sharing choices and pause (sections 8.4 and 14). New in 1.18: the agent exists, and a new computer joins a group with one command (sections 8.2, 9, 10, 12 and 14). A note about bigger models with Mixture of Experts (section 13). New in 1.17: questions from VS Code go through vorqify-server, which counts them (section 12). New in 1.16: a computer downloads only its own part of a model, and we do not have to publish model files (sections 8.2, 12 and 14). New in 1.15: saved data is in encrypted files, not in memory (sections 5.5 and 14). New in 1.14: the first test version of the extension, with login and code chat (sections 8.2 and 12). New in 1.13: the server's signed list of members (sections 6.2, 9 and 14). New in 1.12: a model answered across two real computers (section 14). New in 1.11: connections between computers are encrypted, and each computer has its own key (sections 6.2, 7 and 14). New in 1.10: the router exists in Rust and passed its tests (sections 5, 12 and 14), and the Mac has an Intel processor (sections 2 and 11). New in 1.9: results of losing parts on a real GPU (section 14). New in 1.8: the engine version is chosen, and Windows checks move to step 6 (sections 4, 11, 12 and 14). New in 1.7: the extension's code is in this project, and the website gets its own project (section 12). New in 1.6: two simple sharing choices instead of a power limit and hours, a minimum for sharing, and credits only for work done (section 8.5). New in 1.5: internet addresses are never shown, members and computers have random IDs (section 6.4), and members who do not share have a free daily limit (section 8.1). New in 1.4: members register and log in on the vorqify website, with no invitations (section 8.2). New in 1.3: a plan to lock the sharing program away from personal files (section 6.4). New in 1.2, after yucelz tried the [clickable screens](../prototype/screens/README.md): the extension asks about sharing right after sign-in, the warning before coding is one line, and there is no internet limit (sections 6 and 8). New in 1.1: members install only the VS Code extension. This version is for reading and approval before any app code is written.
 
 - **Decided** means yucelz chose it.
 - **Measured** means we tested it ourselves.
@@ -460,6 +460,15 @@ We publish only a small description of the model: which pieces each part needs, 
 | **The owner comes back**, with the normal choice | Works like *Stop now* | Goal: 2 seconds |
 | **Back again** | Waits until the GPU is free for 5 minutes, then loads the part from disk | Depends on the disk |
 
+**Built so far, on Linux:** *Stop*, *Pause*, both sharing choices, and stopping for other programs on the card and on battery. The code is in `crates/agent/src/owner.rs`.
+
+- **Is somebody there?** The agent asks the desktop twice a second how long nobody has touched keyboard or mouse. This works with GNOME, the normal desktop of Ubuntu. On other desktops it cannot see this, so it shares only with *Always*, and says why.
+- **Is the card needed?** The NVIDIA driver tells every second how much each program uses the card. If others use more than 25% for 2 seconds, the agent leaves the card, and comes back 5 minutes after they have stopped (both numbers are proposed).
+- **While the owner is there,** it still downloads the engine and its part, and runs the short speed test, so that it can start as soon as they leave.
+- **Not built yet:** leaving politely, slowing down when the internet is busy, noticing a hot card, and Windows.
+
+**Still the plan:**
+
 - **How it notices:** a full-screen program, or another program using much of the GPU or its memory. Windows and Linux need different code here, so this must be tested on each.
 - **Internet:** there is no limit to set. The app slows down by itself when the owner needs the connection. How well it notices this must be tested. Section 7 has our estimates of the use.
 - **Sleep:** the app does not keep a computer awake unless the owner agrees.
@@ -835,6 +844,20 @@ Not covered: a real download server on the internet, the 80B, models that are pu
 The test found two mistakes, both fixed: neighbours refused a computer that came back within 6 seconds, and after an engine crash the old connections stayed and fought with the new ones.
 
 Not covered: a real card ([a test for it](../tests/join/README.md) is ready), the released engine downloaded by the agent itself, and Windows.
+
+### The owner comes first
+
+`prototype/owner_test.py` uses the real agent and engine, with a stand-in desktop and a made-up card. "5 minutes" were 5 seconds in this test.
+
+| What happened | Result |
+|---|---|
+| The owner comes back during an answer | The engine is gone after 0.2 s. Another copy finishes the same text, with a pause of 0.5 s |
+| A game starts | The engine is gone after 2.3 to 2.9 s, because a short peak must not count. The goal was 2 s |
+| *Pause*, or back from *Always* to the normal choice | The engine is gone at once |
+| The owner leaves | It answers again after about 1 s with the tiny model |
+| The agent starts again | It remembers the choice |
+
+Not covered: a real desktop, a real card with a real game, and how long loading a 6 GB part takes.
 
 ### Two real computers
 

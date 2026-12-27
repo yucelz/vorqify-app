@@ -70,15 +70,25 @@ def publish(model, small):
 
 
 def made_up_card(name, free_mb):
-    """Something that looks like the program of NVIDIA's driver."""
+    """Something that looks like the program of NVIDIA's driver. The programs that use
+    the card are in the file `programs` next to it."""
     program = FOLDER / f"driver-{name}" / "nvidia-smi"
     program.parent.mkdir()
-    program.write_text(f"#!/bin/sh\necho 'GPU-0, {free_mb}, Made-up card'\n")
+    programs = program.parent / "programs"
+    programs.touch()
+    program.write_text(f"""#!/bin/sh
+if [ "$1" = pmon ]; then
+  echo "# gpu         pid   type     sm    mem    command"
+  while cat {programs}; do sleep 1; done
+else
+  echo 'GPU-0, {free_mb}, Made-up card'
+fi
+""")
     program.chmod(0o755)
     return dict(os.environ, PATH=f"{program.parent}:{os.environ['PATH']}")
 
 
-def share(name, remember=True, card=False, env=None):
+def share(name, *options, remember=True, card=False, env=None):
     """The one command."""
     with open(FOLDER / f"{name}.log", "a") as log:
         process = subprocess.Popen([
@@ -87,7 +97,7 @@ def share(name, remember=True, card=False, env=None):
             "--maker-key", cluster.public_key(FOLDER / "maker-key"),
             "--data", FOLDER / name, "--listen", "127.0.0.1:0",
             "--events", cluster.EVENTS,
-            *([] if card else ["--processor", "yes"])], stdout=log, stderr=log, env=env)
+            *([] if card else ["--processor", "yes"]), *(options or ["--mode", "always"])], stdout=log, stderr=log, env=env)
     if remember:
         agents[name] = process
     return process

@@ -6,6 +6,7 @@ mod computer;
 mod control;
 mod engine;
 mod files;
+mod owner;
 mod router;
 mod saved;
 mod server;
@@ -13,17 +14,22 @@ mod share;
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use anyhow::{Context, Result, bail};
 use tokio::sync::watch;
 use vorqify_model::SignedModel;
 
+use crate::owner::{IDLE_AFTER, Mode};
+
 const USAGE: &str = "\
 Usage: vorqify-agent share --server URL --server-key KEY --maker-key KEY
                            [--data FOLDER] [--key FILE] [--listen ADDRESS]
+                           [--mode idle|always] [--idle-after SECONDS]
                            [--processor yes] [--events FILE]
        vorqify-agent status [--data FOLDER]
        vorqify-agent stop [--data FOLDER]
+       vorqify-agent pause|resume|idle|always [--data FOLDER]
        vorqify-agent router --config FILE [--group FILE] [--events FILE]
        vorqify-agent download --model FILE --maker-key KEY --part NUMBER --to FILE
        vorqify-agent key FILE
@@ -36,12 +42,18 @@ share   Shares this computer's graphics card, until it is stopped: checks the
   --data FOLDER      where everything is kept, by default ~/.local/share/vorqify
   --key FILE         the secret key of this computer, by default FOLDER/key
   --listen ADDRESS   where other members connect, by default any free port
+  --mode MODE        `idle` shares when nobody uses this computer, `always` shares
+                     always. Without it, the last choice counts, at first `idle`
+  --idle-after SECONDS  how long nobody must have used it, by default 300
   --processor yes    only for tests: use the processor instead of a graphics card
   --events FILE      only for tests: add one JSON line for everything the router does
 
 status  Shows what the sharing agent is doing, as JSON.
 
 stop    Stops it, and waits until the memory of the graphics card is free.
+
+pause, resume, idle, always  Tell the sharing agent to pause or go on, or change the
+        choice when it shares.
 
 router  Runs only the router of this computer.
   --config FILE   the settings of this computer, with the server that says who is
@@ -83,6 +95,14 @@ fn main() -> Result<()> {
                 Ok(())
             }
             "stop" => control::stop(&options.folder()?).await,
+            "pause" | "resume" => {
+                let wish = format!("{{\"do\":\"{command}\"}}");
+                control::wish(&options.folder()?, &wish).await
+            }
+            "idle" | "always" => {
+                let wish = format!("{{\"do\":\"mode\",\"mode\":\"{command}\"}}");
+                control::wish(&options.folder()?, &wish).await
+            }
             "router" => router::run(options.router()?, router::stop_signal()).await,
             "download" => {
                 let model: SignedModel = read_json(options.need("--model")?)?;
@@ -155,6 +175,16 @@ impl<'a> Options<'a> {
             key: self.take("--key").map(PathBuf::from),
             listen: self.take("--listen").map(str::parse).transpose()?,
             events: self.take("--events").map(PathBuf::from),
+            mode: match self.take("--mode") {
+                None => None,
+                Some("idle") => Some(Mode::Idle),
+                Some("always") => Some(Mode::Always),
+                Some(other) => bail!("the mode is `idle` or `always`, not {other}"),
+            },
+            idle_after: match self.take("--idle-after") {
+                None => IDLE_AFTER,
+                Some(seconds) => Duration::from_secs(seconds.parse()?),
+            },
             processor: self.take("--processor") == Some("yes"),
             folder: self.folder()?,
         })

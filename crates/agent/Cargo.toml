@@ -22,6 +22,11 @@ vorqify-engine.workspace = true
 vorqify-model.workspace = true
 vorqify-network.workspace = true
 vorqify-router.workspace = true
+zbus = { version = "6", default-features = false, features = ["proxy", "tokio"] }
+
+[dev-dependencies]
+# for the stand-in desktop
+zbus = { version = "6", default-features = false, features = ["service"] }
 
 [lints]
 workspace = true

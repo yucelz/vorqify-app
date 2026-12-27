@@ -14,6 +14,7 @@ It splits a tiny model into 8 parts, runs 3 copies of each part on one computer,
 | `failure_tests.py` | Tests with the real engine and a tiny model |
 | `parts_test.py` | Downloads every part of a model by itself, and compares the answers |
 | `join_test.py` | New computers join a running group with one command, crash, come back and leave |
+| `owner_test.py` | An agent stops when the owner needs the computer, and shares when they leave |
 | `gpu_check.sh` | Tests a small split model on this computer's NVIDIA card, with one command |
 | `gpu_check.py` | The test that `gpu_check.sh` runs |
 

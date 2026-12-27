@@ -3,8 +3,15 @@
 //!
 //! The agent listens on a private socket in its folder, `agent.sock`, which only its
 //! owner can open. Whoever connects gets the state as one line of JSON, and a new
-//! line each time it changes. A line `{"do":"stop"}` stops sharing. The connection
-//! closes when the graphics memory is free and the agent ends.
+//! line each time it changes. They can send these lines:
+//!
+//! ```text
+//! {"do":"stop"}                    stop sharing. The connection closes when the memory
+//!                                  of the card is free and the agent ends
+//! {"do":"pause"}  {"do":"resume"}  the agent stays, but the card is free
+//! {"do":"mode","mode":"idle"}      share when nobody uses this computer (normal)
+//! {"do":"mode","mode":"always"}    share always. Remembered, like "idle"
+//! ```
 //!
 //! Nothing here is secret, but internet addresses of other members are left out on
 //! purpose.
@@ -20,6 +27,8 @@ use serde::{Deserialize, Serialize};
 use tokio::sync::watch;
 use vorqify_network::orders::{Computer, State};
 
+use crate::owner::{Choice, Mode, Pause};
+
 /// What the owner sees.
 #[derive(Clone, Debug, Default, PartialEq, Serialize)]
 pub struct Shown {
@@ -27,6 +36,9 @@ pub struct Shown {
     pub state: State,
     /// More about the state, for people. Often empty.
     pub message: String,
+    pub mode: Mode,
+    /// Why it does not share now, if the state is `paused`.
+    pub pause: Option<Pause>,
     pub computer: Option<Computer>,
     pub model: Option<Holding>,
     /// While it downloads.
@@ -58,6 +70,34 @@ pub struct Progress {
 #[serde(tag = "do", rename_all = "snake_case")]
 enum Wish {
     Stop,
+    Pause,
+    Resume,
+    Mode { mode: Mode },
+}
+
+/// What the owner can decide.
+#[derive(Clone)]
+pub struct Wishes {
+    pub folder: PathBuf,
+    pub stop: watch::Sender<bool>,
+    pub choice: watch::Sender<Choice>,
+}
+
+impl Wishes {
+    fn follow(&self, wish: &Wish) -> Result<()> {
+        match wish {
+            Wish::Stop => {
+                self.stop.send_replace(true);
+            }
+            Wish::Pause => self.choice.send_modify(|c| c.paused = true),
+            Wish::Resume => self.choice.send_modify(|c| c.paused = false),
+            Wish::Mode { mode } => {
+                self.choice.send_modify(|c| c.mode = *mode);
+                self.choice.borrow().save(&self.folder)?;
+            }
+        }
+        Ok(())
+    }
 }
 
 fn socket(folder: &Path) -> PathBuf {
@@ -72,18 +112,14 @@ mod unix {
     use super::*;
 
     /// Serve everybody who connects. The caller must be the only agent in this folder.
-    pub fn serve(
-        folder: &Path,
-        shown: watch::Receiver<Shown>,
-        stop: watch::Sender<bool>,
-    ) -> Result<()> {
-        let path = socket(folder);
+    pub fn serve(shown: watch::Receiver<Shown>, wishes: Wishes) -> Result<()> {
+        let path = socket(&wishes.folder);
         let _ = std::fs::remove_file(&path); // from an agent that crashed
         let listener =
             UnixListener::bind(&path).with_context(|| format!("cannot open {}", path.display()))?;
         tokio::spawn(async move {
             while let Ok((stream, _)) = listener.accept().await {
-                tokio::spawn(talk(stream, shown.clone(), stop.clone()));
+                tokio::spawn(talk(stream, shown.clone(), wishes.clone()));
             }
         });
         Ok(())
@@ -92,14 +128,15 @@ mod unix {
     async fn talk(
         stream: UnixStream,
         mut shown: watch::Receiver<Shown>,
-        stop: watch::Sender<bool>,
+        wishes: Wishes,
     ) -> Result<()> {
         let (reader, mut writer) = stream.into_split();
         tokio::spawn(async move {
             let mut lines = BufReader::new(reader).lines();
             while let Ok(Some(line)) = lines.next_line().await {
-                if let Ok(Wish::Stop) = serde_json::from_str(&line) {
-                    stop.send_replace(true);
+                let wish = serde_json::from_str(&line).map_err(anyhow::Error::from);
+                if let Err(error) = wish.and_then(|wish| wishes.follow(&wish)) {
+                    eprintln!("Cannot do {line:?}: {error:#}");
                 }
             }
         });
@@ -123,6 +160,14 @@ mod unix {
         line.context("the agent has just stopped")
     }
 
+    /// Send a wish, and wait until the agent has heard it.
+    pub async fn wish(folder: &Path, wish: &str) -> Result<()> {
+        let mut stream = connect(folder).await?;
+        stream.write_all(format!("{wish}\n").as_bytes()).await?;
+        stream.shutdown().await?;
+        Ok(())
+    }
+
     /// Stop the agent, and wait until it has ended.
     pub async fn stop(folder: &Path) -> Result<()> {
         let mut stream = connect(folder).await?;
@@ -134,18 +179,22 @@ mod unix {
 }
 
 #[cfg(unix)]
-pub use unix::{serve, status, stop};
+pub use unix::{serve, status, stop, wish};
 
 /// Windows will get a named pipe, with the same lines.
 #[cfg(not(unix))]
 mod later {
     use super::*;
 
-    pub fn serve(_: &Path, _: watch::Receiver<Shown>, _: watch::Sender<bool>) -> Result<()> {
+    pub fn serve(_: watch::Receiver<Shown>, _: Wishes) -> Result<()> {
         bail!("sharing does not work on this system yet")
     }
 
     pub async fn status(_: &Path) -> Result<String> {
+        bail!("sharing does not work on this system yet")
+    }
+
+    pub async fn wish(_: &Path, _: &str) -> Result<()> {
         bail!("sharing does not work on this system yet")
     }
 
@@ -155,4 +204,4 @@ mod later {
 }
 
 #[cfg(not(unix))]
-pub use later::{serve, status, stop};
+pub use later::{serve, status, stop, wish};
