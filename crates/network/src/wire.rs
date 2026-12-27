@@ -1,5 +1,7 @@
 //! Messages on a stream: the size in 4 bytes, then the message.
 
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Mutex, PoisonError};
 use std::time::Duration;
 
 use anyhow::{Result, bail};
@@ -16,6 +18,47 @@ use crate::Conditions;
 pub const MAX_MESSAGE: usize = 65 * 1024 * 1024;
 /// For everything that carries no data of a question.
 pub const MAX_SMALL: usize = 64 * 1024;
+/// Links take turns after this much, so that one word never waits for a long text.
+const TURN: usize = 8 * 1024;
+
+/// How fast all links together may send.
+#[derive(Default)]
+pub struct Pace {
+    /// 0 means no limit.
+    bits_per_second: AtomicU64,
+    /// When the next turn may start.
+    free_at: Mutex<Option<Instant>>,
+}
+
+impl Pace {
+    pub fn limit(&self, mbps: Option<f64>) {
+        let bits = mbps.map_or(0, |mbps| ((mbps * 1e6) as u64).max(1));
+        self.bits_per_second.store(bits, Ordering::Relaxed);
+    }
+
+    async fn turn(&self, bytes: usize) {
+        let limit = self.bits_per_second.load(Ordering::Relaxed);
+        if limit == 0 {
+            return;
+        }
+        let start = {
+            let mut free_at = self.free_at.lock().unwrap_or_else(PoisonError::into_inner);
+            let now = Instant::now();
+            let start = free_at.map_or(now, |at| at.max(now));
+            *free_at = Some(start + Duration::from_secs_f64(bytes as f64 * 8.0 / limit as f64));
+            start
+        };
+        sleep_until(start).await;
+    }
+
+    async fn write(&self, writing: &mut SendStream, data: &[u8]) -> Result<()> {
+        for piece in data.chunks(TURN) {
+            self.turn(piece.len()).await;
+            writing.write_all(piece).await?;
+        }
+        Ok(())
+    }
+}
 
 pub async fn read<T: DeserializeOwned>(
     reading: &mut (impl AsyncRead + Unpin),
@@ -45,18 +88,19 @@ pub fn encode(message: &impl Serialize) -> Result<Vec<u8>> {
 /// when the one before is on its way, so a slow connection needs no memory.
 pub async fn write<T: Serialize>(
     mut writing: SendStream,
+    pace: &Pace,
     conditions: Conditions,
     first: Option<Vec<u8>>,
     mut messages: UnboundedReceiver<T>,
 ) -> Result<()> {
     let first = first.unwrap_or_default();
     if conditions == Conditions::default() {
-        writing.write_all(&first).await?;
+        pace.write(&mut writing, &first).await?;
         while let Some(message) = messages.recv().await {
-            writing.write_all(&encode(&message)?).await?;
+            pace.write(&mut writing, &encode(&message)?).await?;
         }
     } else {
-        write_slowly(&mut writing, conditions, &first, messages).await?;
+        write_slowly(&mut writing, pace, conditions, &first, messages).await?;
     }
     writing.finish()?;
     // Dropping the stream now would be fine, but wait until it has arrived.
@@ -67,12 +111,13 @@ pub async fn write<T: Serialize>(
 /// The same, with the made-up delay and speed.
 async fn write_slowly<T: Serialize>(
     writing: &mut SendStream,
+    pace: &Pace,
     conditions: Conditions,
     first: &[u8],
     mut messages: UnboundedReceiver<T>,
 ) -> Result<()> {
     let (queue, mut due) = unbounded_channel::<(Instant, T)>();
-    let pace = async move {
+    let wait = async move {
         let mut free_at = Instant::now();
         while let Some(message) = messages.recv().await {
             let sending = if conditions.mbps > 0.0 {
@@ -89,14 +134,14 @@ async fn write_slowly<T: Serialize>(
     };
     let send = async move {
         sleep(conditions.delay).await;
-        writing.write_all(first).await?;
+        pace.write(writing, first).await?;
         while let Some((at, message)) = due.recv().await {
             sleep_until(at).await;
-            writing.write_all(&encode(&message)?).await?;
+            pace.write(writing, &encode(&message)?).await?;
         }
         sleep(conditions.delay).await;
         anyhow::Ok(())
     };
-    tokio::try_join!(pace, send)?;
+    tokio::try_join!(wait, send)?;
     Ok(())
 }

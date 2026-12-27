@@ -31,6 +31,8 @@ use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 use tokio::time::{sleep, timeout};
 use vorqify_router::{Control, Event, LinkId, LinkMessage, MemberId, Open};
 
+use wire::Pace;
+
 pub use iroh::{PublicKey, SecretKey};
 pub use key::load_or_create as load_or_create_key;
 pub use vorqify_messages::{members, orders, questions, signature};
@@ -43,6 +45,11 @@ const DIAL_EVERY_LATER: Duration = Duration::from_secs(3);
 /// A silent connection is closed after this long. The router notices silence
 /// earlier, but gives a short interruption the chance to pass.
 const IDLE_TIMEOUT: Duration = Duration::from_secs(6);
+/// Data on its way to one member, in bytes. Enough for 100 Mbit/s over long distances,
+/// and a new limit works soon.
+const SEND_WINDOW: u64 = 2 * 1024 * 1024;
+/// What the headers of one packet add, about.
+const HEADERS: u64 = 42;
 const KEEP_ALIVE: Duration = Duration::from_secs(1);
 /// Two calls within this time were made at the same time.
 const CROSSED_CALLS: Duration = Duration::from_secs(3);
@@ -126,6 +133,9 @@ struct Current {
 struct Shared {
     lines: RwLock<BTreeMap<MemberId, Arc<Line>>>,
     conditions: Conditions,
+    pace: Pace,
+    /// Bytes on connections that have ended.
+    sent_before: AtomicU64,
     events: UnboundedSender<Event>,
     arrive: UnboundedSender<(LinkId, UnboundedSender<LinkMessage>)>,
     arrived: AtomicU64,
@@ -155,6 +165,8 @@ impl Network {
         let shared = Arc::new(Shared {
             lines: RwLock::default(),
             conditions,
+            pace: Pace::default(),
+            sent_before: AtomicU64::new(0),
             events,
             arrive,
             arrived: AtomicU64::new(0),
@@ -231,31 +243,21 @@ impl Network {
     pub fn open(&mut self, link: LinkId, to: MemberId, open: Open) {
         let line = self.shared.line(to);
         let connection = line.and_then(|l| Some(l.current().as_ref()?.connection.clone()));
-        let events = self.shared.events.clone();
         let Some(connection) = connection else {
-            let _ = events.send(Event::LinkClosed(link));
+            let _ = self.shared.events.send(Event::LinkClosed(link));
             return;
         };
         let (sender, messages) = unbounded_channel();
         self.links.insert(link, sender);
-        let conditions = self.shared.conditions;
+        let shared = Arc::clone(&self.shared);
         tokio::spawn(async move {
             let _ = async {
                 let (writing, reading) = connection.open_bi().await?;
                 let first = wire::encode(&open)?;
-                serve_link(
-                    link,
-                    writing,
-                    reading,
-                    Some(first),
-                    messages,
-                    conditions,
-                    &events,
-                )
-                .await
+                serve_link(link, writing, reading, Some(first), messages, &shared).await
             }
             .await;
-            let _ = events.send(Event::LinkClosed(link));
+            let _ = shared.events.send(Event::LinkClosed(link));
         });
     }
 
@@ -280,6 +282,21 @@ impl Network {
     pub fn routes(&self) -> Vec<(MemberId, Route)> {
         let lines = self.shared.lines();
         lines.values().map(|l| (l.member, l.route())).collect()
+    }
+
+    /// How fast all links together may send, in Mbit/s. `None` means no limit.
+    pub fn limit(&self, mbps: Option<f64>) {
+        self.shared.pace.limit(mbps);
+    }
+
+    /// About how many bytes this computer has sent to other members.
+    pub fn sent(&self) -> u64 {
+        let on_line = |line: &Arc<Line>| {
+            let current = line.current();
+            current.as_ref().map_or(0, |c| sent_on(&c.connection))
+        };
+        let now: u64 = self.shared.lines().values().map(on_line).sum();
+        now + self.shared.sent_before.load(Ordering::Relaxed)
     }
 
     fn collect_arrived(&mut self) {
@@ -358,10 +375,16 @@ impl Line {
     }
 }
 
+fn sent_on(connection: &Connection) -> u64 {
+    let sent = connection.stats().udp_tx;
+    sent.bytes + sent.datagrams * HEADERS
+}
+
 async fn bind(key: SecretKey, listen: Option<SocketAddr>, relays: &Relays) -> Result<Endpoint> {
     let transport = QuicTransportConfig::builder()
         .max_idle_timeout(Some(IDLE_TIMEOUT.try_into()?))
         .keep_alive_interval(KEEP_ALIVE)
+        .send_window(SEND_WINDOW)
         .max_concurrent_bidi_streams(MAX_LINKS.into())
         .build();
     let mut builder = match relays {
@@ -474,6 +497,9 @@ fn use_connection(shared: &Arc<Shared>, line: &Arc<Line>, connection: Connection
             result = receive_links(&connection, member, &shared) => result,
         };
         connection.close(0u32.into(), b"");
+        shared
+            .sent_before
+            .fetch_add(sent_on(&connection), Ordering::Relaxed);
         let mut current = line.current();
         let is_ours = |c: &Current| c.connection.stable_id() == id;
         if current.as_ref().is_some_and(is_ours) {
@@ -497,7 +523,8 @@ async fn send_control(
         mbps: 0.0,
         ..conditions
     };
-    wire::write(writing, conditions, None, messages).await
+    // Pings must not wait for anything.
+    wire::write(writing, &Pace::default(), conditions, None, messages).await
 }
 
 async fn receive_control(connection: &Connection, from: MemberId, shared: &Shared) -> Result<()> {
@@ -526,9 +553,8 @@ async fn receive_links(
             // The main loop must know the sender before it hears of the link.
             let _ = shared.arrive.send((link, sender));
             let _ = shared.events.send(Event::LinkOpened { link, from, open });
-            let (conditions, events) = (shared.conditions, &shared.events);
-            let _ = serve_link(link, writing, reading, None, messages, conditions, events).await;
-            let _ = events.send(Event::LinkClosed(link));
+            let _ = serve_link(link, writing, reading, None, messages, &shared).await;
+            let _ = shared.events.send(Event::LinkClosed(link));
         });
     }
 }
@@ -540,18 +566,17 @@ async fn serve_link(
     mut reading: RecvStream,
     first: Option<Vec<u8>>,
     messages: UnboundedReceiver<LinkMessage>,
-    conditions: Conditions,
-    events: &UnboundedSender<Event>,
+    shared: &Shared,
 ) -> Result<()> {
     let write = async {
-        wire::write(writing, conditions, first, messages).await?;
+        wire::write(writing, &shared.pace, shared.conditions, first, messages).await?;
         sleep(CLOSE_TIMEOUT).await;
         bail!("the other side did not close the link")
     };
     let read = async {
         loop {
             let message = wire::read(&mut reading, wire::MAX_MESSAGE).await?;
-            events.send(Event::LinkMessage { link, message })?;
+            shared.events.send(Event::LinkMessage { link, message })?;
         }
     };
     tokio::select! {

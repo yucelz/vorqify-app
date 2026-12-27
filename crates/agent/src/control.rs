@@ -8,6 +8,8 @@
 //! ```text
 //! {"do":"stop"}                    stop sharing. The connection closes when the memory
 //!                                  of the card is free and the agent ends
+//! {"do":"leave"}                   the same, but finish the running answers first, for up to
+//!                                  a minute. For updates
 //! {"do":"pause"}  {"do":"resume"}  the agent stays, but the card is free
 //! {"do":"mode","mode":"idle"}      share when nobody uses this computer (normal)
 //! {"do":"mode","mode":"always"}    share always. Remembered, like "idle"
@@ -50,6 +52,9 @@ pub struct Shown {
     pub questions: usize,
     /// Other members of the group that we are connected to.
     pub connected: usize,
+    /// The owner needs the internet, for example for a video call. So this computer
+    /// sends slowly, and answers only if no other copy can.
+    pub slowed: bool,
     /// If we hold the first part, its engine answers questions at this address, only
     /// on this computer.
     pub answers_at: Option<String>,
@@ -73,6 +78,7 @@ pub struct Progress {
 #[serde(tag = "do", rename_all = "snake_case")]
 enum Wish {
     Stop,
+    Leave,
     Pause,
     Resume,
     Mode { mode: Mode },
@@ -83,6 +89,7 @@ enum Wish {
 pub struct Wishes {
     pub folder: PathBuf,
     pub stop: watch::Sender<bool>,
+    pub leave: watch::Sender<bool>,
     pub choice: watch::Sender<Choice>,
 }
 
@@ -91,6 +98,9 @@ impl Wishes {
         match wish {
             Wish::Stop => {
                 self.stop.send_replace(true);
+            }
+            Wish::Leave => {
+                self.leave.send_replace(true);
             }
             Wish::Pause => self.choice.send_modify(|c| c.paused = true),
             Wish::Resume => self.choice.send_modify(|c| c.paused = false),
@@ -171,10 +181,10 @@ mod unix {
         Ok(())
     }
 
-    /// Stop the agent, and wait until it has ended.
-    pub async fn stop(folder: &Path) -> Result<()> {
+    /// Send a wish that ends the agent, and wait until it has ended.
+    pub async fn end(folder: &Path, wish: &str) -> Result<()> {
         let mut stream = connect(folder).await?;
-        stream.write_all(b"{\"do\":\"stop\"}\n").await?;
+        stream.write_all(format!("{wish}\n").as_bytes()).await?;
         let mut lines = BufReader::new(stream).lines();
         while let Ok(Some(_)) = lines.next_line().await {}
         Ok(())
@@ -182,7 +192,7 @@ mod unix {
 }
 
 #[cfg(unix)]
-pub use unix::{serve, status, stop, wish};
+pub use unix::{end, serve, status, wish};
 
 /// Windows will get a named pipe, with the same lines.
 #[cfg(not(unix))]
@@ -201,10 +211,10 @@ mod later {
         bail!("sharing does not work on this system yet")
     }
 
-    pub async fn stop(_: &Path) -> Result<()> {
+    pub async fn end(_: &Path, _: &str) -> Result<()> {
         bail!("sharing does not work on this system yet")
     }
 }
 
 #[cfg(not(unix))]
-pub use later::{serve, status, stop, wish};
+pub use later::{end, serve, status, wish};

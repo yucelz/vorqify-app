@@ -23,6 +23,35 @@ IDLE_AFTER = 5
 TOKENS = 200
 
 
+CALL = """
+import socket, time
+out = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+while True:
+    out.sendto(bytes(1200), ("192.0.2.1", 9))
+    time.sleep(0.0032)
+"""
+
+
+def through_agent(everybody):
+    """A running question that needs the agent, while the other copy is there too."""
+    cluster.set_members([m for m in everybody if m["id"] != cluster.member(1, 0)])
+    cluster.wait_until(lambda: status("a")["connected"] == 2, "only the agent")
+    question = Question(0, TOKENS)
+    question.wait_for(20)
+    cluster.set_members(everybody)
+    cluster.wait_until(lambda: status("a")["connected"] == 3, "the other copy")
+    return question
+
+
+def path(since):
+    """The members of the last question."""
+    return [e for e in cluster.events(since) if e["event"] == "path"][-1]["path"]
+
+
+def replaced(since):
+    return [e for e in cluster.events(since) if e["event"] == "replaced"]
+
+
 def main(report, model):
     def check(what, good, detail=""):
         print("ok  " if good else "FAIL", what, detail, flush=True)
@@ -62,6 +91,7 @@ def main(report, model):
                            stdout=subprocess.PIPE, text=True)
     agents["bus"] = bus
     env["DBUS_SESSION_BUS_ADDRESS"] = bus.stdout.readline().strip()
+    other = cluster.member(1, 0)
     options = ["--idle-after", str(IDLE_AFTER)]
 
     def touch_mouse():
@@ -127,7 +157,48 @@ def main(report, model):
     wait_for("ready")
     check("and it goes on", True)
 
+    # A video call: 3 Mbit/s to an address that is only for examples. Nobody gets it.
+    question = through_agent(everybody)
+    with subprocess.Popen([sys.executable, "-c", CALL]) as call:
+        try:
+            took = join_test.seconds_until(lambda: status("a")["slowed"], "the call", 20)
+            check("it notices a video call", took < 5, f"after {took:.1f} s")
+            check("the running answer goes on here", status("a")["questions"] == 1)
+            time.sleep(1)
+            since = time.time()
+            Question(1, 20).finish()
+            check("new questions take the other copy", replaced(since) == []
+                  and other in path(since), path(since))
+        finally:
+            call.kill()
+    question.finish()
+    report.check("the answer is the same", question, reference)
+    took = join_test.seconds_until(lambda: not status("a")["slowed"], "the end of the call", 60)
+    check("it notices the end of the call", took < 40, f"after {took:.1f} s")
+
+    question = through_agent(everybody)
+    since = time.time()
+    leaving = subprocess.Popen([cluster.AGENT, "leave", "--data", FOLDER / "a"])
+    time.sleep(0.5)
+    late = Question(1, 20)
+    late.finish()
+    check("while it leaves, new questions take the other copy", other in path(since), path(since))
+    check("it is still working", leaving.poll() is None and engines("a"))
+    question.finish()
+    start = time.monotonic()
+    leaving.wait(10)
+    report.check("it finishes its answer before it leaves", question, reference)
+    check("nobody had to take over", replaced(since) == [], replaced(since))
+    check("then it is gone", not engines("a"), f"{time.monotonic() - start:.1f} s later")
+
+    # Without the old copy, the server gives it the same part again.
+    cluster.set_members([m for m in everybody if m["id"] != other])
+    share("a", *options, card=True, env=env)
+    wait_for("ready")
+    question = through_agent(everybody)
     tell("stop")
+    question.finish()
+    report.check("after a normal stop, the other copy finishes the answer", question, reference)
     agents["a"].wait(5)
     share("a", *options, card=True, env=env)
     wait_for("ready")

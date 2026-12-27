@@ -45,7 +45,7 @@ Last updated: 27 December 2026. The details of each step are in the [architectur
 | 35 | C3, H1, H3 | First members | H2 | Members' homes | 2 weeks | About 10 members run it for two weeks | ⛔ Blocked |
 | 36 | F2 | Later: test a Mixture of Experts (MoE) model that is bigger than 80B | F3 | Rented computers | Price comes first, not approved | We know its speed, the memory for each part, and how many computers it needs | ⛔ Blocked |
 | 37 | E1 | **yucelz:** let a new computer join on the NVIDIA card: `bash tests/join/ubuntu.sh` | E4 | [tests/join](../tests/join/README.md) | About 15 minutes, free | It says *All good.* | 👤 Waiting for yucelz. *All good* once, but the engine did not use the card, because of the lock (E3). That is fixed, and `tests/join/card.sh` says that the card works inside the lock. Left: see the engine write at full speed on the card, with this test or *Share my GPU* |
-| 38 | E2 | Slow down when the owner needs the internet, leave politely before an update, notice a hot card | E5 | `crates/agent/` | 1 to 3 hours, free | A video call is not disturbed while sharing | 🟢 Ready to start |
+| 38 | E2 | Slow down when the owner needs the internet, leave politely before an update, notice a hot card | E5 | `crates/agent/` | 1 to 3 hours, free | A video call is not disturbed while sharing | 🔄 In progress: built, and tested on Linux with a made-up call. Left: a real video call while the card answers questions |
 | 39 | None | **yucelz:** share the NVIDIA card from VS Code, steps 7 to 13 | G8 | [tests/local](../tests/local/README.md) | About 20 minutes, free | The card answers, and yucelz says it is right, or what to change | 👤 Waiting for yucelz |
 
 ## How to read it

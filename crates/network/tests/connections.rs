@@ -123,6 +123,41 @@ fn data(number: u64, size: usize) -> LinkMessage {
     }
 }
 
+/// With a limit, all links together stay below it, and a short message does not wait
+/// for a long one.
+#[tokio::test]
+async fn a_limit_counts_for_all_links() {
+    let (mut alice, mut bob) = pair().await;
+    alice.net.limit(Some(8.0)); // 1 MB a second
+    let before = alice.net.sent();
+    let start = Instant::now();
+    for link in 1..=3 {
+        alice.net.open(LinkId(link), BOB, open());
+    }
+    alice.net.send(LinkId(1), data(0, 1_000_000));
+    alice.net.send(LinkId(2), data(0, 1_000_000));
+    sleep(Duration::from_millis(200)).await;
+    alice.net.send(LinkId(3), data(0, 1000));
+    let mut arrived = Vec::new();
+    while arrived.len() < 3 {
+        if let Event::LinkMessage { message, .. } = bob.next().await {
+            let LinkMessage::Data { frame, .. } = message else {
+                panic!("{message:?}");
+            };
+            arrived.push((frame.data.load().unwrap().len(), start.elapsed()));
+        }
+    }
+    let (first, last) = (arrived[0], arrived[2]);
+    assert!(
+        first.0 == 1000 && first.1 < Duration::from_millis(600),
+        "{arrived:?}"
+    );
+    assert!(last.1 > Duration::from_millis(1700), "{arrived:?}");
+    assert!(last.1 < Duration::from_millis(3000), "{arrived:?}");
+    let sent = alice.net.sent() - before;
+    assert!((2_000_000..2_300_000).contains(&sent), "{sent}");
+}
+
 #[tokio::test]
 async fn a_link_carries_messages_both_ways_and_closes() {
     let (mut alice, mut bob) = pair().await;
