@@ -24,6 +24,7 @@ Ask a coding model for help, see its change next to your code, and accept or rej
 - **It is off until you press *Share my GPU*,** and it stops when you press *Stop sharing* or log out. It continues when you close VS Code. After a restart of the computer it starts again when you open VS Code. After an update, the new version takes over when VS Code opens, and keeps your pause.
 - It runs one part of a model on your graphics card. It keeps everything in `~/.local/share/vorqify`, and doesn't open your personal files. On Ubuntu 24.04 the system also blocks it from opening them, and the panel says so.
 - vorqify-server learns the name and free memory of the card, the free disk space, and the address of the computer. Other computers in the group learn the address too, because they work together directly. No screen shows it.
-- Uninstalling the extension does not stop a running program yet. Press *Stop sharing* first.
+- **Removing the extension also ends sharing** and deletes that folder. VS Code does this when it starts again, sometimes only at the second or third start. To end sharing at once, press *Stop sharing* first.
+- If VS Code with vorqify is not open for 7 days, sharing stops by itself. It goes on when you open VS Code again.
 
 How to try it: [tests/local](https://github.com/yucelz/vorqify-app/blob/dev/tests/local/README.md).

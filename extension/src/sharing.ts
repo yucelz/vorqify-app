@@ -7,6 +7,8 @@ import { addComputer, checkAddress, getServerKey } from './server.ts';
 
 /** How soon this window notices that another one has started sharing. */
 const LOOK_EVERY = 3000;
+/** How often we tell the sharing program that the extension is still there. */
+const HERE_EVERY = 60 * 60 * 1000;
 
 export class Sharing implements vscode.Disposable {
   private readonly agent: Agent;
@@ -20,6 +22,7 @@ export class Sharing implements vscode.Disposable {
   private problem = '';
   private end = () => {};
   private timer: NodeJS.Timeout | undefined;
+  private readonly here: NodeJS.Timeout;
   private disposed = false;
   private resumed = false;
 
@@ -28,12 +31,15 @@ export class Sharing implements vscode.Disposable {
     this.agent = new Agent(vscode.Uri.joinPath(context.extensionUri, 'bin', 'vorqify-agent').fsPath);
     this.listener = login.onDidChange(() => void this.resume());
     void this.look();
+    void this.agent.stillHere();
+    this.here = setInterval(() => void this.agent.stillHere(), HERE_EVERY);
   }
 
   dispose() {
     // Only this window stops watching. Sharing continues.
     this.disposed = true;
     clearTimeout(this.timer);
+    clearInterval(this.here);
     this.end();
     this.listener.dispose();
     this.changed.dispose();

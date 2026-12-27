@@ -68,8 +68,9 @@
   },
   "scripts": {
     "check": "tsc -p . && tsc -p panel",
-    "build": "esbuild src/extension.ts --bundle --platform=node --format=cjs --target=node20 --external:vscode --outfile=dist/extension.js && esbuild panel/panel.ts --bundle --target=chrome120 --outfile=dist/panel.js",
+    "build": "esbuild src/extension.ts --bundle --platform=node --format=cjs --target=node20 --external:vscode --outfile=dist/extension.js && esbuild src/uninstall.ts --bundle --platform=node --format=cjs --target=node20 --outfile=dist/uninstall.js && esbuild panel/panel.ts --bundle --target=chrome120 --outfile=dist/panel.js",
     "test": "node --test test/*.test.ts",
+    "vscode:uninstall": "node ./dist/uninstall.js",
     "vscode:prepublish": "npm run check && npm run build",
     "package": "vsce package --no-dependencies --allow-missing-repository --out vorqify.vsix"
   },

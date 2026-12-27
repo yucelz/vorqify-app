@@ -43,6 +43,10 @@ const GOOD_RUN: Duration = Duration::from_secs(60);
 const REPORT_PAUSE: Duration = Duration::from_millis(500);
 /// While there is nothing to do, look again how much memory is free.
 const CHECK_AGAIN: Duration = Duration::from_secs(60);
+/// The extension touches this file while VS Code is open.
+const MARK: &str = "sharing";
+const MARK_EVERY: Duration = Duration::from_secs(60);
+pub const FORGOTTEN_AFTER: Duration = Duration::from_secs(7 * 24 * 60 * 60);
 /// Say goodbye to the server, but do not let the owner wait for it.
 const GOODBYE: Duration = Duration::from_secs(1);
 /// How long the server may take until it has put us on the list of members.
@@ -72,6 +76,8 @@ pub struct Sharing {
     pub mode: Option<Mode>,
     /// How long nobody must have used the computer.
     pub idle_after: Duration,
+    /// Stop after so long without a sign of the extension. See [`forgotten`].
+    pub forgotten_after: Duration,
     /// Filled in by [`lock_in`].
     pub locked: bool,
     /// Write down what the router does, for tests.
@@ -208,6 +214,8 @@ pub async fn run(sharing: Sharing) -> Result<()> {
         signal.send_replace(true);
     });
     tokio::spawn(print(watching));
+    let mark = sharing.folder.join(MARK);
+    let forgotten_after = sharing.forgotten_after;
 
     let (orders_in, orders) = watch::channel(None);
     let agent = Agent {
@@ -236,6 +244,12 @@ pub async fn run(sharing: Sharing) -> Result<()> {
             eprintln!("Something did not end in time, so everything ends now");
         }
         () = agent.leave_politely(&stop) => {}
+        () = async {
+            forgotten(&mark, forgotten_after).await;
+            println!("The extension was not used for a long time, so sharing stops");
+            leave.send_replace(true);
+            std::future::pending().await
+        } => {}
     }
     agent.show(|s| {
         s.state = State::Off;
@@ -282,6 +296,23 @@ async fn print(mut shown: watch::Receiver<Shown>) {
             last = line;
         }
         if shown.changed().await.is_err() {
+            return;
+        }
+    }
+}
+
+/// Ends when the extension has not touched its mark for so long. VS Code does not tell us
+/// when it is removed or switched off. The time while the computer sleeps does not count.
+/// Without a mark, somebody has started us by hand, and we go on.
+async fn forgotten(mark: &Path, after: Duration) {
+    let touched = || std::fs::metadata(mark).and_then(|m| m.modified()).ok();
+    let (mut last, mut since) = (touched(), Instant::now());
+    loop {
+        sleep(MARK_EVERY.min(after / 4)).await;
+        let now = touched();
+        if now != last || now.is_none() {
+            (last, since) = (now, Instant::now());
+        } else if since.elapsed() > after {
             return;
         }
     }
@@ -775,5 +806,32 @@ impl Agent {
             (s.questions, s.connected) = (status.questions.len(), connected);
             s.slowed = status.slowed;
         });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn sharing_ends_when_the_extension_is_gone() {
+        let mark = std::env::temp_dir().join(format!("vorqify-mark-{}", std::process::id()));
+        let after = Duration::from_millis(400);
+        // Without a mark it goes on.
+        assert!(timeout(after * 3, forgotten(&mark, after)).await.is_err());
+        // The extension is there.
+        let touch = async {
+            for number in 0..12 {
+                std::fs::write(&mark, number.to_string()).unwrap();
+                sleep(after / 4).await;
+            }
+        };
+        tokio::select! {
+            () = touch => {}
+            () = forgotten(&mark, after) => panic!("too early"),
+        }
+        let ended = timeout(after * 4, forgotten(&mark, after)).await;
+        std::fs::remove_file(&mark).unwrap();
+        ended.unwrap();
     }
 }

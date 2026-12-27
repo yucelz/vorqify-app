@@ -1,6 +1,6 @@
 /** Starts, watches and stops the sharing program, vorqify-agent. It keeps running when VS Code closes. */
 import { execFile, spawn } from 'node:child_process';
-import { chmod, copyFile, mkdir, open, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
+import { chmod, copyFile, mkdir, open, readdir, readFile, rename, rm, stat, utimes, writeFile } from 'node:fs/promises';
 import { connect, type Socket } from 'node:net';
 import { homedir } from 'node:os';
 import { basename, join } from 'node:path';
@@ -168,6 +168,19 @@ export class Agent {
     if (member === null) return rm(join(this.folder, 'sharing'), { force: true });
     await this.makeFolder(this.folder);
     await writeFile(join(this.folder, 'sharing'), member);
+  }
+
+  /** The program stops when nobody has called this for 7 days, because the extension may be gone. */
+  async stillHere() {
+    const now = new Date();
+    await utimes(join(this.folder, 'sharing'), now, now).catch(() => {}); // it does not share
+  }
+
+  /** After the extension is removed: nothing stays. */
+  async remove() {
+    await rm(join(this.folder, 'sharing'), { force: true });
+    await this.stop();
+    await rm(this.folder, { recursive: true, force: true });
   }
 
   private connect = (): Socket => connect(join(this.folder, 'agent.sock'));

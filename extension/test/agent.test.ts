@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { chmod, mkdtemp, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { chmod, mkdtemp, readdir, readFile, rm, stat, utimes, writeFile } from 'node:fs/promises';
 import { createServer, type Server } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -96,5 +96,29 @@ if (process.argv[2] === 'share') require('node:net').createServer((socket) => so
   assert.equal(await agent.isRunning(), false);
   assert.equal(other.exitCode ?? other.signalCode, null);
   other.kill();
+  await rm(base, { recursive: true });
+});
+
+test('removing the extension stops the program and deletes its files', async () => {
+  const { base, agent } = await setUp();
+  await agent.key('ada');
+  await agent.want('ada');
+  const old = new Date(0);
+  await utimes(join(agent.folder, 'sharing'), old, old);
+  await agent.stillHere();
+  assert.ok(Date.now() - (await stat(join(agent.folder, 'sharing'))).mtimeMs < 60_000);
+
+  let ended = false;
+  const program = createServer((socket) => {
+    socket.on('error', () => {});
+    socket.once('data', () => ((ended = true), socket.end(), program.close()));
+  });
+  await listen(program, join(agent.folder, 'agent.sock'));
+  await agent.remove();
+  assert.ok(ended);
+  await assert.rejects(stat(agent.folder));
+  await agent.remove(); // nothing is there, and that is fine
+  await agent.stillHere();
+  await assert.rejects(stat(agent.folder));
   await rm(base, { recursive: true });
 });

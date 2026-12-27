@@ -29,6 +29,7 @@ const USAGE: &str = "\
 Usage: vorqify-agent share --server URL --server-key KEY --maker-key KEY
                            [--data FOLDER] [--key FILE] [--listen ADDRESS]
                            [--mode idle|always] [--idle-after SECONDS]
+                           [--forgotten-after SECONDS]
                            [--processor yes] [--events FILE]
        vorqify-agent status [--data FOLDER]
        vorqify-agent stop|leave [--data FOLDER]
@@ -48,6 +49,8 @@ share   Shares this computer's graphics card, until it is stopped: checks the
   --mode MODE        `idle` shares when nobody uses this computer, `always` shares
                      always. Without it, the last choice counts, at first `idle`
   --idle-after SECONDS  how long nobody must have used it, by default 300
+  --forgotten-after SECONDS  stop when VS Code was not open for so long, by default
+                     7 days. Counts only if the extension has started us
   --processor yes    only for tests: use the processor instead of a graphics card
   --events FILE      only for tests: add one JSON line for everything the router does
 
@@ -196,6 +199,10 @@ impl<'a> Options<'a> {
             },
             idle_after: match self.take("--idle-after") {
                 None => IDLE_AFTER,
+                Some(seconds) => Duration::from_secs(seconds.parse()?),
+            },
+            forgotten_after: match self.take("--forgotten-after") {
+                None => share::FORGOTTEN_AFTER,
                 Some(seconds) => Duration::from_secs(seconds.parse()?),
             },
             locked: false,

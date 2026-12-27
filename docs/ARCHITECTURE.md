@@ -410,7 +410,7 @@ Sharing is still **off until the member presses the button** (proposed). A codin
 | The extension is uninstalled or switched off, and the script does not run | The agent stops by itself if the extension has not started for 7 days (proposed). If the extension is no longer installed, it also removes its files. *Stop* in the tray works at once |
 | VS Code works on another computer, over SSH or WSL | The extension runs on the member's own computer, so the right GPU is used |
 
-**Built so far, on Linux:** the button, pause, stop, the two choices for when to share, sharing after VS Code closes, and starting again when VS Code opens after a restart. Logging out also stops sharing, because the computer belongs to the account. The tray icon, the 7 days, and the clean-up after uninstalling are missing.
+**Built so far, on Linux:** the button, pause, stop, the two choices for when to share, sharing after VS Code closes, and starting again when VS Code opens after a restart. Logging out also stops sharing, because the computer belongs to the account. After an update, the new agent replaces the running one, and one that hangs is closed. The 7 days count only while the computer is on. The clean-up after uninstalling works, in our test at the third start of VS Code. The tray icon is missing, and so is deleting the files when the clean-up script never runs.
 
 VS Code does not tell us when someone only switches the extension off. So the extension explains that **Share my GPU** is the switch that stops sharing.
 
