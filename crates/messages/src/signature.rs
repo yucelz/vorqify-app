@@ -2,7 +2,7 @@
 //! for one purpose is useless for any other.
 
 use anyhow::{Context, Result};
-use iroh::{PublicKey, SecretKey, Signature};
+use iroh_base::{PublicKey, SecretKey, Signature};
 
 /// The signature in hex.
 pub fn sign(key: &SecretKey, purpose: &str, text: &str) -> String {

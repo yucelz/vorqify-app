@@ -11,14 +11,86 @@ use reqwest::Url;
 use serde_json::{Map, Value};
 
 use crate::gguf::{Layout, layout};
-use crate::{MAX_PIECE, Part, Piece, SplitModel, fingerprint};
+use crate::{Engine, MAX_PIECE, Part, Piece, Published, SplitModel, fingerprint};
 
 /// `plan` is the folder that the engine's `plan-split` has written for this file.
-/// `url` is where members can download the same file.
-pub fn prepare(file: &Path, plan: &Path, name: &str, engine: &str, url: Url) -> Result<SplitModel> {
+/// Without it, the whole model is one part. `url` is where members can download the
+/// same file. `extra_memory` is what the engine needs on the card for each part, besides
+/// the numbers of the model. Measure it: it depends on the room for conversations.
+pub fn prepare(
+    file: &Path,
+    plan: Option<&Path>,
+    name: &str,
+    url: Url,
+    extra_memory: u64,
+    engine: Engine,
+) -> Result<SplitModel> {
     let mut model = BufReader::new(File::open(file).context("cannot open the model")?);
     let size = model.get_ref().metadata()?.len();
-    let layout = layout(&mut model, size)?;
+    let mut parts = Vec::new();
+    let mut add = |settings| {
+        parts.push(Part {
+            pieces: Vec::new(),
+            memory: extra_memory,
+            engine_settings: settings,
+        });
+    };
+    let ranges = if let Some(plan) = plan {
+        let layout = layout(&mut model, size)?;
+        let settings = read_plan(plan, size)?;
+        let needs: Vec<_> = settings.iter().map(needed_tensors).collect::<Result<_>>()?;
+        let ranges = ranges(&layout, &needs)?;
+        settings.into_iter().for_each(&mut add);
+        ranges
+    } else {
+        add(Map::new());
+        vec![(0..size, vec![0])]
+    };
+
+    let mut pieces = Vec::new();
+    for (range, users) in ranges {
+        for piece in cut(&mut model, range)? {
+            for user in &users {
+                parts[*user].pieces.push(pieces.len());
+                parts[*user].memory += u64::from(piece.size);
+            }
+            pieces.push(piece);
+        }
+    }
+    Ok(SplitModel {
+        name: name.into(),
+        file: Published { url, size, pieces },
+        parts,
+        engine,
+    })
+}
+
+/// Describes a whole file.
+pub fn publish(file: &Path, url: Url) -> Result<Published> {
+    let mut file = File::open(file).with_context(|| format!("cannot open {}", file.display()))?;
+    let size = file.metadata()?.len();
+    let pieces = cut(&mut file, 0..size)?;
+    Ok(Published { url, size, pieces })
+}
+
+fn cut(file: &mut (impl Read + Seek), mut range: Range<u64>) -> Result<Vec<Piece>> {
+    let mut pieces = Vec::new();
+    file.seek(SeekFrom::Start(range.start))?;
+    while !range.is_empty() {
+        let size = (range.end - range.start).min(MAX_PIECE.into());
+        let mut bytes = vec![0; size as usize];
+        file.read_exact(&mut bytes)?;
+        pieces.push(Piece {
+            start: range.start,
+            size: size as u32,
+            sha256: fingerprint(&bytes),
+        });
+        range.start += size;
+    }
+    Ok(pieces)
+}
+
+fn read_plan(plan: &Path, size: u64) -> Result<Vec<Map<String, Value>>> {
     let mut settings = Vec::new();
     loop {
         let path = plan.join(format!("stage-{}.json", settings.len()));
@@ -30,42 +102,7 @@ pub fn prepare(file: &Path, plan: &Path, name: &str, engine: &str, url: Url) -> 
     if settings.is_empty() {
         bail!("there is no plan in {}", plan.display());
     }
-
-    let needs: Vec<_> = settings.iter().map(needed_tensors).collect::<Result<_>>()?;
-    let ranges = ranges(&layout, &needs)?;
-    let mut parts: Vec<Part> = settings
-        .into_iter()
-        .map(|engine_settings| Part {
-            pieces: Vec::new(),
-            engine_settings,
-        })
-        .collect();
-    let mut pieces = Vec::new();
-    for (mut range, users) in ranges {
-        while !range.is_empty() {
-            let size = (range.end - range.start).min(MAX_PIECE.into());
-            let mut bytes = vec![0; size as usize];
-            model.seek(SeekFrom::Start(range.start))?;
-            model.read_exact(&mut bytes)?;
-            for user in &users {
-                parts[*user].pieces.push(pieces.len());
-            }
-            pieces.push(Piece {
-                start: range.start,
-                size: size as u32,
-                sha256: fingerprint(&bytes),
-            });
-            range.start += size;
-        }
-    }
-    Ok(SplitModel {
-        name: name.into(),
-        engine: engine.into(),
-        url,
-        size,
-        pieces,
-        parts,
-    })
+    Ok(settings)
 }
 
 fn read_settings(path: &Path, size: u64) -> Result<Map<String, Value>> {

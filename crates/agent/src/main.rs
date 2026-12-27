@@ -1,22 +1,49 @@
 //! The background program that shares a member's GPU.
 //!
-//! So far it runs the router.
+//! `share` is the whole of it. The other commands are for tests, or for its own use.
 
+mod computer;
+mod control;
+mod engine;
+mod files;
 mod router;
 mod saved;
 mod server;
+mod share;
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-use anyhow::{Result, bail};
+use anyhow::{Context, Result, bail};
+use tokio::sync::watch;
 use vorqify_model::SignedModel;
 
 const USAGE: &str = "\
-Usage: vorqify-agent router --config FILE [--group FILE] [--events FILE]
-       vorqify-agent download --model FILE --maker KEY --part NUMBER --to FILE
+Usage: vorqify-agent share --server URL --server-key KEY --maker-key KEY
+                           [--data FOLDER] [--key FILE] [--listen ADDRESS]
+                           [--processor yes] [--events FILE]
+       vorqify-agent status [--data FOLDER]
+       vorqify-agent stop [--data FOLDER]
+       vorqify-agent router --config FILE [--group FILE] [--events FILE]
+       vorqify-agent download --model FILE --maker-key KEY --part NUMBER --to FILE
        vorqify-agent key FILE
 
-router  Runs the router of this computer.
+share   Shares this computer's graphics card, until it is stopped: checks the
+        computer, gets one part of a model from the server, and joins the group.
+  --server URL       the address of vorqify-server
+  --server-key KEY   the public key that signs its messages
+  --maker-key KEY    the public key that signs the models
+  --data FOLDER      where everything is kept, by default ~/.local/share/vorqify
+  --key FILE         the secret key of this computer, by default FOLDER/key
+  --listen ADDRESS   where other members connect, by default any free port
+  --processor yes    only for tests: use the processor instead of a graphics card
+  --events FILE      only for tests: add one JSON line for everything the router does
+
+status  Shows what the sharing agent is doing, as JSON.
+
+stop    Stops it, and waits until the memory of the graphics card is free.
+
+router  Runs only the router of this computer.
   --config FILE   the settings of this computer, with the server that says who is
                   in the group
   --group FILE    only for tests: the members of the group, without a server
@@ -24,10 +51,10 @@ router  Runs the router of this computer.
   Both files are described in crates/agent/src/router.rs.
 
 download  Gets one part of a model, or what is missing of it, and checks it.
-  --model FILE    the signed description of the model
-  --maker KEY     the public key that must have signed it
-  --part NUMBER   counted from 0
-  --to FILE       the model file. Everything outside this part stays empty.
+  --model FILE     the signed description of the model
+  --maker-key KEY  the public key that must have signed it
+  --part NUMBER    counted from 0
+  --to FILE        the model file. Everything outside this part stays empty.
 
 key     Shows the public key of this computer. Makes a new secret key in FILE if
         there is none. The secret key must never leave this computer.";
@@ -35,37 +62,125 @@ key     Shows the public key of this computer. Makes a new secret key in FILE if
 fn main() -> Result<()> {
     let arguments: Vec<String> = std::env::args().skip(1).collect();
     let words: Vec<&str> = arguments.iter().map(String::as_str).collect();
-    match words[..] {
-        ["key", file] => {
-            println!(
-                "{}",
-                vorqify_network::load_or_create_key(Path::new(file))?.public()
-            );
-            Ok(())
+    let [command, words @ ..] = &words[..] else {
+        bail!("{USAGE}")
+    };
+    match (*command, words) {
+        ("guard", words) => return engine::guard(words),
+        ("key", [file]) => {
+            let key = vorqify_network::load_or_create_key(Path::new(file))?;
+            println!("{}", key.public());
+            return Ok(());
         }
-        [
-            "download",
-            "--model",
-            model,
-            "--maker",
-            maker,
-            "--part",
-            part,
-            "--to",
-            file,
-        ] => {
-            let model: SignedModel = serde_json::from_slice(&std::fs::read(model)?)?;
-            let model = model.open(&maker.parse()?)?;
-            let part = part.parse()?;
-            let work = vorqify_model::download(&model, part, Path::new(file), show_progress());
-            tokio::runtime::Runtime::new()?.block_on(work)
-        }
-        ["router", ref options @ ..] => {
-            let options = parse(options)?;
-            tokio::runtime::Runtime::new()?.block_on(router::run(options))
-        }
-        _ => bail!("{USAGE}"),
+        _ => {}
     }
+    let mut options = Options::read(words)?;
+    let work = async {
+        match *command {
+            "share" => share::run(options.sharing()?).await,
+            "status" => {
+                println!("{}", control::status(&options.folder()?).await?);
+                Ok(())
+            }
+            "stop" => control::stop(&options.folder()?).await,
+            "router" => router::run(options.router()?, router::stop_signal()).await,
+            "download" => {
+                let model: SignedModel = read_json(options.need("--model")?)?;
+                let model = model.open(&options.need("--maker-key")?.parse()?)?;
+                let part = model.part(options.need("--part")?.parse()?)?;
+                let to = Path::new(options.need("--to")?);
+                options.nothing_left()?;
+                vorqify_model::download(&model.file, &part.pieces, to, show_progress()).await
+            }
+            _ => bail!("{USAGE}"),
+        }
+    };
+    tokio::runtime::Runtime::new()?.block_on(work)
+}
+
+fn read_json<T: serde::de::DeserializeOwned>(file: &str) -> Result<T> {
+    let data = std::fs::read(file).with_context(|| format!("cannot read {file}"))?;
+    serde_json::from_slice(&data).with_context(|| format!("{file} makes no sense"))
+}
+
+/// The options that nobody has taken yet.
+struct Options<'a>(BTreeMap<&'a str, &'a str>);
+
+impl<'a> Options<'a> {
+    fn read(words: &[&'a str]) -> Result<Self> {
+        let mut options = BTreeMap::new();
+        for pair in words.chunks(2) {
+            match *pair {
+                [name, value] if name.starts_with("--") => options.insert(name, value),
+                _ => bail!("{USAGE}"),
+            };
+        }
+        Ok(Self(options))
+    }
+
+    fn take(&mut self, name: &str) -> Option<&'a str> {
+        self.0.remove(name)
+    }
+
+    fn need(&mut self, name: &str) -> Result<&'a str> {
+        let value = self.take(name);
+        value.with_context(|| format!("{name} is missing\n\n{USAGE}"))
+    }
+
+    fn nothing_left(&self) -> Result<()> {
+        match self.0.keys().next() {
+            Some(name) => bail!("unknown option {name}\n\n{USAGE}"),
+            None => Ok(()),
+        }
+    }
+
+    fn folder(&mut self) -> Result<PathBuf> {
+        let folder = match self.take("--data") {
+            Some(folder) => folder.into(),
+            None => default_folder().context("--data is missing")?,
+        };
+        self.nothing_left()?;
+        Ok(folder)
+    }
+
+    fn sharing(&mut self) -> Result<share::Sharing> {
+        let mut server: reqwest::Url = self.need("--server")?.parse()?;
+        if !server.path().ends_with('/') {
+            server.set_path(&format!("{}/", server.path()));
+        }
+        Ok(share::Sharing {
+            server,
+            server_key: self.need("--server-key")?.parse()?,
+            maker_key: self.need("--maker-key")?.parse()?,
+            key: self.take("--key").map(PathBuf::from),
+            listen: self.take("--listen").map(str::parse).transpose()?,
+            events: self.take("--events").map(PathBuf::from),
+            processor: self.take("--processor") == Some("yes"),
+            folder: self.folder()?,
+        })
+    }
+
+    fn router(&mut self) -> Result<router::Options> {
+        let options = router::Options {
+            group: self.take("--group").map(read_json).transpose()?,
+            config: read_json(self.need("--config")?)?,
+            events: self.take("--events").map(PathBuf::from),
+            status: watch::Sender::default(),
+        };
+        self.nothing_left()?;
+        Ok(options)
+    }
+}
+
+/// `~/.local/share/vorqify` on Linux.
+fn default_folder() -> Option<PathBuf> {
+    let from = |name| std::env::var_os(name).map(PathBuf::from);
+    let data = if cfg!(windows) {
+        from("LOCALAPPDATA")
+    } else {
+        from("XDG_DATA_HOME").or_else(|| Some(from("HOME")?.join(".local/share")))
+    };
+    Some(data?.join("vorqify"))
 }
 
 /// A line for every percent.
@@ -77,27 +192,4 @@ fn show_progress() -> impl FnMut(u64, u64) {
             println!("{percent}% of {} MB", total / 1_000_000);
         }
     }
-}
-
-fn parse(words: &[&str]) -> Result<router::Options> {
-    let (mut group, mut config, mut events) = (None, None, None);
-    for pair in words.chunks(2) {
-        match *pair {
-            ["--group", file] => group = Some(file),
-            ["--config", file] => config = Some(file),
-            ["--events", file] => events = Some(PathBuf::from(file)),
-            _ => bail!("{USAGE}"),
-        }
-    }
-    let Some(config) = config else {
-        bail!("{USAGE}")
-    };
-    Ok(router::Options {
-        group: match group {
-            Some(file) => Some(serde_json::from_slice(&std::fs::read(file)?)?),
-            None => None,
-        },
-        config: serde_json::from_slice(&std::fs::read(config)?)?,
-        events,
-    })
 }

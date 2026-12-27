@@ -13,6 +13,8 @@ mod download;
 mod gguf;
 mod prepare;
 
+use std::collections::BTreeMap;
+
 use anyhow::{Context, Result, bail};
 use reqwest::Url;
 use ring::digest::{SHA256, digest};
@@ -22,7 +24,7 @@ use vorqify_network::signature::{sign, verify};
 use vorqify_network::{PublicKey, SecretKey};
 
 pub use download::download;
-pub use prepare::prepare;
+pub use prepare::{prepare, publish};
 
 /// What we sign.
 const MODEL: &str = "vorqify split model 1";
@@ -32,14 +34,19 @@ const MAX_PIECE: u32 = 8 * 1024 * 1024;
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct SplitModel {
     pub name: String,
-    /// The version of the engine that the parts were planned with.
-    pub engine: String,
-    /// The original model file, and its size.
+    pub file: Published,
+    pub parts: Vec<Part>,
+    /// Everybody in a group must run the same engine, so it belongs to the model.
+    pub engine: Engine,
+}
+
+/// A file on a web server that can send single pieces of it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Published {
     pub url: Url,
     pub size: u64,
-    /// In the order of the file. What no part needs is left out.
+    /// In the order of the file. What nobody needs is left out.
     pub pieces: Vec<Piece>,
-    pub parts: Vec<Part>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -54,8 +61,18 @@ pub struct Piece {
 pub struct Part {
     /// Positions in the list of pieces.
     pub pieces: Vec<usize>,
-    /// The engine's settings for this part, without the path of the model.
+    /// The memory it needs on the card, in bytes.
+    pub memory: u64,
+    /// The engine's settings for this part, without the path of the model. Empty for
+    /// a model that is not split.
     pub engine_settings: Map<String, Value>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Engine {
+    pub version: String,
+    /// The packed engine for each kind of computer, like `linux-x86_64-cuda12`.
+    pub builds: BTreeMap<String, Published>,
 }
 
 /// The description as it is published. The text is signed exactly as it is here.
@@ -91,31 +108,49 @@ impl SplitModel {
             .with_context(|| format!("part {number} does not exist, there are {count} parts"))
     }
 
-    /// The bytes that a part has to download.
-    pub fn part_size(&self, part: &Part) -> u64 {
-        let sizes = part.pieces.iter().map(|i| u64::from(self.pieces[*i].size));
-        sizes.sum()
-    }
-
     fn check(&self) -> Result<()> {
-        let mut end = 0;
-        for piece in &self.pieces {
-            if piece.start < end || piece.size == 0 || piece.size > MAX_PIECE {
-                bail!("the pieces of the model make no sense");
-            }
-            end = piece.start.saturating_add(piece.size.into());
+        self.file.check().context("the model makes no sense")?;
+        for build in self.engine.builds.values() {
+            build.check().context("the engine makes no sense")?;
         }
-        let exists = |i: &usize| *i < self.pieces.len();
+        let exists = |i: &usize| *i < self.file.pieces.len();
         let in_order = |p: &Part| p.pieces.is_sorted_by(|a, b| a < b);
         let good = |p: &Part| p.pieces.iter().all(exists) && in_order(p);
-        if end > self.size || !self.parts.iter().all(good) {
+        if !self.parts.iter().all(good) {
             bail!("the parts of the model make no sense");
         }
         Ok(())
     }
 }
 
-fn fingerprint(bytes: &[u8]) -> String {
+impl Published {
+    /// The bytes of these pieces.
+    pub fn size_of(&self, pieces: &[usize]) -> u64 {
+        let sizes = pieces.iter().map(|i| u64::from(self.pieces[*i].size));
+        sizes.sum()
+    }
+
+    pub fn all_pieces(&self) -> Vec<usize> {
+        (0..self.pieces.len()).collect()
+    }
+
+    fn check(&self) -> Result<()> {
+        let mut end = 0;
+        for piece in &self.pieces {
+            if piece.start < end || piece.size == 0 || piece.size > MAX_PIECE {
+                bail!("the pieces overlap, or have a wrong size");
+            }
+            end = piece.start.saturating_add(piece.size.into());
+        }
+        if end > self.size {
+            bail!("the pieces are longer than the file");
+        }
+        Ok(())
+    }
+}
+
+/// The SHA-256 fingerprint, in hex.
+pub fn fingerprint(bytes: &[u8]) -> String {
     let hash = digest(&SHA256, bytes);
     hash.as_ref().iter().map(|b| format!("{b:02x}")).collect()
 }

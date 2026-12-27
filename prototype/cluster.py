@@ -49,6 +49,7 @@ SERVER_KEY = RUN / "keys" / "server"
 ROUTER_BASE = 12000             # they talk to each other here
 STATUS_BASE = 13000             # and tell their state here
 MEMBER_PORT = 9100              # the stand-in server for the list of members
+member_server_options = []   # for every start of that server
 running = {}        # name -> process, for those started by this program
 
 
@@ -146,7 +147,8 @@ def start_member_server(*options, key=SERVER_KEY):
     """It signs the list of members, in the place of vorqify-server."""
     program = Path(AGENT).parent / "examples" / "member_server"
     spawn("member-server", [str(program), "--group", str(GROUP), "--key", str(key),
-                            "--listen", f"127.0.0.1:{MEMBER_PORT}", *options])
+                            "--listen", f"127.0.0.1:{MEMBER_PORT}", *member_server_options,
+                            *options])
 
 
 def public_key(path):

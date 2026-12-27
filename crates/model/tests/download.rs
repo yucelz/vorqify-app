@@ -1,6 +1,7 @@
 //! Splits a small made-up model and downloads parts of it from a web server on this
 //! computer, which can be told to misbehave.
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
@@ -8,7 +9,7 @@ use std::sync::{Arc, Mutex};
 use serde_json::json;
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::net::{TcpListener, TcpStream};
-use vorqify_model::{SignedModel, SplitModel, download, prepare};
+use vorqify_model::{Engine, SignedModel, SplitModel, download, prepare, publish};
 use vorqify_network::SecretKey;
 
 const MB: usize = 1024 * 1024;
@@ -108,7 +109,19 @@ fn split(folder: &Folder, file: &[u8], server: &Server) -> SplitModel {
         let path = folder.join(&format!("stage-{part}.json"));
         std::fs::write(path, settings.to_string()).unwrap();
     }
-    prepare(&path, &folder.0, "made up", "1", server.url()).unwrap()
+    let engine = Engine {
+        version: "1".into(),
+        builds: BTreeMap::new(),
+    };
+    prepare(
+        &path,
+        Some(&folder.0),
+        "made up",
+        server.url(),
+        1000,
+        engine,
+    )
+    .unwrap()
 }
 
 #[derive(Default)]
@@ -221,7 +234,7 @@ fn check(path: &Path, whole: &[u8], part: usize) {
 }
 
 async fn get(model: &SplitModel, part: usize, path: &Path) -> anyhow::Result<()> {
-    download(model, part, path, |_, _| {}).await
+    download(&model.file, &model.parts[part].pieces, path, |_, _| {}).await
 }
 
 #[tokio::test]
@@ -233,11 +246,17 @@ async fn every_part_is_downloaded_alone() {
     for part in 0..3 {
         let path = folder.join(&format!("new/part-{part}.gguf"));
         let mut last = (0, 1);
-        download(&model, part, &path, |done, total| last = (done, total))
-            .await
-            .unwrap();
+        download(
+            &model.file,
+            &model.parts[part].pieces,
+            &path,
+            |done, total| last = (done, total),
+        )
+        .await
+        .unwrap();
         check(&path, &whole, part);
-        let size = model.part_size(&model.parts[part]);
+        let size = model.file.size_of(&model.parts[part].pieces);
+        assert_eq!(model.parts[part].memory, size + 1000);
         assert_eq!(last, (size, size));
         assert_eq!(server.sent(), size);
         // The second time, everything is there.
@@ -273,7 +292,7 @@ async fn it_continues_after_a_break() {
 
     // The program stops in the middle.
     let middle = tokio::sync::Notify::new();
-    let work = download(&model, 0, &path, |done, _| {
+    let work = download(&model.file, &model.parts[0].pieces, &path, |done, _| {
         if done > 9 * MB as u64 {
             middle.notify_one();
         }
@@ -344,6 +363,21 @@ async fn a_server_that_sends_everything_is_refused() {
 }
 
 #[tokio::test]
+async fn a_whole_file_is_downloaded() {
+    let folder = Folder::new("whole");
+    let whole = made_up_model();
+    let server = Server::start(whole.clone()).await;
+    let path = folder.join("whole.gguf");
+    std::fs::write(&path, &whole).unwrap();
+    let file = publish(&path, server.url()).unwrap();
+    let copy = folder.join("copy");
+    download(&file, &file.all_pieces(), &copy, |_, _| {})
+        .await
+        .unwrap();
+    assert!(std::fs::read(copy).unwrap() == whole);
+}
+
+#[tokio::test]
 async fn only_our_signature_counts() {
     let folder = Folder::new("signature");
     let whole = made_up_model();
@@ -362,9 +396,9 @@ async fn only_our_signature_counts() {
     wrong.parts[0].pieces.push(10_000);
     assert!(SignedModel::sign(&wrong, &ours).is_err());
     let mut wrong = model.clone();
-    wrong.pieces[1].start = 0;
+    wrong.file.pieces[1].start = 0;
     assert!(SignedModel::sign(&wrong, &ours).is_err());
     let mut wrong = model;
-    wrong.size = 10;
+    wrong.file.size = 10;
     assert!(SignedModel::sign(&wrong, &ours).is_err());
 }

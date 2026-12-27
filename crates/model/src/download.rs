@@ -1,4 +1,4 @@
-//! Downloads one part of a model.
+//! Downloads pieces of a file.
 
 use std::fs::{File, OpenOptions};
 use std::io::{Read, Seek, SeekFrom, Write};
@@ -12,7 +12,7 @@ use reqwest::redirect::Policy;
 use tokio::time::sleep;
 use vorqify_network::http;
 
-use crate::{Piece, SplitModel, fingerprint};
+use crate::{Piece, Published, fingerprint};
 
 /// Try again after this time, then twice as long, and so on.
 const FIRST_RETRY: Duration = Duration::from_millis(500);
@@ -29,25 +29,23 @@ enum Problem {
     ForGood(anyhow::Error),
 }
 
-/// Bring `file` to the state where it has everything that this part needs, and
-/// check all of it. Pieces that are there already are not downloaded again, so this
+/// Bring `file` to the state where it has these pieces, and check all of them. Pieces that are there already are not downloaded again, so this
 /// continues after a break, and repairs a damaged file.
 ///
 /// `progress` hears how many bytes are there, and how many are needed.
 pub async fn download(
-    model: &SplitModel,
-    part: usize,
+    source: &Published,
+    pieces: &[usize],
     file: &Path,
     mut progress: impl FnMut(u64, u64),
 ) -> Result<()> {
-    let part = model.part(part)?;
-    let total = model.part_size(part);
-    let mut output = open(file, model.size)
-        .with_context(|| format!("cannot write the model to {}", file.display()))?;
+    let total = source.size_of(pieces);
+    let mut output =
+        open(file, source.size).with_context(|| format!("cannot write to {}", file.display()))?;
 
     let mut done = 0;
     let mut missing: Vec<&Piece> = Vec::new();
-    for piece in part.pieces.iter().map(|i| &model.pieces[*i]) {
+    for piece in pieces.iter().map(|i| &source.pieces[*i]) {
         if is_there(&mut output, piece)? {
             done += u64::from(piece.size);
             progress(done, total);
@@ -61,7 +59,7 @@ pub async fn download(
     let (mut tries, mut retry) = (0, FIRST_RETRY);
     while !missing.is_empty() {
         let before = missing.len();
-        let result = fetch(model, &mut output, &mut missing, |bytes| {
+        let result = fetch(source, &mut output, &mut missing, |bytes| {
             done += bytes;
             progress(done, total);
         })
@@ -110,7 +108,7 @@ fn is_there(file: &mut File, piece: &Piece) -> Result<bool> {
 /// Ask for all missing pieces that follow each other, and take those that are right
 /// off the list.
 async fn fetch(
-    model: &SplitModel,
+    source: &Published,
     file: &mut File,
     missing: &mut Vec<&Piece>,
     mut progress: impl FnMut(u64),
@@ -126,7 +124,7 @@ async fn fetch(
     });
     let count = row.count();
 
-    let url = &model.url;
+    let url = &source.url;
     let safe_places = Policy::custom(|attempt| {
         if attempt.previous().len() > MAX_REDIRECTS || !http::is_safe(attempt.url()) {
             attempt.error("the server sends us to a wrong place")
@@ -152,10 +150,10 @@ async fn fetch(
             Problem::ForGood(error)
         });
     }
-    let expected = format!("bytes {}-{}/{}", first.start, end - 1, model.size);
+    let expected = format!("bytes {}-{}/{}", first.start, end - 1, source.size);
     let range = answer.headers().get(CONTENT_RANGE);
     if range.is_none_or(|r| r.as_bytes() != expected.as_bytes()) {
-        let error = anyhow!("{url} is not the file that this model was made from");
+        let error = anyhow!("{url} is not the file that was described");
         return Err(Problem::ForGood(error));
     }
 
@@ -173,7 +171,7 @@ async fn fetch(
             }
         }
         if fingerprint(&bytes[..size]) != piece.sha256 {
-            let error = anyhow!("{url} has changed since this model was made from it");
+            let error = anyhow!("{url} has changed since it was described");
             return Err(Problem::ForGood(error));
         }
         write(file, piece, &bytes[..size]).map_err(Problem::ForGood)?;
@@ -189,5 +187,5 @@ fn write(file: &mut File, piece: &Piece, bytes: &[u8]) -> Result<()> {
         file.seek(SeekFrom::Start(piece.start))?;
         file.write_all(bytes)
     };
-    write().context("cannot write the model to the disk")
+    write().context("cannot write to the disk")
 }

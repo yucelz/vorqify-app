@@ -1,0 +1,523 @@
+//! Shares this computer: does what the server orders, until the owner stops it.
+//!
+//! ```text
+//!   check the computer -> speed test -> download -> load -> ready
+//!                              ^                               |
+//!                              +------- a new order -----------+
+//! ```
+//!
+//! The router runs inside this program, the engine in one of its own. If something
+//! goes wrong, it tells the server and the owner, and tries again after a while.
+
+use std::fs::{File, TryLockError};
+use std::net::SocketAddr;
+use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant, SystemTime};
+
+use anyhow::{Context, Result, bail};
+use reqwest::Url;
+use serde::{Deserialize, Serialize};
+use tokio::sync::watch;
+use tokio::time::{sleep, timeout};
+use vorqify_network::members::seconds;
+use vorqify_network::orders::{Computer, Description, REPORT_EVERY, Report, Speed, State, Task};
+use vorqify_network::{PublicKey, SecretKey, load_or_create_key};
+
+use crate::control::{self, Holding, Progress, Shown};
+use crate::engine::{self, Device, Engine, Ports};
+use crate::files::Files;
+use crate::router::{self, Options, ThisComputer};
+use crate::server::{self, Server};
+
+const FIRST_RETRY: Duration = Duration::from_secs(2);
+const LAST_RETRY: Duration = Duration::from_secs(300);
+/// Work that went well for this long was not a failure from the start.
+const GOOD_RUN: Duration = Duration::from_secs(60);
+/// The server hears about a change at least this much later than the last report.
+const REPORT_PAUSE: Duration = Duration::from_millis(500);
+/// While there is nothing to do, look again how much memory is free.
+const CHECK_AGAIN: Duration = Duration::from_secs(60);
+/// Say goodbye to the server, but do not let the owner wait for it.
+const GOODBYE: Duration = Duration::from_secs(1);
+
+pub struct Sharing {
+    /// The address of vorqify-server.
+    pub server: Url,
+    /// Orders and lists of members must be signed with this key.
+    pub server_key: PublicKey,
+    /// Models must be signed with this key.
+    pub maker_key: PublicKey,
+    /// Everything we keep is in here.
+    pub folder: PathBuf,
+    /// The file with the secret key of this computer, by default `key` in the folder.
+    pub key: Option<PathBuf>,
+    /// Where other members connect, by default any free port.
+    pub listen: Option<SocketAddr>,
+    /// Compute on the processor, for tests on computers without a card.
+    pub processor: bool,
+    /// Write down what the router does, for tests.
+    pub events: Option<PathBuf>,
+}
+
+/// The last speed test, and what it was for.
+#[derive(Serialize, Deserialize)]
+struct SpeedTest {
+    model: String,
+    system: String,
+    gpu: Option<String>,
+    speed: Speed,
+}
+
+/// What the parts of this program tell each other.
+struct Agent {
+    sharing: Sharing,
+    files: Files,
+    key: SecretKey,
+    key_file: PathBuf,
+    shown: watch::Sender<Shown>,
+    addresses: watch::Sender<Vec<SocketAddr>>,
+    orders: watch::Receiver<Option<Task>>,
+}
+
+pub async fn run(sharing: Sharing) -> Result<()> {
+    let folder = private_folder(&sharing.folder)?;
+    // Held until this program ends, however it ends.
+    let lock = File::create(folder.join("agent.lock"))?;
+    match lock.try_lock() {
+        Ok(()) => {}
+        Err(TryLockError::WouldBlock) => bail!("vorqify is already sharing this computer"),
+        Err(TryLockError::Error(error)) => return Err(error.into()),
+    }
+    let key_file = sharing.key.clone().unwrap_or_else(|| folder.join("key"));
+    let sharing = Sharing { folder, ..sharing };
+
+    let (stop, stopped) = watch::channel(false);
+    let (shown, watching) = watch::channel(Shown {
+        version: env!("CARGO_PKG_VERSION"),
+        ..Shown::default()
+    });
+    control::serve(&sharing.folder, watching.clone(), stop.clone())?;
+    tokio::spawn(async move {
+        router::stop_signal().await;
+        stop.send_replace(true);
+    });
+    tokio::spawn(print(watching));
+
+    let (orders_in, orders) = watch::channel(None);
+    let agent = Agent {
+        files: Files {
+            folder: sharing.folder.clone(),
+            maker: sharing.maker_key,
+        },
+        key: load_or_create_key(&key_file)?,
+        key_file,
+        sharing,
+        shown,
+        addresses: watch::Sender::new(Vec::new()),
+        orders,
+    };
+    tokio::select! {
+        () = agent.report(orders_in) => {}
+        () = agent.work(stopped) => {}
+    }
+    agent.show(|s| {
+        s.state = State::Off;
+        s.model = None;
+        s.message.clear();
+    });
+    let _ = timeout(GOODBYE, agent.send_report()).await;
+    Ok(())
+}
+
+/// The folder, for nobody but the owner.
+fn private_folder(folder: &Path) -> Result<PathBuf> {
+    std::fs::create_dir_all(folder)
+        .with_context(|| format!("cannot use the folder {}", folder.display()))?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(folder, std::fs::Permissions::from_mode(0o700))?;
+    }
+    Ok(folder.canonicalize()?)
+}
+
+/// For people who start it by hand.
+async fn print(mut shown: watch::Receiver<Shown>) {
+    let mut last = String::new();
+    loop {
+        let line = {
+            let now = shown.borrow_and_update();
+            let mut line = format!("{:?}", now.state);
+            if let Some(Holding { name, part, parts }) = &now.model {
+                line += &format!(": part {part} of {parts} of {name}");
+            }
+            if let Some(Progress { done_mb, total_mb }) = now.download {
+                let percent = done_mb * 100 / total_mb.max(1) / 10 * 10;
+                line += &format!(", {percent}% of {total_mb} MB");
+            }
+            if !now.message.is_empty() {
+                line += &format!(". {}", now.message);
+            }
+            line
+        };
+        if line != last {
+            println!("{line}");
+            last = line;
+        }
+        if shown.changed().await.is_err() {
+            return;
+        }
+    }
+}
+
+/// Waits until the owner stops sharing, or for ever.
+async fn is_true(stopped: &mut watch::Receiver<bool>) {
+    if stopped.wait_for(|stop| *stop).await.is_err() {
+        std::future::pending().await
+    }
+}
+
+impl Agent {
+    fn show(&self, change: impl FnOnce(&mut Shown)) {
+        self.shown.send_if_modified(|shown| {
+            let before = shown.clone();
+            change(shown);
+            *shown != before
+        });
+    }
+
+    fn show_state(&self, state: State, message: &str) {
+        self.show(|s| {
+            s.state = state;
+            s.message = message.into();
+            s.download = None;
+        });
+    }
+
+    async fn send_report(&self) -> Result<Task> {
+        let report = {
+            let shown = self.shown.borrow();
+            Report {
+                key: self.key.public(),
+                time: seconds(SystemTime::now()),
+                state: shown.state,
+                version: shown.version.into(),
+                computer: shown.computer.clone(),
+                addresses: self.addresses.borrow().clone(),
+            }
+        };
+        let server = &self.sharing.server;
+        let order = server::report(server, &self.sharing.server_key, &self.key, &report);
+        Ok(order.await?.task)
+    }
+
+    /// Tell the server how we are, and pass on its orders.
+    async fn report(&self, orders: watch::Sender<Option<Task>>) {
+        let (mut shown, mut addresses) = (self.shown.subscribe(), self.addresses.subscribe());
+        let mut reported = String::new();
+        loop {
+            let sent = self.shown.borrow().state;
+            let had_computer = self.shown.borrow().computer.clone();
+            addresses.mark_unchanged();
+            match self.send_report().await {
+                Ok(task) => {
+                    reported.clear();
+                    orders.send_if_modified(|order| {
+                        let new = Some(task);
+                        let differs = *order != new;
+                        *order = new;
+                        differs
+                    });
+                }
+                // The order that we have still counts. Without a new list of members,
+                // the router stops by itself.
+                Err(error) => {
+                    let text = format!("{error:#}");
+                    if text != reported {
+                        eprintln!("Cannot reach vorqify-server: {text}");
+                        reported = text;
+                    }
+                }
+            }
+            sleep(REPORT_PAUSE).await;
+            let news = |s: &Shown| s.state != sent || s.computer != had_computer;
+            tokio::select! {
+                () = sleep(REPORT_EVERY) => {}
+                _ = shown.wait_for(news) => {}
+                _ = addresses.changed() => {}
+            }
+        }
+    }
+
+    /// Do what the server orders, until the owner stops us.
+    async fn work(&self, mut stopped: watch::Receiver<bool>) {
+        let mut orders = self.orders.clone();
+        let mut retry = FIRST_RETRY;
+        let mut device = None;
+        loop {
+            let order = orders.borrow_and_update().clone();
+            let started = Instant::now();
+            // Everything that is running stops cleanly when this becomes true.
+            let (over, is_over) = watch::channel(false);
+            let result = {
+                let mut work = std::pin::pin!(self.follow(order, &mut device, is_over));
+                let result = tokio::select! {
+                    result = &mut work => Some(result),
+                    () = is_true(&mut stopped) => None,
+                    Ok(()) = orders.changed() => None,
+                };
+                if result.is_none() {
+                    over.send_replace(true);
+                    let _ = work.await;
+                }
+                result
+            };
+            self.show(|s| (s.model, s.questions, s.connected, s.answers_at) = (None, 0, 0, None));
+            if *stopped.borrow() {
+                return;
+            }
+            if let Some(Err(error)) = result {
+                self.show_state(State::Problem, &format!("{error:#}"));
+                device = None; // something may have changed
+                if started.elapsed() > GOOD_RUN {
+                    retry = FIRST_RETRY;
+                }
+                tokio::select! {
+                    () = sleep(retry) => {}
+                    () = is_true(&mut stopped) => return,
+                }
+                retry = (retry * 2).min(LAST_RETRY);
+            }
+        }
+    }
+
+    /// Ends with an error if it does not work. When `over` becomes true, it ends soon.
+    async fn follow(
+        &self,
+        order: Option<Task>,
+        device: &mut Option<Device>,
+        mut over: watch::Receiver<bool>,
+    ) -> Result<()> {
+        let computer = self.shown.borrow().computer.clone();
+        let (Some(computer), Some(known)) = (&computer, device.as_ref()) else {
+            if computer.is_none() {
+                self.show_state(State::Checking, "");
+            }
+            let check = crate::computer::check(self.sharing.processor, &self.sharing.folder);
+            let (mut found, its_device) = check.await?;
+            found.speed = computer.and_then(|c| c.speed);
+            *device = Some(its_device);
+            self.show(|s| s.computer = Some(found));
+            return Ok(());
+        };
+        match order {
+            None => is_true(&mut over).await,
+            Some(Task::Wait { reason }) => {
+                self.show_state(State::Waiting, &reason);
+                tokio::select! {
+                    () = sleep(CHECK_AGAIN) => *device = None,
+                    () = is_true(&mut over) => {}
+                }
+            }
+            Some(Task::Test { model }) => {
+                if computer.speed.is_some() {
+                    is_true(&mut over).await; // the server has not heard of it yet
+                    return Ok(());
+                }
+                self.show_state(State::Testing, "");
+                tokio::select! {
+                    result = self.test(&model, computer, known) => result?,
+                    () = is_true(&mut over) => {}
+                }
+            }
+            Some(Task::Hold {
+                member,
+                part,
+                model,
+            }) => {
+                self.hold(member, part.into(), &model, computer, known, over)
+                    .await?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Test the speed, or take the result of the same test from last time.
+    async fn test(&self, from: &Description, computer: &Computer, device: &Device) -> Result<()> {
+        let file = self.sharing.folder.join("speed.json");
+        let same = |t: &SpeedTest| {
+            t.model == from.sha256 && t.system == computer.system && t.gpu == computer.gpu
+        };
+        let last = std::fs::read(&file).ok();
+        let last = last.and_then(|data| serde_json::from_slice(&data).ok());
+        let test = match last.filter(same) {
+            Some(test) => test,
+            None => {
+                let test = SpeedTest {
+                    model: from.sha256.clone(),
+                    system: computer.system.clone(),
+                    gpu: computer.gpu.clone(),
+                    speed: self.test_now(from, computer, device).await?,
+                };
+                std::fs::write(file, serde_json::to_vec(&test)?)?;
+                test
+            }
+        };
+        self.show(|s| {
+            if let Some(computer) = &mut s.computer {
+                computer.speed = Some(test.speed);
+            }
+        });
+        Ok(())
+    }
+
+    async fn test_now(
+        &self,
+        from: &Description,
+        computer: &Computer,
+        device: &Device,
+    ) -> Result<Speed> {
+        let model = self.files.model(from).await?;
+        let (program, file) = self.get(from, &model, 0, computer, State::Testing).await?;
+        self.show(|s| s.download = None);
+        engine::test_speed(&program, &file, device, &self.sharing.folder).await
+    }
+
+    async fn get(
+        &self,
+        from: &Description,
+        model: &vorqify_model::SplitModel,
+        part: usize,
+        computer: &Computer,
+        state: State,
+    ) -> Result<(PathBuf, PathBuf)> {
+        self.show_state(state, "");
+        let progress = |done, total| {
+            self.show(|s| {
+                s.download = Some(Progress {
+                    done_mb: done / 1_000_000,
+                    total_mb: total / 1_000_000,
+                });
+            });
+        };
+        self.files
+            .get(from, model, part, &computer.system, progress)
+            .await
+    }
+
+    /// Hold one part for the group.
+    async fn hold(
+        &self,
+        member: String,
+        number: usize,
+        from: &Description,
+        computer: &Computer,
+        device: &Device,
+        mut over: watch::Receiver<bool>,
+    ) -> Result<()> {
+        let prepare = async {
+            let model = self.files.model(from).await?;
+            let part = model.part(number)?;
+            if computer.gpu.is_some() && computer.free_memory < part.memory {
+                let gb = |bytes: u64| bytes as f64 / 1e9;
+                bail!(
+                    "the card has {:.1} GB of free memory, and this part needs {:.1} GB",
+                    gb(computer.free_memory),
+                    gb(part.memory)
+                );
+            }
+            self.show(|s| {
+                s.model = Some(Holding {
+                    name: model.name.clone(),
+                    part: number + 1,
+                    parts: model.parts.len(),
+                });
+            });
+            let files = self
+                .get(from, &model, number, computer, State::Downloading)
+                .await?;
+            self.files.keep_only(from, &files.0)?;
+            Ok((part.engine_settings.clone(), files))
+        };
+        let (settings, (program, file)) = tokio::select! {
+            result = prepare => result?,
+            () = is_true(&mut over) => return Ok(()),
+        };
+
+        // The router comes first, because the engine of the first part looks for it.
+        self.show_state(State::Loading, "");
+        let ports = Ports::free()?;
+        let status = watch::Sender::new(router::Status::default());
+        let options = Options {
+            group: None,
+            config: ThisComputer {
+                member,
+                key: self.key_file.clone(),
+                saved_data: self.sharing.folder.join("questions"),
+                server: Some(Server {
+                    url: self.sharing.server.join("members")?,
+                    key: self.sharing.server_key,
+                }),
+                listen: self.sharing.listen,
+                engine: ports.engine,
+                engine_out: ports.out,
+                status: None,
+                model: Some(from.sha256.clone()),
+                work_ms: None,
+                upload_mbps: None,
+                test_delay_ms: 0.0,
+                test_mbps: 0.0,
+            },
+            events: self.sharing.events.clone(),
+            status: status.clone(),
+        };
+        let mut watched = status.subscribe();
+        let mut router_over = over.clone();
+        let router = router::run(options, async move { is_true(&mut router_over).await });
+        let folder = &self.sharing.folder;
+        let engine = async {
+            // It must be there before the engine asks for it.
+            watched.wait_for(|s| s.list > 0).await?;
+            let mut engine = Engine::start_part(&program, &file, &settings, device, ports, folder)?;
+            let work = async {
+                engine.loaded().await?;
+                self.show_state(State::Ready, "");
+                if number == 0 {
+                    self.show(|s| s.answers_at = Some(format!("http://{}", ports.answers)));
+                }
+                let status = engine.ended().await?;
+                bail!("the engine ended ({status})")
+            };
+            let result = tokio::select! {
+                result = work => result,
+                () = is_true(&mut over) => Ok(()),
+            };
+            engine.stop().await;
+            result
+        };
+        let watch = async {
+            let mut status = status.subscribe();
+            while status.changed().await.is_ok() {
+                self.pass_on(&status.borrow_and_update());
+            }
+            Ok(())
+        };
+        tokio::select! {
+            result = async { tokio::try_join!(router, engine) } => result.map(|_| ()),
+            result = watch => result,
+        }
+    }
+
+    fn pass_on(&self, status: &router::Status) {
+        self.addresses.send_if_modified(|addresses| {
+            let differs = *addresses != status.addresses;
+            if differs {
+                addresses.clone_from(&status.addresses);
+            }
+            differs
+        });
+        let is_connected = |r: &&vorqify_network::Route| **r != vorqify_network::Route::None;
+        let connected = status.routes.values().filter(is_connected).count();
+        self.show(|s| (s.questions, s.connected) = (status.questions.len(), connected));
+    }
+}

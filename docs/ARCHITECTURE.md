@@ -639,6 +639,15 @@ vorqify-app/
 
 Approving this document means yes to all eleven, unless you say otherwise. It does not approve any spending.
 
+### Bigger models: Mixture of Experts (to be tested)
+
+**Noted for later by yucelz:** test Mixture of Experts (MoE) models for the bigger models of the future. Nothing about this test is approved or planned in detail yet.
+
+An MoE model consists of many small groups, called experts, and uses only a few of them for each word. The 80B that we tested over three countries is one: only about 3B of its 80B parameters work on each word. So each word needs little computing, but all experts must still be in GPU memory.
+
+- **How we split them:** by layers, like every other model. All experts of a layer stay on one computer. Spreading them over the internet would add many trips for each word, and the network is already the slow part (measured).
+- **To be tested:** how speed, memory for each part, and the number of computers change with MoE models that are bigger than 80B.
+
 ### What we still do not know
 
 | Question | Answered in |

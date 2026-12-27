@@ -13,15 +13,13 @@
 
 pub mod http;
 mod key;
-pub mod members;
-pub mod signature;
 mod wire;
 
 use std::collections::BTreeMap;
 use std::net::SocketAddr;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, RwLock, RwLockReadGuard, RwLockWriteGuard};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, bail};
 use iroh::endpoint::{
@@ -35,6 +33,7 @@ use vorqify_router::{Control, Event, LinkId, LinkMessage, MemberId, Open};
 
 pub use iroh::{PublicKey, SecretKey};
 pub use key::load_or_create as load_or_create_key;
+pub use vorqify_messages::{members, orders, signature};
 
 /// Changes when routers of different versions cannot talk to each other.
 const PROTOCOL: &[u8] = b"vorqify/router/2";
@@ -45,6 +44,8 @@ const DIAL_EVERY_LATER: Duration = Duration::from_secs(3);
 /// earlier, but gives a short interruption the chance to pass.
 const IDLE_TIMEOUT: Duration = Duration::from_secs(6);
 const KEEP_ALIVE: Duration = Duration::from_secs(1);
+/// Two calls within this time were made at the same time.
+const CROSSED_CALLS: Duration = Duration::from_secs(3);
 /// Our half of a link was closed. The other half may take this long.
 const CLOSE_TIMEOUT: Duration = Duration::from_secs(10);
 /// Links that one member can have open to us at the same time.
@@ -117,6 +118,7 @@ struct Line {
 
 struct Current {
     connection: Connection,
+    since: Instant,
     first_choice: bool,
     control: UnboundedSender<Control>,
 }
@@ -270,6 +272,11 @@ impl Network {
         self.links.remove(&link);
     }
 
+    /// Where other members can reach this computer, as far as it knows.
+    pub fn addresses(&self) -> Vec<SocketAddr> {
+        self.endpoint.addr().ip_addrs().copied().collect()
+    }
+
     pub fn routes(&self) -> Vec<(MemberId, Route)> {
         let lines = self.shared.lines();
         lines.values().map(|l| (l.member, l.route())).collect()
@@ -278,6 +285,17 @@ impl Network {
     fn collect_arrived(&mut self) {
         while let Ok((link, sender)) = self.arrived.try_recv() {
             self.links.insert(link, sender);
+        }
+    }
+}
+
+/// Without this, the tasks in the background would go on, and fight for connections
+/// with the next network that uses the same key.
+impl Drop for Network {
+    fn drop(&mut self) {
+        let endpoint = self.endpoint.clone();
+        if let Ok(runtime) = tokio::runtime::Handle::try_current() {
+            runtime.spawn(async move { endpoint.close().await });
         }
     }
 }
@@ -429,7 +447,10 @@ fn use_connection(shared: &Arc<Shared>, line: &Arc<Line>, connection: Connection
     }
     if let Some(old) = &*current {
         let alive = old.connection.close_reason().is_none();
-        if alive && old.first_choice && !first_choice {
+        // Later, a new call means that they have lost the old connection, for example
+        // because their program crashed and started again.
+        let same_time = old.since.elapsed() < CROSSED_CALLS;
+        if alive && same_time && old.first_choice && !first_choice {
             connection.close(DUPLICATE.into(), b"already connected");
             return;
         }
@@ -438,6 +459,7 @@ fn use_connection(shared: &Arc<Shared>, line: &Arc<Line>, connection: Connection
     }
     *current = Some(Current {
         connection: connection.clone(),
+        since: Instant::now(),
         first_choice,
         control,
     });

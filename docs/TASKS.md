@@ -41,6 +41,7 @@ Last updated: 27 December 2026. The details of each step are in the [architectur
 | 31 | E3, F2, G1, G4, W1 | Connect to the real server | H1 | `vorqify-server`, `crates/agent/` | Not estimated, the server is not started | Members register or log in on the website, return to VS Code, and get work from it | ⛔ Blocked |
 | 32 | None | **yucelz:** have a lawyer write or check the user agreement and the privacy notice | H3 | Outside the project | Price comes from the lawyer | Both texts are ready to accept | 🟢 Ready to start |
 | 33 | C3, H1, H3 | First members | H2 | Members' homes | 2 weeks | About 10 members run it for two weeks | ⛔ Blocked |
+| 34 | F2 | Later: test a Mixture of Experts (MoE) model that is bigger than 80B | F3 | Rented computers | Price comes first, not approved | We know its speed, the memory for each part, and how many computers it needs | ⛔ Blocked |
 
 ## How to read it
 

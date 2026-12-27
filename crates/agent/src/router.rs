@@ -12,7 +12,7 @@ use tokio::io::AsyncWriteExt;
 use tokio::net::TcpListener;
 use tokio::sync::mpsc::unbounded_channel;
 use tokio::sync::watch;
-use tokio::time::MissedTickBehavior;
+use tokio::time::{MissedTickBehavior, timeout};
 use vorqify_engine::{Engine, Role};
 use vorqify_network::members::{LONGEST, ListedMember, MemberList, seconds};
 use vorqify_network::{Conditions, Network, Peer, PublicKey, Relays, Route, Settings};
@@ -22,12 +22,15 @@ use crate::saved::SavedData;
 use crate::server::{self, Server};
 
 const TICK: Duration = Duration::from_millis(20);
+const GOODBYE: Duration = Duration::from_secs(1);
 
 pub struct Options {
     /// Without it, the list of members comes from the server.
     pub group: Option<Group>,
     pub config: ThisComputer,
     pub events: Option<PathBuf>,
+    /// Hears the state many times a second.
+    pub status: watch::Sender<Status>,
 }
 
 /// The group file, the same for all members. It is not signed and never changes, so
@@ -59,7 +62,10 @@ pub struct ThisComputer {
     /// Where our engine finds the router, as its next part.
     pub engine_out: SocketAddr,
     /// Every connection here gets the state as JSON.
-    pub status: SocketAddr,
+    pub status: Option<SocketAddr>,
+    /// The model that this computer holds, see [`MemberList::model`]. Other members
+    /// with another model would make nonsense of our answers.
+    pub model: Option<String>,
     /// Working time for one word. Slower computers are chosen less often.
     pub work_ms: Option<f64>,
     pub upload_mbps: Option<f64>,
@@ -72,15 +78,18 @@ pub struct ThisComputer {
 }
 
 #[derive(Clone, Default, Serialize)]
-struct Status {
-    questions: Vec<QuestionState>,
-    down: Vec<String>,
+pub struct Status {
+    pub questions: Vec<QuestionState>,
+    pub down: Vec<String>,
     /// How each other member is reached: none, relay or direct.
-    routes: BTreeMap<String, Route>,
+    pub routes: BTreeMap<String, Route>,
     /// The time one trip to each other member takes, in ms.
-    delays: BTreeMap<String, f32>,
+    pub delays: BTreeMap<String, f32>,
     /// The number of the last list from the server.
-    list: u64,
+    pub list: u64,
+    /// Where other members can reach us. Never shown to anybody.
+    #[serde(skip)]
+    pub addresses: Vec<SocketAddr>,
 }
 
 /// Who is in the group now.
@@ -88,7 +97,6 @@ struct Membership {
     me: MemberId,
     key: PublicKey,
     part: u16,
-    parts: u16,
     /// 0 for the group file, which has no number.
     number: u64,
     /// Checked with two clocks: one can be set back, the other can stand still
@@ -138,12 +146,14 @@ impl Membership {
     }
 }
 
-pub async fn run(options: Options) -> Result<()> {
-    let mut stop = std::pin::pin!(stop_signal());
+/// Work until `stop` is ready.
+pub async fn run(options: Options, stop: impl Future<Output = ()>) -> Result<()> {
+    let mut stop = std::pin::pin!(stop);
     let Options {
         group,
         config: mine,
         events,
+        status,
     } = options;
     let me: MemberId = mine
         .member
@@ -151,7 +161,10 @@ pub async fn run(options: Options) -> Result<()> {
         .context("the member id is not a hex number")?;
     let key = vorqify_network::load_or_create_key(&mine.key)?;
     // Only encrypted connections may leave this computer.
-    for address in [mine.engine, mine.engine_out, mine.status] {
+    for address in [mine.engine, mine.engine_out]
+        .into_iter()
+        .chain(mine.status)
+    {
         if !address.ip().is_loopback() {
             bail!("{address} must be on this computer, because it has no protection");
         }
@@ -170,6 +183,7 @@ pub async fn run(options: Options) -> Result<()> {
             parts: group.members.iter().map(|m| m.part + 1).max().unwrap_or(0),
             places: group.places,
             members: group.members,
+            model: String::new(),
         },
         (None, Some(server)) => {
             tokio::spawn(server::follow(server, key.clone(), lists_in.clone()));
@@ -180,6 +194,9 @@ pub async fn run(options: Options) -> Result<()> {
         }
         _ => bail!("the members come either from a group file or from a server"),
     };
+    if mine.model.as_ref().is_some_and(|m| *m != first.model) {
+        bail!("the group runs another model");
+    }
     let my_part = first
         .members
         .iter()
@@ -190,7 +207,6 @@ pub async fn run(options: Options) -> Result<()> {
         me,
         key: key.public(),
         part: my_part,
-        parts: first.parts,
         number: 0,
         ends: None,
     };
@@ -245,11 +261,12 @@ pub async fn run(options: Options) -> Result<()> {
         },
     )
     .context("cannot open the port for the engine")?;
-    let (status, watch) = watch::channel(Status::default());
-    let listener = TcpListener::bind(mine.status)
-        .await
-        .context("cannot open the status port")?;
-    tokio::spawn(serve_status(listener, watch));
+    if let Some(address) = mine.status {
+        let listener = TcpListener::bind(address)
+            .await
+            .context("cannot open the status port")?;
+        tokio::spawn(serve_status(listener, status.subscribe()));
+    }
     let mut log = match events {
         Some(path) => Some(
             std::fs::File::options()
@@ -266,11 +283,12 @@ pub async fn run(options: Options) -> Result<()> {
     loop {
         let mut event = tokio::select! {
             () = &mut stop => {
-                net.close().await; // so that nobody has to wait for us
+                // So that nobody has to wait for us. Those who are gone do not answer.
+                let _ = timeout(GOODBYE, net.close()).await;
                 return Ok(());
             }
             Some(list) = lists.recv() => {
-                if list.parts != group.parts || list.places != first.places {
+                if (list.parts, list.places, &list.model) != (first.parts, first.places, &first.model) {
                     bail!("the group has changed, please start again");
                 }
                 group.renew(&list);
@@ -329,13 +347,14 @@ pub async fn run(options: Options) -> Result<()> {
                 routes,
                 delays,
                 list: group.number,
+                addresses: net.addresses(),
             });
         }
     }
 }
 
 /// Somebody wants the program to end.
-async fn stop_signal() {
+pub async fn stop_signal() {
     #[cfg(unix)]
     {
         use tokio::signal::unix::{SignalKind, signal};

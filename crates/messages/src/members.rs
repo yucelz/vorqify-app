@@ -8,7 +8,7 @@ use std::net::SocketAddr;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use anyhow::{Context, Result, bail};
-use iroh::{PublicKey, SecretKey};
+use iroh_base::{PublicKey, SecretKey};
 use serde::{Deserialize, Serialize};
 
 use crate::signature::{sign, verify};
@@ -33,6 +33,10 @@ pub struct MemberList {
     /// Questions each member can hold at once.
     pub places: u16,
     pub members: Vec<ListedMember>,
+    /// The fingerprint of the description of the model that they all run, see
+    /// [`Description`](crate::orders::Description). Empty in tests without one.
+    #[serde(default)]
+    pub model: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -144,6 +148,7 @@ mod tests {
                 key: SecretKey::generate().public(),
                 addresses: vec!["127.0.0.1:1".parse().unwrap()],
             }],
+            model: String::new(),
         }
     }
 
