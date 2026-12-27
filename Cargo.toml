@@ -12,8 +12,11 @@ publish = false
 
 [workspace.dependencies]
 vorqify-engine = { path = "crates/engine" }
+vorqify-network = { path = "crates/network" }
 vorqify-router = { path = "crates/router" }
+anyhow = "1"
 serde = { version = "1", features = ["derive"] }
+tokio = { version = "1", features = ["io-util", "macros", "net", "rt-multi-thread", "signal", "sync", "time"] }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

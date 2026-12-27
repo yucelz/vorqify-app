@@ -1,0 +1,313 @@
+//! Real connections between routers, on this computer.
+
+use std::collections::BTreeMap;
+use std::net::SocketAddr;
+use std::time::Duration;
+
+use tokio::sync::mpsc::{UnboundedReceiver, unbounded_channel};
+use tokio::time::{Instant, sleep, timeout};
+use vorqify_network::{Conditions, Network, Peer, Relays, Route, SecretKey, Settings};
+use vorqify_router::{Control, Event, Frame, LinkId, LinkMessage, MemberId, Open, QuestionId};
+
+const ALICE: MemberId = MemberId(1);
+const BOB: MemberId = MemberId(2);
+const STRANGER: MemberId = MemberId(3);
+
+struct Router {
+    net: Network,
+    events: UnboundedReceiver<Event>,
+}
+
+/// A free port. Another program could take it in between, but that is unlikely.
+fn address() -> SocketAddr {
+    std::net::UdpSocket::bind("127.0.0.1:0")
+        .unwrap()
+        .local_addr()
+        .unwrap()
+}
+
+async fn start(
+    key: &SecretKey,
+    listen: SocketAddr,
+    relays: Relays,
+    peers: &[(MemberId, &SecretKey, Option<SocketAddr>)],
+) -> Router {
+    let (sender, events) = unbounded_channel();
+    let peer = |(id, key, address): &(MemberId, &SecretKey, Option<SocketAddr>)| {
+        (
+            *id,
+            Peer {
+                key: key.public(),
+                addresses: address.iter().copied().collect(),
+            },
+        )
+    };
+    let settings = Settings {
+        key: key.clone(),
+        listen: Some(listen),
+        relays,
+        peers: peers.iter().map(peer).collect::<BTreeMap<_, _>>(),
+        conditions: Conditions::default(),
+    };
+    Router {
+        net: Network::start(settings, sender).await.unwrap(),
+        events,
+    }
+}
+
+impl Router {
+    async fn next(&mut self) -> Event {
+        timeout(Duration::from_secs(10), self.events.recv())
+            .await
+            .unwrap()
+            .unwrap()
+    }
+
+    /// Send pings until one comes back from the other side's own pings.
+    async fn wait_for_ping(&mut self, other: &Router, to: MemberId) -> MemberId {
+        let ping = Control::Ping { sent_ms: 0 };
+        let deadline = Instant::now() + Duration::from_secs(20);
+        while Instant::now() < deadline {
+            other.net.control(to, ping.clone());
+            if let Ok(Some(event)) = timeout(Duration::from_millis(50), self.events.recv()).await
+                && let Event::Control { from, .. } = event
+            {
+                return from;
+            }
+        }
+        panic!("no ping arrived");
+    }
+}
+
+/// Two routers that know each other's key and address.
+async fn pair() -> (Router, Router) {
+    let (a, b) = (SecretKey::generate(), SecretKey::generate());
+    let (at_a, at_b) = (address(), address());
+    let alice = start(&a, at_a, Relays::None, &[(BOB, &b, Some(at_b))]).await;
+    let bob = start(&b, at_b, Relays::None, &[(ALICE, &a, Some(at_a))]).await;
+    settle(alice, bob).await
+}
+
+async fn settle(mut alice: Router, mut bob: Router) -> (Router, Router) {
+    assert_eq!(bob.wait_for_ping(&alice, BOB).await, ALICE);
+    assert_eq!(alice.wait_for_ping(&bob, ALICE).await, BOB);
+    // Both may have called at the same time. Wait until one connection is left.
+    sleep(Duration::from_secs(2)).await;
+    while alice.events.try_recv().is_ok() || bob.events.try_recv().is_ok() {}
+    (alice, bob)
+}
+
+fn open() -> Open {
+    Open {
+        question: QuestionId {
+            leader: ALICE,
+            request: 1,
+            session: 1,
+            round: 1,
+        },
+        part: 1,
+        path: vec![ALICE, BOB],
+        version: vec![1],
+        initial: true,
+        replies: 0,
+    }
+}
+
+fn data(number: u64, size: usize) -> LinkMessage {
+    let bytes: Vec<u8> = (0..size).map(|i| (i as u64 * 31 + number) as u8).collect();
+    LinkMessage::Data {
+        number,
+        frame: Frame {
+            data: bytes.into(),
+            stop: false,
+        },
+    }
+}
+
+#[tokio::test]
+async fn a_link_carries_messages_both_ways_and_closes() {
+    let (mut alice, mut bob) = pair().await;
+    let link = LinkId(1);
+    alice.net.open(link, BOB, open());
+    // the last one is about as big as the engine allows
+    let sizes = [0, 1, 70_000, 60 * 1024 * 1024];
+    for (number, size) in sizes.into_iter().enumerate() {
+        alice.net.send(link, data(number as u64, size));
+    }
+
+    let Event::LinkOpened {
+        link: there,
+        from,
+        open: received,
+    } = bob.next().await
+    else {
+        panic!("no link")
+    };
+    assert_eq!((from, received), (ALICE, open()));
+    let accept = LinkMessage::Accept {
+        have: 3,
+        path: vec![],
+    };
+    bob.net.send(there, accept.clone());
+    for (number, size) in sizes.into_iter().enumerate() {
+        let Event::LinkMessage { link, message } = bob.next().await else {
+            panic!("no message")
+        };
+        assert_eq!(link, there);
+        assert!(
+            message == data(number as u64, size),
+            "message {number} has changed"
+        );
+    }
+    let answer = alice.next().await;
+    assert!(matches!(answer, Event::LinkMessage { message, .. } if message == accept));
+
+    alice.net.close_link(link);
+    assert!(matches!(bob.next().await, Event::LinkClosed(l) if l == there));
+    bob.net.close_link(there);
+    assert!(matches!(alice.next().await, Event::LinkClosed(l) if l == link));
+    assert_eq!(alice.net.routes(), [(BOB, Route::Direct)]);
+}
+
+/// The stranger knows everything about Bob, but Bob does not know the stranger.
+#[tokio::test]
+async fn a_stranger_is_refused() {
+    let (a, b, c) = (
+        SecretKey::generate(),
+        SecretKey::generate(),
+        SecretKey::generate(),
+    );
+    let at_b = address();
+    let mut bob = start(&b, at_b, Relays::None, &[(ALICE, &a, None)]).await;
+    let mut stranger = start(&c, address(), Relays::None, &[(BOB, &b, Some(at_b))]).await;
+    for number in 0..30 {
+        stranger.net.control(BOB, Control::Ping { sent_ms: 0 });
+        stranger.net.open(LinkId(number), BOB, open());
+        sleep(Duration::from_millis(100)).await;
+    }
+    assert!(
+        bob.events.try_recv().is_err(),
+        "Bob heard something from a stranger"
+    );
+    assert_eq!(stranger.net.routes(), [(BOB, Route::None)]);
+    while let Ok(event) = stranger.events.try_recv() {
+        assert!(matches!(event, Event::LinkClosed(_) | Event::PeerLost(_)));
+    }
+
+    // Alice is still welcome.
+    let alice = start(&a, address(), Relays::None, &[(BOB, &b, Some(at_b))]).await;
+    assert_eq!(bob.wait_for_ping(&alice, BOB).await, ALICE);
+}
+
+/// Somebody at Bob's address who does not have Bob's key.
+#[tokio::test]
+async fn an_impostor_is_not_trusted() {
+    let (a, b, c) = (
+        SecretKey::generate(),
+        SecretKey::generate(),
+        SecretKey::generate(),
+    );
+    let (at_a, at_b) = (address(), address());
+    let _impostor = start(&c, at_b, Relays::None, &[(ALICE, &a, Some(at_a))]).await;
+    let mut alice = start(&a, at_a, Relays::None, &[(BOB, &b, Some(at_b))]).await;
+    sleep(Duration::from_secs(3)).await;
+    assert!(alice.events.try_recv().is_err());
+    assert_eq!(alice.net.routes(), [(BOB, Route::None)]);
+}
+
+/// Only one of the two can be called, like a computer behind a home router.
+#[tokio::test]
+async fn one_known_address_is_enough() {
+    let (a, b) = (SecretKey::generate(), SecretKey::generate());
+    let at_a = address();
+    let alice = start(&a, at_a, Relays::None, &[(BOB, &b, None)]).await;
+    let bob = start(&b, address(), Relays::None, &[(ALICE, &a, Some(at_a))]).await;
+    let (mut alice, bob) = settle(alice, bob).await;
+    // and still both can open links
+    let mut bob = bob;
+    alice.net.open(LinkId(1), BOB, open());
+    assert!(matches!(
+        bob.next().await,
+        Event::LinkOpened { from: ALICE, .. }
+    ));
+    bob.net.open(LinkId(1), ALICE, open());
+    assert!(matches!(
+        alice.next().await,
+        Event::LinkOpened { from: BOB, .. }
+    ));
+}
+
+#[tokio::test]
+async fn a_restarted_computer_is_found_again() {
+    let (a, b) = (SecretKey::generate(), SecretKey::generate());
+    let (at_a, at_b) = (address(), address());
+    let alice = start(&a, at_a, Relays::None, &[(BOB, &b, Some(at_b))]).await;
+    let bob = start(&b, at_b, Relays::None, &[(ALICE, &a, Some(at_a))]).await;
+    let (mut alice, mut bob) = settle(alice, bob).await;
+    alice.net.open(LinkId(1), BOB, open());
+    assert!(matches!(bob.next().await, Event::LinkOpened { .. }));
+
+    bob.net.close().await;
+    drop(bob);
+    let mut lost = [alice.next().await, alice.next().await].map(|e| format!("{e:?}"));
+    lost.sort();
+    assert_eq!(lost, ["LinkClosed(LinkId(1))", "PeerLost(2)"]);
+
+    let bob = start(&b, address(), Relays::None, &[(ALICE, &a, Some(at_a))]).await;
+    assert_eq!(alice.wait_for_ping(&bob, ALICE).await, BOB);
+}
+
+/// Without a connection, a link fails at once instead of waiting.
+#[tokio::test]
+async fn a_link_to_nobody_closes() {
+    let (a, b) = (SecretKey::generate(), SecretKey::generate());
+    let mut alice = start(&a, address(), Relays::None, &[(BOB, &b, None)]).await;
+    for to in [BOB, STRANGER] {
+        alice.net.open(LinkId(5), to, open());
+        assert!(matches!(alice.next().await, Event::LinkClosed(LinkId(5))));
+    }
+}
+
+/// Neither side knows an address. They meet at our own relay.
+#[tokio::test]
+async fn members_find_each_other_through_a_relay() {
+    let mut config = iroh_relay::server::ServerConfig::default();
+    config.relay = Some(iroh_relay::server::RelayConfig::new(([127, 0, 0, 1], 0)));
+    let relay = iroh_relay::server::Server::spawn(config).await.unwrap();
+    let url = format!("http://{}", relay.http_addr().unwrap())
+        .parse()
+        .unwrap();
+    let relays = Relays::Own(vec![url]);
+    let (a, b) = (SecretKey::generate(), SecretKey::generate());
+    let alice = start(&a, address(), relays.clone(), &[(BOB, &b, None)]).await;
+    let bob = start(&b, address(), relays, &[(ALICE, &a, None)]).await;
+    let (mut alice, mut bob) = settle(alice, bob).await;
+    alice.net.open(LinkId(1), BOB, open());
+    alice.net.send(LinkId(1), data(0, 1_000_000));
+    assert!(matches!(bob.next().await, Event::LinkOpened { .. }));
+    assert!(
+        matches!(bob.next().await, Event::LinkMessage { message, .. } if message == data(0, 1_000_000))
+    );
+    assert_ne!(alice.net.routes(), [(BOB, Route::None)]);
+}
+
+#[test]
+fn the_secret_key_is_kept_and_protected() {
+    let folder = std::env::temp_dir().join(format!("vorqify-key-{}", std::process::id()));
+    let path = folder.join("new/key");
+    let key = vorqify_network::load_or_create_key(&path).unwrap();
+    let again = vorqify_network::load_or_create_key(&path).unwrap();
+    assert_eq!(key.to_bytes(), again.to_bytes());
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = |m| std::fs::set_permissions(&path, PermissionsExt::from_mode(m)).unwrap();
+        assert_eq!(path.metadata().unwrap().permissions().mode() & 0o777, 0o600);
+        mode(0o644);
+        assert!(vorqify_network::load_or_create_key(&path).is_err());
+        mode(0o600);
+    }
+    std::fs::write(&path, b"short").unwrap();
+    assert!(vorqify_network::load_or_create_key(&path).is_err());
+    std::fs::remove_dir_all(folder).unwrap();
+}

@@ -1,6 +1,6 @@
 # vorqify-app architecture
 
-Version 1.10, 27 December 2026. New in 1.10: the router exists in Rust and passed its tests (sections 5, 12 and 14), and the Mac has an Intel processor (sections 2 and 11). New in 1.9: results of losing parts on a real GPU (section 14). New in 1.8: the engine version is chosen, and Windows checks move to step 6 (sections 4, 11, 12 and 14). New in 1.7: the extension's code is in this project, and the website gets its own project (section 12). New in 1.6: two simple sharing choices instead of a power limit and hours, a minimum for sharing, and credits only for work done (section 8.5). New in 1.5: internet addresses are never shown, members and computers have random IDs (section 6.4), and members who do not share have a free daily limit (section 8.1). New in 1.4: members register and log in on the vorqify website, with no invitations (section 8.2). New in 1.3: a plan to lock the sharing program away from personal files (section 6.4). New in 1.2, after yucelz tried the [clickable screens](../prototype/screens/README.md): the extension asks about sharing right after sign-in, the warning before coding is one line, and there is no internet limit (sections 6 and 8). New in 1.1: members install only the VS Code extension. This version is for reading and approval before any app code is written.
+Version 1.11, 27 December 2026. New in 1.11: connections between computers are encrypted, and each computer has its own key (sections 6.2, 7 and 14). New in 1.10: the router exists in Rust and passed its tests (sections 5, 12 and 14), and the Mac has an Intel processor (sections 2 and 11). New in 1.9: results of losing parts on a real GPU (section 14). New in 1.8: the engine version is chosen, and Windows checks move to step 6 (sections 4, 11, 12 and 14). New in 1.7: the extension's code is in this project, and the website gets its own project (section 12). New in 1.6: two simple sharing choices instead of a power limit and hours, a minimum for sharing, and credits only for work done (section 8.5). New in 1.5: internet addresses are never shown, members and computers have random IDs (section 6.4), and members who do not share have a free daily limit (section 8.1). New in 1.4: members register and log in on the vorqify website, with no invitations (section 8.2). New in 1.3: a plan to lock the sharing program away from personal files (section 6.4). New in 1.2, after yucelz tried the [clickable screens](../prototype/screens/README.md): the extension asks about sharing right after sign-in, the warning before coding is one line, and there is no internet limit (sections 6 and 8). New in 1.1: members install only the VS Code extension. This version is for reading and approval before any app code is written.
 
 - **Decided** means yucelz chose it.
 - **Measured** means we tested it ourselves.
@@ -140,7 +140,7 @@ We use [Skippy](https://github.com/Mesh-LLM/skippy), the engine inside [Mesh LLM
 | Need | Choice | Why |
 |---|---|---|
 | Language | Rust | Same as the engine and Mesh LLM |
-| Connections between members | [iroh](https://docs.rs/crate/iroh/1.5.0) | Finds a direct route between homes, encrypts, and identifies computers by key. Mesh LLM uses it too |
+| Connections between members | [iroh](https://docs.rs/crate/iroh/1.7.0) | Finds a direct route between homes, encrypts, and identifies computers by key. Mesh LLM uses it too |
 | Tray icon | A small Rust library | VS Code already gives us the window, so we do not build one |
 | Local records | SQLite | One file, nothing to install |
 
@@ -288,6 +288,8 @@ The app does not show or log questions, but a member can change their own copy o
 4. A router accepts connections **only from keys on its list**, and only for the right step of the path.
 5. A list is valid for 10 minutes and is renewed all the time. A removed member is refused as soon as the new list arrives, and after 10 minutes at the latest.
 
+**Built so far:** the secret key in a protected file, and connections only from keys on the list. For now the list is a plain file. The signed list is task D2, and the system's safe storage comes later.
+
 ### 6.3 Dangers and protection
 
 | Danger | Protection |
@@ -342,6 +344,7 @@ The plan: the agent and the engine give up access to everything except their own
 - Its makers say about [9 in 10 situations](https://docs.iroh.computer/concepts/relays) allow a direct connection. A [study of another network](https://arxiv.org/pdf/2604.12484) measured about 70%. We must measure our own members.
 - The free public relays are limited and meant for testing. **The first release needs our own small relay.**
 - Two computers without a direct route are not placed next to each other. The relay helps to connect and is not meant to carry model data all day.
+- **Built so far:** each pair of computers has one encrypted connection. One of the two must be reachable at a known address, or both use a relay. Only the public test relays are used so far, and only in the home test.
 
 **Internet use for the 80B.** Each token sends about 8 KB to the next computer, or 4 KB when compressed.
 
@@ -707,7 +710,25 @@ Longest pause, measured like the tables above. "Closed" now means that a whole c
 
 **When the first part leaves, the user no longer sees an error.** A stand-in for vorqify-server holds the user's connection and moves the question to another first part. The user sees a pause, and the wording can change.
 
-Not covered: real connections between homes and encryption (step 3), and recovery with the Rust router on a real GPU.
+Not covered: recovery with the Rust router on a real GPU.
+
+### Encrypted connections
+
+On 27 December 2026 the routers got encrypted connections. All of this was still on one computer:
+
+- A stranger with an unknown key is refused. A computer that pretends to be a member, without that member's key, is not trusted.
+- A restarted computer is found again, and two computers can meet through a relay of our own.
+- **All failure tests with the real engine passed again,** with 24 routers. Each router used about 3% of a processor core and 17 MB of memory.
+
+| Conversation so far | Computer closed | Computer frozen | First part lost |
+|---|---|---|---|
+| About 25 tokens | 2.0 s | 1.9 s | 1.7 s |
+| About 430 tokens | 2.8 s | 2.7 s | 8.4 s |
+| About 1,560 tokens | 4.8 s | 4.9 s | 12.3 s |
+
+**A closed computer now takes about 1.3 s longer to notice, like a frozen one.** Before, the system reported a closed program at once. Encrypted connections do not, and neither does a real computer that loses its power or internet. When the app is closed normally, it says goodbye first.
+
+Not covered: two real computers. The [home test](../tests/home/README.md) is ready for that. We rehearsed it with a Linux container in the place of the MacBook.
 
 ### The 80B on three real GPUs
 

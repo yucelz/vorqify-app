@@ -41,6 +41,7 @@ LANES = 6           # questions each copy can hold at once
 MODEL_ID = "test-model"
 LOADING_SECONDS = 240
 AGENT = os.environ.get("VORQIFY_AGENT")
+AGENT = AGENT and str(Path(AGENT).resolve())
 GROUP = RUN / "group.json"      # for the routers in Rust
 ROUTER_BASE = 12000             # they talk to each other here
 STATUS_BASE = 13000             # and tell their state here
@@ -78,10 +79,13 @@ def send_signal(part, copy, number):
 
 
 def kill_engine(part, copy):
+    running.pop(f"part-{part}-{copy}", None)
     os.kill(json.loads(PIDS.read_text())[f"part-{part}-{copy}"], signal.SIGKILL)
 
 
 def kill(part, copy):
+    for name in (f"router-{part}-{copy}", f"part-{part}-{copy}"):
+        running.pop(name, None)   # it ends because we want it to
     send_signal(part, copy, signal.SIGKILL)
 
 
@@ -103,24 +107,34 @@ def copy_of(member_id):
 
 
 def write_group(cfg, delay_ms, mbps):
+    """One group file for all, and the settings of each computer."""
     members = []
     for part in range(PARTS):
         for copy in range(cfg.copies):
             at = part * 10 + copy
-            members.append(dict(
-                id=member(part, copy), part=part,
-                router=f"{cfg.host}:{ROUTER_BASE + at}",
+            key = RUN / "keys" / member(part, copy)
+            address = f"{cfg.host}:{ROUTER_BASE + at}"
+            members.append(dict(id=member(part, copy), part=part, key=public_key(key),
+                                addresses=[address]))
+            (RUN / f"router-{part}-{copy}.json").write_text(json.dumps(dict(
+                member=member(part, copy), key=str(key), listen=address,
                 engine=f"{cfg.host}:{cfg.copy_port(part, copy)}",
                 engine_out=f"{cfg.host}:{cfg.hop_port(part + 1, copy)}",
-                status=f"{cfg.host}:{STATUS_BASE + at}"))
-    GROUP.write_text(json.dumps(dict(members=members, places=LANES, delay_ms=delay_ms,
-                                     mbps=mbps)))
+                status=f"{cfg.host}:{STATUS_BASE + at}",
+                test_delay_ms=delay_ms, test_mbps=mbps)))
+    GROUP.write_text(json.dumps(dict(members=members, places=LANES)))
+
+
+def public_key(path):
+    """Makes a new secret key if the file does not exist."""
+    return subprocess.run([AGENT, "key", str(path)], check=True, capture_output=True,
+                          text=True).stdout.strip()
 
 
 def start_router(part, copy):
     spawn(f"router-{part}-{copy}", [
-        str(Path(AGENT).resolve()), "router", "--group", str(GROUP),
-        "--member", member(part, copy), "--events", str(EVENTS)])
+        AGENT, "router", "--group", str(GROUP),
+        "--config", str(RUN / f"router-{part}-{copy}.json"), "--events", str(EVENTS)])
 
 
 def restart_copy(part, copy):

@@ -4,7 +4,7 @@ Share your GPU and run big AI models together.
 
 vorqify-app will let many computers run an AI model that is too big for one of them. Each computer holds a part of the model, and several computers hold a copy of the same part, so answers keep going when someone leaves.
 
-**Status: early development.** The router works in tests on one computer. There is no usable release yet.
+**Status: early development.** The router works in tests on one computer, with encrypted connections. A test between two real computers is ready. There is no usable release yet.
 
 - [Architecture](docs/ARCHITECTURE.md): the full design, what we measured, what is still unproven, and the order of building.
 - [Tasks](docs/TASKS.md): what is done, what is next, and what blocks it.
@@ -12,6 +12,7 @@ vorqify-app will let many computers run an AI model that is too big for one of t
 - [Website](https://github.com/yucelz/vorqify-website/tree/dev): the main page with the public dashboard, in its own project.
 - [Router](crates/router/src/lib.rs): chooses the computers for each question, and replaces those that leave. In Rust.
 - [Test router](prototype/README.md): the first version in Python, and the tests with the real engine.
+- [Home test](tests/home/README.md): one model over two real computers.
 - [80B test](prototype/gpu-test/README.md): an 80B model running across three countries, with speeds and limits.
 
 ## Build and test
@@ -23,6 +24,6 @@ You need [Rust](https://rustup.rs) 1.91 or newer.
 
 The tests simulate 2,000 groups that keep losing computers, in about 10 seconds. For more, set `VORQIFY_SIMULATIONS=100000`. The tests with the real engine are in [prototype/](prototype/README.md).
 
-The router accepts connections only from the same computer until they are encrypted.
+Routers accept only encrypted connections, and only from computers in their group.
 
 License: [Apache 2.0](LICENSE)

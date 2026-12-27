@@ -352,6 +352,11 @@ impl Node {
         self.peers.down()
     }
 
+    /// How many ms one trip to each other member takes, as far as we know.
+    pub fn delays(&self) -> Vec<(MemberId, f32)> {
+        self.peers.delays()
+    }
+
     /// Our part of every running question.
     pub fn questions(&self) -> Vec<QuestionState> {
         let state = |(id, q): (&QuestionId, &Question)| QuestionState {

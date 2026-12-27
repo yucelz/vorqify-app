@@ -1,44 +1,61 @@
 //! The background program that shares a member's GPU.
 //!
-//! So far it only runs the router, for tests on one computer.
+//! So far it runs the router, with a group that is written down in a file.
 
-mod local_net;
 mod router;
+
+use std::path::{Path, PathBuf};
 
 use anyhow::{Result, bail};
 
 const USAGE: &str = "\
-Usage: vorqify-agent router --group FILE --member ID [--events FILE]
+Usage: vorqify-agent router --group FILE --config FILE [--events FILE]
+       vorqify-agent key FILE
 
-Runs the router of one member. For tests on one computer only: the connections
-between routers have no encryption yet.
+router  Runs the router of this computer.
+  --group FILE    the members of the group, the same file for everybody
+  --config FILE   the settings of this computer
+  --events FILE   add one JSON line to this file for everything worth knowing
+  Both files are described in crates/agent/src/router.rs.
 
-  --group FILE    the members and their addresses, see crates/agent/src/router.rs
-  --member ID     which member this is
-  --events FILE   add one JSON line to this file for everything worth knowing";
+key     Shows the public key of this computer. Makes a new secret key in FILE if
+        there is none. The secret key must never leave this computer.";
 
 fn main() -> Result<()> {
-    let mut arguments = std::env::args().skip(1);
-    if arguments.next().as_deref() != Some("router") {
-        bail!("{USAGE}");
+    let arguments: Vec<String> = std::env::args().skip(1).collect();
+    let words: Vec<&str> = arguments.iter().map(String::as_str).collect();
+    match words[..] {
+        ["key", file] => {
+            println!(
+                "{}",
+                vorqify_network::load_or_create_key(Path::new(file))?.public()
+            );
+            Ok(())
+        }
+        ["router", ref options @ ..] => {
+            let options = parse(options)?;
+            tokio::runtime::Runtime::new()?.block_on(router::run(options))
+        }
+        _ => bail!("{USAGE}"),
     }
-    let (mut group, mut member, mut events) = (None, None, None);
-    while let Some(name) = arguments.next() {
-        let value = arguments.next();
-        match name.as_str() {
-            "--group" => group = value,
-            "--member" => member = value,
-            "--events" => events = value,
+}
+
+fn parse(words: &[&str]) -> Result<router::Options> {
+    let (mut group, mut config, mut events) = (None, None, None);
+    for pair in words.chunks(2) {
+        match *pair {
+            ["--group", file] => group = Some(file),
+            ["--config", file] => config = Some(file),
+            ["--events", file] => events = Some(PathBuf::from(file)),
             _ => bail!("{USAGE}"),
         }
     }
-    let (Some(group), Some(member)) = (group, member) else {
+    let (Some(group), Some(config)) = (group, config) else {
         bail!("{USAGE}")
     };
-    let options = router::Options {
+    Ok(router::Options {
         group: serde_json::from_slice(&std::fs::read(group)?)?,
-        member: member.parse()?,
-        events: events.map(Into::into),
-    };
-    tokio::runtime::Runtime::new()?.block_on(router::run(options))
+        config: serde_json::from_slice(&std::fs::read(config)?)?,
+        events,
+    })
 }

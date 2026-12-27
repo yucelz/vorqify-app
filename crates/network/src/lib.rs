@@ -1,0 +1,490 @@
+//! Encrypted connections between the routers of a group.
+//!
+//! Every computer has a secret key. Its public key is its address, and the
+//! encryption proves that the other side holds the secret one. Only the keys in
+//! the list of members are accepted, everybody else is turned away.
+//!
+//! Two computers share one connection, whoever opened it. Inside it, each link (one
+//! step of one question) has its own stream, so a big message of one question does
+//! not hold up another. Pings have a stream of their own that always goes first.
+//!
+//! [iroh](https://docs.rs/iroh) finds the way to the other computer: directly where
+//! possible, and through a relay until then. A relay sees only encrypted data.
+
+mod key;
+mod wire;
+
+use std::collections::BTreeMap;
+use std::net::SocketAddr;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::time::Duration;
+
+use anyhow::{Context, Result, bail};
+use iroh::endpoint::{
+    Connection, Incoming, PortmapperConfig, QuicTransportConfig, RecvStream, SendStream, presets,
+};
+use iroh::{Endpoint, EndpointAddr, RelayMode, RelayUrl};
+use serde::Serialize;
+use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
+use tokio::time::{sleep, timeout};
+use vorqify_router::{Control, Event, LinkId, LinkMessage, MemberId, Open};
+
+pub use iroh::{PublicKey, SecretKey};
+pub use key::load_or_create as load_or_create_key;
+
+/// Changes when routers of different versions cannot talk to each other.
+const PROTOCOL: &[u8] = b"vorqify/router/1";
+const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(10);
+const DIAL_EVERY: Duration = Duration::from_millis(500);
+const DIAL_EVERY_LATER: Duration = Duration::from_secs(3);
+/// A silent connection is closed after this long. The router notices silence
+/// earlier, but gives a short interruption the chance to pass.
+const IDLE_TIMEOUT: Duration = Duration::from_secs(6);
+const KEEP_ALIVE: Duration = Duration::from_secs(1);
+/// Our half of a link was closed. The other half may take this long.
+const CLOSE_TIMEOUT: Duration = Duration::from_secs(10);
+/// Links that one member can have open to us at the same time.
+const MAX_LINKS: u32 = 128;
+/// Names of links that others opened, see [`LinkId`].
+const FROM_OUTSIDE: u64 = 1 << 63;
+
+/// Reasons for closing a connection.
+const STRANGER: u32 = 1;
+const DUPLICATE: u32 = 2;
+
+pub struct Settings {
+    pub key: SecretKey,
+    /// Listen here. `None` means every address of this computer, on any free port.
+    pub listen: Option<SocketAddr>,
+    pub relays: Relays,
+    /// Everybody else in the group.
+    pub peers: BTreeMap<MemberId, Peer>,
+    pub conditions: Conditions,
+}
+
+pub struct Peer {
+    pub key: PublicKey,
+    /// Where it was seen. May be empty with relays.
+    pub addresses: Vec<SocketAddr>,
+}
+
+/// How to find members whose address is not known.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Relays {
+    /// Not at all. Nothing outside the group is contacted.
+    None,
+    /// The free relays and the address book of iroh's makers. For tests only.
+    Public,
+    Own(Vec<RelayUrl>),
+}
+
+/// Made-up delay and speed, for tests on one computer.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Conditions {
+    /// For each trip.
+    pub delay: Duration,
+    /// Upload speed of each link. 0 means no limit.
+    pub mbps: f64,
+}
+
+/// The way data takes to another member now.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Route {
+    None,
+    Relay,
+    Direct,
+}
+
+/// The connection to one member.
+struct Line {
+    member: MemberId,
+    address: EndpointAddr,
+    /// When both sides call at the same time, the call of the lower key counts.
+    we_go_first: bool,
+    current: Mutex<Option<Current>>,
+}
+
+struct Current {
+    connection: Connection,
+    first_choice: bool,
+    control: UnboundedSender<Control>,
+}
+
+struct Shared {
+    lines: BTreeMap<MemberId, Line>,
+    conditions: Conditions,
+    events: UnboundedSender<Event>,
+    arrive: UnboundedSender<(LinkId, UnboundedSender<LinkMessage>)>,
+    arrived: AtomicU64,
+}
+
+pub struct Network {
+    endpoint: Endpoint,
+    shared: Arc<Shared>,
+    links: BTreeMap<LinkId, UnboundedSender<LinkMessage>>,
+    /// Links that others opened, on their way to the main loop.
+    arrived: UnboundedReceiver<(LinkId, UnboundedSender<LinkMessage>)>,
+}
+
+impl Network {
+    pub async fn start(settings: Settings, events: UnboundedSender<Event>) -> Result<Self> {
+        let Settings {
+            key,
+            listen,
+            relays,
+            peers,
+            conditions,
+        } = settings;
+        let my_key = key.public();
+        let endpoint = bind(key, listen, &relays).await?;
+
+        let line = |(member, peer): (MemberId, Peer)| {
+            let mut address = EndpointAddr::new(peer.key);
+            for ip in peer.addresses {
+                address = address.with_ip_addr(ip);
+            }
+            if let Relays::Own(urls) = &relays {
+                for url in urls {
+                    address = address.with_relay_url(url.clone());
+                }
+            }
+            let we_go_first = my_key.as_bytes() < peer.key.as_bytes();
+            (
+                member,
+                Line {
+                    member,
+                    address,
+                    we_go_first,
+                    current: Mutex::new(None),
+                },
+            )
+        };
+        let lines: BTreeMap<MemberId, Line> = peers.into_iter().map(line).collect();
+        let members: Vec<MemberId> = lines.keys().copied().collect();
+        let (arrive, arrived) = unbounded_channel();
+        let shared = Arc::new(Shared {
+            lines,
+            conditions,
+            events,
+            arrive,
+            arrived: AtomicU64::new(0),
+        });
+        tokio::spawn(accept(endpoint.clone(), Arc::clone(&shared)));
+        for member in members {
+            // Without any address there is nobody to call, but they can call us.
+            let line = &shared.lines[&member];
+            if relays != Relays::None || !line.address.is_empty() {
+                tokio::spawn(keep_calling(endpoint.clone(), Arc::clone(&shared), member));
+            }
+        }
+        Ok(Self {
+            endpoint,
+            shared,
+            links: BTreeMap::new(),
+            arrived,
+        })
+    }
+
+    /// Say goodbye to everybody.
+    pub async fn close(&self) {
+        self.endpoint.close().await;
+    }
+
+    pub fn control(&self, to: MemberId, message: Control) {
+        let Some(line) = self.shared.lines.get(&to) else {
+            return;
+        };
+        if let Some(current) = &*line.current() {
+            let _ = current.control.send(message);
+        }
+    }
+
+    pub fn open(&mut self, link: LinkId, to: MemberId, open: Open) {
+        let connection = self
+            .shared
+            .lines
+            .get(&to)
+            .and_then(|l| Some(l.current().as_ref()?.connection.clone()));
+        let events = self.shared.events.clone();
+        let Some(connection) = connection else {
+            let _ = events.send(Event::LinkClosed(link));
+            return;
+        };
+        let (sender, messages) = unbounded_channel();
+        self.links.insert(link, sender);
+        let conditions = self.shared.conditions;
+        tokio::spawn(async move {
+            let _ = async {
+                let (writing, reading) = connection.open_bi().await?;
+                let first = wire::encode(&open)?;
+                serve_link(
+                    link,
+                    writing,
+                    reading,
+                    Some(first),
+                    messages,
+                    conditions,
+                    &events,
+                )
+                .await
+            }
+            .await;
+            let _ = events.send(Event::LinkClosed(link));
+        });
+    }
+
+    pub fn send(&mut self, link: LinkId, message: LinkMessage) {
+        self.collect_arrived();
+        if let Some(sender) = self.links.get(&link) {
+            let _ = sender.send(message);
+        }
+    }
+
+    /// Close after everything was sent.
+    pub fn close_link(&mut self, link: LinkId) {
+        self.collect_arrived();
+        self.links.remove(&link);
+    }
+
+    pub fn routes(&self) -> Vec<(MemberId, Route)> {
+        self.shared
+            .lines
+            .values()
+            .map(|line| (line.member, line.route()))
+            .collect()
+    }
+
+    fn collect_arrived(&mut self) {
+        while let Ok((link, sender)) = self.arrived.try_recv() {
+            self.links.insert(link, sender);
+        }
+    }
+}
+
+impl Line {
+    fn current(&self) -> MutexGuard<'_, Option<Current>> {
+        self.current.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn is_connected(&self) -> bool {
+        self.current()
+            .as_ref()
+            .is_some_and(|c| c.connection.close_reason().is_none())
+    }
+
+    fn route(&self) -> Route {
+        let current = self.current();
+        let Some(current) = &*current else {
+            return Route::None;
+        };
+        if current.connection.close_reason().is_some() {
+            return Route::None;
+        }
+        let direct = current
+            .connection
+            .paths()
+            .iter()
+            .any(|p| p.is_selected() && p.is_ip());
+        if direct { Route::Direct } else { Route::Relay }
+    }
+}
+
+async fn bind(key: SecretKey, listen: Option<SocketAddr>, relays: &Relays) -> Result<Endpoint> {
+    let transport = QuicTransportConfig::builder()
+        .max_idle_timeout(Some(IDLE_TIMEOUT.try_into()?))
+        .keep_alive_interval(KEEP_ALIVE)
+        .max_concurrent_bidi_streams(MAX_LINKS.into())
+        .build();
+    let mut builder = match relays {
+        Relays::None => Endpoint::builder(presets::Minimal)
+            .relay_mode(RelayMode::Disabled)
+            .portmapper_config(PortmapperConfig::Disabled),
+        Relays::Public => Endpoint::builder(presets::N0),
+        Relays::Own(urls) => {
+            Endpoint::builder(presets::Minimal).relay_mode(RelayMode::custom(urls.iter().cloned()))
+        }
+    };
+    builder = builder
+        .secret_key(key)
+        .alpns(vec![PROTOCOL.to_vec()])
+        .transport_config(transport);
+    if let Some(address) = listen {
+        builder = builder.clear_ip_transports().bind_addr(address)?;
+    }
+    builder
+        .bind()
+        .await
+        .context("cannot open the port for other members")
+}
+
+// ---- connections
+
+async fn accept(endpoint: Endpoint, shared: Arc<Shared>) {
+    while let Some(incoming) = endpoint.accept().await {
+        let shared = Arc::clone(&shared);
+        tokio::spawn(async move {
+            let _ = admit(incoming, &shared).await;
+        });
+    }
+}
+
+async fn admit(incoming: Incoming, shared: &Arc<Shared>) -> Result<()> {
+    let connection = timeout(HANDSHAKE_TIMEOUT, async { incoming.await }).await??;
+    // The handshake has proved that the caller holds this key.
+    let key = connection.remote_id();
+    let Some(line) = shared.lines.values().find(|line| line.address.id == key) else {
+        connection.close(STRANGER.into(), b"not a member of this group");
+        bail!("a stranger");
+    };
+    use_connection(shared, line, connection, false);
+    Ok(())
+}
+
+/// Call a member whenever there is no connection.
+async fn keep_calling(endpoint: Endpoint, shared: Arc<Shared>, member: MemberId) {
+    let Some(line) = shared.lines.get(&member) else {
+        return;
+    };
+    if !line.we_go_first {
+        sleep(DIAL_EVERY * 2).await; // most of the time, they call first
+    }
+    let mut failures = 0;
+    while !endpoint.is_closed() {
+        if line.is_connected() {
+            failures = 0;
+        } else {
+            let call = endpoint.connect(line.address.clone(), PROTOCOL);
+            match timeout(HANDSHAKE_TIMEOUT, call).await {
+                Ok(Ok(connection)) => use_connection(&shared, line, connection, true),
+                _ => failures += 1,
+            }
+        }
+        sleep(if failures > 10 {
+            DIAL_EVERY_LATER
+        } else {
+            DIAL_EVERY
+        })
+        .await;
+    }
+}
+
+fn use_connection(shared: &Arc<Shared>, line: &Line, connection: Connection, we_called: bool) {
+    let first_choice = we_called == line.we_go_first;
+    let (control, messages) = unbounded_channel();
+    let mut current = line.current();
+    if let Some(old) = &*current {
+        let alive = old.connection.close_reason().is_none();
+        if alive && old.first_choice && !first_choice {
+            connection.close(DUPLICATE.into(), b"already connected");
+            return;
+        }
+        old.connection
+            .close(DUPLICATE.into(), b"replaced by a new connection");
+    }
+    *current = Some(Current {
+        connection: connection.clone(),
+        first_choice,
+        control,
+    });
+    drop(current);
+
+    let (shared, member) = (Arc::clone(shared), line.member);
+    tokio::spawn(async move {
+        let id = connection.stable_id();
+        let _ = tokio::select! {
+            result = send_control(&connection, messages, shared.conditions) => result,
+            result = receive_control(&connection, member, &shared) => result,
+            result = receive_links(&connection, member, &shared) => result,
+        };
+        connection.close(0u32.into(), b"");
+        if let Some(line) = shared.lines.get(&member) {
+            let mut current = line.current();
+            if current
+                .as_ref()
+                .is_some_and(|c| c.connection.stable_id() == id)
+            {
+                *current = None;
+                drop(current);
+                let _ = shared.events.send(Event::PeerLost(member));
+            }
+        }
+    });
+}
+
+// ---- streams
+
+async fn send_control(
+    connection: &Connection,
+    messages: UnboundedReceiver<Control>,
+    conditions: Conditions,
+) -> Result<()> {
+    let writing = connection.open_uni().await?;
+    writing.set_priority(1)?;
+    let conditions = Conditions {
+        mbps: 0.0,
+        ..conditions
+    };
+    wire::write(writing, conditions, None, messages).await
+}
+
+async fn receive_control(connection: &Connection, from: MemberId, shared: &Shared) -> Result<()> {
+    let mut reading = connection.accept_uni().await?;
+    loop {
+        let message = wire::read(&mut reading, wire::MAX_SMALL).await?;
+        shared.events.send(Event::Control { from, message })?;
+    }
+}
+
+async fn receive_links(
+    connection: &Connection,
+    from: MemberId,
+    shared: &Arc<Shared>,
+) -> Result<()> {
+    loop {
+        let (writing, mut reading) = connection.accept_bi().await?;
+        let shared = Arc::clone(shared);
+        tokio::spawn(async move {
+            let link = LinkId(FROM_OUTSIDE | shared.arrived.fetch_add(1, Ordering::Relaxed));
+            let first = wire::read(&mut reading, wire::MAX_SMALL);
+            let Ok(Ok(open)) = timeout(HANDSHAKE_TIMEOUT, first).await else {
+                return;
+            };
+            let (sender, messages) = unbounded_channel();
+            // The main loop must know the sender before it hears of the link.
+            let _ = shared.arrive.send((link, sender));
+            let _ = shared.events.send(Event::LinkOpened { link, from, open });
+            let (conditions, events) = (shared.conditions, &shared.events);
+            let _ = serve_link(link, writing, reading, None, messages, conditions, events).await;
+            let _ = events.send(Event::LinkClosed(link));
+        });
+    }
+}
+
+/// Carry the messages of one link, until both sides have closed it.
+async fn serve_link(
+    link: LinkId,
+    writing: SendStream,
+    mut reading: RecvStream,
+    first: Option<Vec<u8>>,
+    messages: UnboundedReceiver<LinkMessage>,
+    conditions: Conditions,
+    events: &UnboundedSender<Event>,
+) -> Result<()> {
+    let write = async {
+        wire::write(writing, conditions, first, messages).await?;
+        sleep(CLOSE_TIMEOUT).await;
+        bail!("the other side did not close the link")
+    };
+    let read = async {
+        loop {
+            let message = wire::read(&mut reading, wire::MAX_MESSAGE).await?;
+            events.send(Event::LinkMessage { link, message })?;
+        }
+    };
+    tokio::select! {
+        result = write => result,
+        result = read => result,
+    }
+}
