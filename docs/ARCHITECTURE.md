@@ -1,6 +1,6 @@
 # vorqify-app architecture
 
-Version 1.5, 27 December 2026. New in 1.5: internet addresses are never shown, members and computers have random IDs (section 6.4), and members who do not share have a free daily limit (section 8.1). New in 1.4: members register and log in on the vorqify website, with no invitations (section 8.2). New in 1.3: a plan to lock the sharing program away from personal files (section 6.4). New in 1.2, after yucelz tried the [clickable screens](../prototype/screens/README.md): the extension asks about sharing right after sign-in, the warning before coding is one line, and there is no internet limit (sections 6 and 8). New in 1.1: members install only the VS Code extension. This version is for reading and approval before any app code is written.
+Version 1.6, 27 December 2026. New in 1.6: two simple sharing choices instead of a power limit and hours, a minimum for sharing, and credits only for work done (section 8.5). New in 1.5: internet addresses are never shown, members and computers have random IDs (section 6.4), and members who do not share have a free daily limit (section 8.1). New in 1.4: members register and log in on the vorqify website, with no invitations (section 8.2). New in 1.3: a plan to lock the sharing program away from personal files (section 6.4). New in 1.2, after yucelz tried the [clickable screens](../prototype/screens/README.md): the extension asks about sharing right after sign-in, the warning before coding is one line, and there is no internet limit (sections 6 and 8). New in 1.1: members install only the VS Code extension. This version is for reading and approval before any app code is written.
 
 - **Decided** means yucelz chose it.
 - **Measured** means we tested it ourselves.
@@ -38,7 +38,7 @@ The app checks the computer, downloads one part of a model, runs it, and passes 
 | One model part per computer, or a whole small model | Several parts or models on one computer |
 | A new path for each question, and recovery | A second computer that follows along, so that long conversations do not pause |
 | Up to 6 questions at once, with 16,000 tokens each | More at once, when tests show that it fits |
-| Pause, hours and a power limit | A separate installer, for people who do not use VS Code |
+| Pause, and two choices for when to share | A separate installer, for people who do not use VS Code |
 | Normal registration on the website | Invitations, or anything else made only for the first members |
 | | Several words per trip, and reuse of text already read |
 
@@ -116,7 +116,7 @@ A **group** is the set of computers that run one model together. A model that fi
 | **Engine** | Runs the layers on the GPU |
 | **Checker** | Tests the GPU, free memory, disk, upload speed and delay |
 | **Downloader** | Gets only the files this computer needs, and checks each file's fingerprint |
-| **Owner controls** | Pause, hours and power limit |
+| **Owner controls** | Pause, and when to share |
 | **Server link** | Keeps one connection to vorqify-server |
 | **Tray icon** | Shows that sharing is on, with *Pause* and *Stop*. Needed because VS Code may be closed |
 
@@ -406,8 +406,8 @@ The website is part of `vorqify-server`. It also handles email confirmation and 
 
 1. **Press *Share my GPU*.** The safety note from section 6.4 is next to the button. The extra rules are below it: share only a computer you are allowed to use, and do not read or change other members' questions. Sharing also uses electricity and internet.
 2. **Check:** card, driver, free GPU memory, disk space, upload speed, and delay to other members.
-3. **Speed test:** a small model runs for about a minute. This shows that the GPU works and how fast it is.
-4. **Confirm:** the extension shows the download size and about how much internet sharing uses. One button starts it with normal settings. Hours and power can be changed there or later.
+3. **Speed test:** a small model runs for about a minute. This shows that the GPU works and how fast it is. Section 8.5 has the minimum.
+4. **Confirm:** the extension shows the download size and about how much internet sharing uses. One button starts it with the normal choice, *When I'm not using my computer*. It can be changed there or later.
 5. **Get a part:** the server gives the computer the part with the fewest copies near it.
 6. **Download** only that part. It can stop and continue. For the 80B, an 8 GB card needs about 6 GB.
 7. **Load and test** one question, then join the group.
@@ -423,21 +423,46 @@ The website is part of `vorqify-server`. It also handles email confirmation and 
                                       +------ Paused <- Leaving
 ```
 
-Any state can also move to *Problem*, which shows a clear message and what to do.
+*Paused* includes waiting for the owner to leave the computer. The screens call that *Waiting*. Any state can also move to *Problem*, which shows a clear message and what to do.
 
 ### 8.4 When the owner needs the GPU
 
 | | What the app does | Time |
 |---|---|---|
 | **Stop now**: the button, a game, or another heavy GPU program | Tells its neighbours, closes the engine and frees the GPU memory. Other copies take over | Goal: 2 seconds |
-| **Leave politely**: end of the chosen hours, update or shutdown | Takes no new questions and finishes the running ones | Up to 60 seconds |
+| **Leave politely**: update or shutdown | Takes no new questions and finishes the running ones | Up to 60 seconds |
+| **The owner comes back**, with the normal choice | Works like *Stop now* | Goal: 2 seconds |
 | **Back again** | Waits until the GPU is free for 5 minutes, then loads the part from disk | Depends on the disk |
 
 - **How it notices:** a full-screen program, or another program using much of the GPU or its memory. Windows and Linux need different code here, so this must be tested on each.
 - **Internet:** there is no limit to set. The app slows down by itself when the owner needs the connection. How well it notices this must be tested. Section 7 has our estimates of the use.
 - **Sleep:** the app does not keep a computer awake unless the owner agrees.
 - **Laptops:** sharing stops on battery.
-- **Heat:** sharing pauses if the card is too hot. The owner can set a lower power limit. On some systems this needs administrator rights, and then the app limits the work instead.
+- **Heat:** sharing pauses if the card is too hot. The app decides this itself, so there is no setting.
+
+### 8.5 How much a member shares
+
+**Decided:** there is no percentage slider. Each answer passes through a chain of computers, so one that gives only 5% of its speed would slow down everyone in its chain. Members choose *when* to share, not how much:
+
+| Choice | What happens |
+|---|---|
+| **When I'm not using my computer** (normal) | vorqify gets the full GPU after 5 minutes without keyboard or mouse (the time is proposed). It stops when the owner comes back |
+| **Always** | It also works in the background while the owner uses the computer. Games and heavy GPU programs still come first |
+
+With the normal choice, a member's own GPU is usually **not** sharing while they write code. Other members' computers answer them then.
+
+**The minimum**
+
+| | Minimum | If it is not enough |
+|---|---|---|
+| **Free GPU memory** | About 6 GB for one part of the 80B, so a card with 8 GB or more (estimate) | "This computer can't share yet", with the reason. Nothing is downloaded. The member can still ask for code, with the daily limit |
+| **Speed** | Measured by the speed test. **The number is open until the 6 GPU test** | The computer gets background work instead of live answers. If it is too slow for that too, it sees the same message |
+
+A computer with only background work is placed in a chain with others like it, so it does not slow down live answers (proposed).
+
+**Fair credits.** **Decided:** credits and the place in the queue come from **checked work that was done**, not from the switch being on. Someone who turns sharing on but does almost no work gets almost nothing for it.
+
+**To test:** noticing that the owner is away works differently on Windows and on each Linux desktop.
 
 ## 9. The link to vorqify-server
 
@@ -572,6 +597,7 @@ Approving this document means yes to all eleven, unless you say otherwise. It do
 | Does the current engine version still work with our router? We tested 0.80.0, and newer ones exist | Step 1 |
 | Does sharing continue on Windows after VS Code closes, and does Windows allow the unsigned program? | First part step 1, second part step 6 |
 | Does the GPU still work when the sharing program is locked away from personal files? | Ubuntu in step 4, Windows in step 6 |
+| How fast must a computer be for live answers? | Step 5 |
 | Can different card types replace each other during an answer? | Step 5 |
 | Can we run more than six questions at once? | Step 5 |
 | How well does it work on real home internet? | Steps 3 and 7 |
