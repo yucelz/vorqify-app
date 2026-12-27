@@ -83,7 +83,7 @@ pub enum Relays {
 }
 
 /// Made-up delay and speed, for tests on one computer.
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Conditions {
     /// For each trip.
     pub delay: Duration,

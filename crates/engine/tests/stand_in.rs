@@ -113,7 +113,7 @@ fn a_middle_part_passes_everything_on_unchanged() {
     );
 
     let mut outside = connect_out(out);
-    outside.write_all(&stop().data).unwrap();
+    outside.write_all(&stop().data.load().unwrap()).unwrap();
     match next(&events) {
         Event::FromEngine {
             run: RUN,

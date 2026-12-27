@@ -4,13 +4,13 @@ Last updated: 27 December 2026. The details of each step are in the [architectur
 
 **Now:** yucelz approved the [clickable screens](../prototype/screens/README.md) (A6). The main page mock-up (A7) is approved and rebuilt in [`vorqify-website`](https://github.com/yucelz/vorqify-website/tree/dev), which has its own task list.
 
-**Next:** move saved data to encrypted files (C3), and prepare a model in separate parts (B4), which the agent (E1) needs. B3 is also ready. Windows checks wait until the extension works on Ubuntu.
+**Next:** prepare a model in separate parts (B4), which the agent (E1) needs. B3 is also ready. Windows checks wait until the extension works on Ubuntu.
 
 | Order | Blocker | Task | Row | Where | Time / cost (estimate) | Done when | Status |
 |---|---|---|---|---|---|---|---|
 | 1 | None | Test router in Python, with a first architecture document | A1 | `prototype/`, `docs/` | Free | Answers continue after a copy is lost | ✅ Done, PR 1 |
 | 2 | A1 | 80B model split over 3 rented GPUs | A2 | `prototype/gpu-test/` | $2.77 (real cost) | 7 tokens a second for one question, and 3 times more in total with many | ✅ Done, PR 2 |
-| 3 | A2 | Full architecture, with one install through VS Code | A3 | `docs/ARCHITECTURE.md` | Free | Version 1.13 is on `dev` | ✅ Done |
+| 3 | A2 | Full architecture, with one install through VS Code | A3 | `docs/ARCHITECTURE.md` | Free | Version 1.14 is on `dev` | ✅ Done |
 | 4 | None | **yucelz:** read the architecture, then ask for changes or say "start" | A4 | `docs/ARCHITECTURE.md` | Free | yucelz says "start" | ✅ Done for step 1, yucelz said it looks OK |
 | 5 | None | Clickable screens with made-up data: side panel, sharing view and tray icon | A5 | `prototype/screens/` | 1 to 2 hours, free | Every screen can be clicked through in a browser | ✅ Done, sixth version after yucelz's comments |
 | 6 | A5 | **yucelz:** try the screens, then ask for changes or approve them | A6 | `prototype/screens/` | About 15 minutes, free | yucelz says the screens are right | ✅ Done |
@@ -21,7 +21,7 @@ Last updated: 27 December 2026. The details of each step are in the [architectur
 | 11 | B1 | Prepare a model in separate parts | B4 | `prototype/` | 1 to 2 hours, free with the tiny model | A computer downloads only its own part | 🟢 Ready to start |
 | 12 | B1 | Path choice in Rust | C1 | `crates/router/` | About 1 hour, free | It finds the best path in every simulated group | ✅ Done, right in 3,000 of 3,000 groups |
 | 13 | C1 | Recovery in Rust | C2 | `crates/router/`, `crates/engine/`, `crates/agent/` | 2 to 4 hours, free | It passes all the Python router's tests, and thousands of simulated losses. If the first part leaves, the user sees no error | ✅ Done, every answer right after more than 80,000 simulated losses |
-| 14 | C2 | Move the saved data of running questions from memory to encrypted files | C3 | `crates/router/`, `crates/agent/` | 1 to 2 hours, free | Long conversations use little memory, and a left-over file cannot be read | 🟢 Ready to start |
+| 14 | C2 | Move the saved data of running questions from memory to encrypted files | C3 | `crates/router/`, `crates/agent/` | 1 to 2 hours, free | Long conversations use little memory, and a left-over file cannot be read | ✅ Done, 262 MB of data needs 10 MB of memory |
 | 15 | D1 | **yucelz:** try the engine on the Intel MacBook, on its processor, with Docker. Part of the home test (D3) | C4 | `tests/home/` | Included in D3 | A tiny model answers on the Mac, or we know that the Mac runs only the router | ✅ Done, it answers in Docker |
 | 16 | C2 | Encrypted connections and computer keys | D1 | `crates/network/` | 2 to 3 hours, free | Two routers connect, and a stranger is refused | ✅ Done, all failure tests pass with encrypted connections |
 | 17 | D1 | Signed member list, with a stand-in server | D2 | `crates/network/`, `tests/` | 1 to 2 hours, free | A removed member is refused within 10 minutes | ✅ Done, cut off after 0.2 seconds in the test |

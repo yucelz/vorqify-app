@@ -413,7 +413,7 @@ impl Shared {
 fn write_all(stream: &mut TcpStream, receiver: &Receiver<Frame>) -> io::Result<()> {
     let result = receiver
         .iter()
-        .try_for_each(|frame| stream.write_all(&frame.data));
+        .try_for_each(|frame| stream.write_all(&frame.data.load()?));
     let _ = stream.shutdown(Shutdown::Both);
     result
 }

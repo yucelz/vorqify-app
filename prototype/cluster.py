@@ -125,6 +125,7 @@ def write_group(cfg, delay_ms, mbps):
                                 addresses=[address]))
             (RUN / f"router-{part}-{copy}.json").write_text(json.dumps(dict(
                 member=member(part, copy), key=str(key), server=server, listen=address,
+                saved_data=str(RUN / "saved" / member(part, copy)),
                 engine=f"{cfg.host}:{cfg.copy_port(part, copy)}",
                 engine_out=f"{cfg.host}:{cfg.hop_port(part + 1, copy)}",
                 status=f"{cfg.host}:{STATUS_BASE + at}",

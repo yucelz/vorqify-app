@@ -1,9 +1,10 @@
 //! What routers say to each other.
 
 use std::fmt;
-use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
+
+use crate::Data;
 
 /// A random number that stands for one computer in the group.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
@@ -41,23 +42,11 @@ pub struct QuestionId {
 }
 
 /// One whole message of the engine. The router never looks inside.
-#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Frame {
-    #[serde(with = "bytes")]
-    pub data: Arc<[u8]>,
+    pub data: Data,
     /// The engine's "stop" message, which ends the question.
     pub stop: bool,
-}
-
-impl fmt::Debug for Frame {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(
-            f,
-            "Frame({} bytes{})",
-            self.data.len(),
-            if self.stop { ", stop" } else { "" }
-        )
-    }
 }
 
 /// The first message on a link: the sender wants to be the one before the
@@ -158,41 +147,4 @@ pub enum Control {
         version: Vec<u32>,
         over: bool,
     },
-}
-
-/// Copies the data in one piece instead of byte by byte.
-mod bytes {
-    use std::fmt;
-    use std::sync::Arc;
-
-    use serde::de::{Deserializer, Error, SeqAccess, Visitor};
-    use serde::ser::Serializer;
-
-    pub fn serialize<S: Serializer>(data: &Arc<[u8]>, to: S) -> Result<S::Ok, S::Error> {
-        to.serialize_bytes(data)
-    }
-
-    pub fn deserialize<'a, D: Deserializer<'a>>(from: D) -> Result<Arc<[u8]>, D::Error> {
-        struct Bytes;
-        impl<'a> Visitor<'a> for Bytes {
-            type Value = Arc<[u8]>;
-
-            fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-                f.write_str("bytes")
-            }
-
-            fn visit_bytes<E: Error>(self, data: &[u8]) -> Result<Self::Value, E> {
-                Ok(data.into())
-            }
-
-            fn visit_seq<A: SeqAccess<'a>>(self, mut seq: A) -> Result<Self::Value, A::Error> {
-                let mut data = Vec::new();
-                while let Some(byte) = seq.next_element()? {
-                    data.push(byte);
-                }
-                Ok(data.into())
-            }
-        }
-        from.deserialize_bytes(Bytes)
-    }
 }

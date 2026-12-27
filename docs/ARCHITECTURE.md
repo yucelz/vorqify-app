@@ -1,6 +1,6 @@
 # vorqify-app architecture
 
-Version 1.13, 27 December 2026. New in 1.13: the server's signed list of members (sections 6.2, 9 and 14). New in 1.12: a model answered across two real computers (section 14). New in 1.11: connections between computers are encrypted, and each computer has its own key (sections 6.2, 7 and 14). New in 1.10: the router exists in Rust and passed its tests (sections 5, 12 and 14), and the Mac has an Intel processor (sections 2 and 11). New in 1.9: results of losing parts on a real GPU (section 14). New in 1.8: the engine version is chosen, and Windows checks move to step 6 (sections 4, 11, 12 and 14). New in 1.7: the extension's code is in this project, and the website gets its own project (section 12). New in 1.6: two simple sharing choices instead of a power limit and hours, a minimum for sharing, and credits only for work done (section 8.5). New in 1.5: internet addresses are never shown, members and computers have random IDs (section 6.4), and members who do not share have a free daily limit (section 8.1). New in 1.4: members register and log in on the vorqify website, with no invitations (section 8.2). New in 1.3: a plan to lock the sharing program away from personal files (section 6.4). New in 1.2, after yucelz tried the [clickable screens](../prototype/screens/README.md): the extension asks about sharing right after sign-in, the warning before coding is one line, and there is no internet limit (sections 6 and 8). New in 1.1: members install only the VS Code extension. This version is for reading and approval before any app code is written.
+Version 1.14, 27 December 2026. New in 1.14: saved data is in encrypted files, not in memory (sections 5.5 and 14). New in 1.13: the server's signed list of members (sections 6.2, 9 and 14). New in 1.12: a model answered across two real computers (section 14). New in 1.11: connections between computers are encrypted, and each computer has its own key (sections 6.2, 7 and 14). New in 1.10: the router exists in Rust and passed its tests (sections 5, 12 and 14), and the Mac has an Intel processor (sections 2 and 11). New in 1.9: results of losing parts on a real GPU (section 14). New in 1.8: the engine version is chosen, and Windows checks move to step 6 (sections 4, 11, 12 and 14). New in 1.7: the extension's code is in this project, and the website gets its own project (section 12). New in 1.6: two simple sharing choices instead of a power limit and hours, a minimum for sharing, and credits only for work done (section 8.5). New in 1.5: internet addresses are never shown, members and computers have random IDs (section 6.4), and members who do not share have a free daily limit (section 8.1). New in 1.4: members register and log in on the vorqify website, with no invitations (section 8.2). New in 1.3: a plan to lock the sharing program away from personal files (section 6.4). New in 1.2, after yucelz tried the [clickable screens](../prototype/screens/README.md): the extension asks about sharing right after sign-in, the warning before coding is one line, and there is no internet limit (sections 6 and 8). New in 1.1: members install only the VS Code extension. This version is for reading and approval before any app code is written.
 
 - **Decided** means yucelz chose it.
 - **Measured** means we tested it ourselves.
@@ -250,7 +250,13 @@ Because part 1 is special, the server gives it to the most reliable members. If 
 
 *Estimates for the 80B, uncompressed, for one computer.*
 
-**For now the Rust router keeps it in normal memory,** until task C3. The plan: it is kept **on disk**, with only a small buffer in normal memory. It is encrypted with a key that exists only in memory, and deleted when the question ends. After a crash, the leftover file cannot be read, and the app deletes it at the next start.
+The router keeps it **on disk**, not in normal memory:
+
+- Every piece of 512 bytes or more goes to a file at once. It is read again only when it is sent, one piece at a time.
+- Data that arrives faster than our engine can take it waits in a file too.
+- **The files are encrypted** (AES-256) with a new key at every start. The router never writes the key to a file. A changed file is noticed and not used.
+- When a question ends, its files are deleted within about a second. On Linux and Mac the files have no name while they are open, so they also disappear after a crash. On Windows the next start deletes them.
+- If the disk is full, the data stays in memory and the router says so.
 
 ### 5.6 What we learned from Petals
 
@@ -754,6 +760,15 @@ The simulation now removes and adds members too: 8,000 made-up groups, 43,394 lo
 
 Not covered: a real server over the internet, and members whose clock is wrong.
 
+### Saved data in files
+
+- **262 MB of saved data needed 10 MB of memory** in a test of our own. That is as much as two questions with 16,000 tokens each on the 80B. One computer sent everything again to another one, whose engine took only a quarter of it in that time.
+- **With the real engine** and six long questions, the routers used 35 to 51 MB instead of 70 to 76 MB. Without any question they use 17 MB. Most of the rest is memory that the system had not taken back yet.
+- **The pauses did not get longer.** All failure tests passed again, for example 4.7 s after losing a computer at about 1,560 tokens (4.8 s before).
+- A saved file showed nothing of the question in it, and could not be opened with the key of another start.
+
+Not covered: Windows, and slow hard disks.
+
 ### Two real computers
 
 On 27 December 2026 yucelz ran the [home test](../tests/home/README.md) with an Ubuntu computer and an Intel MacBook. The tiny model had 3 parts, all on processors. The first and last part were on Ubuntu, and the middle part was on the MacBook, in Docker.
@@ -789,7 +804,6 @@ The network wait sets the speed, not the GPUs. More than six questions at once n
 
 1. **Long conversations pause longer.** We estimate 13 seconds or more at 8,000 tokens. A second computer that follows along from the start could avoid most of the wait, but doubles the work for that part.
 2. **The first part is special.** It holds the connection to the user. Losing it means reading the whole conversation again, and in 2 of 4 tries the wording changed. It should run on the user's own computer or a reliable one.
-3. **Saved data is in normal memory for now.** It must move to disk, encrypted, before members use the app (section 5.5).
 
 ### Not tested yet
 

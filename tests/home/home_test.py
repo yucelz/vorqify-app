@@ -62,6 +62,7 @@ def prepare(address, folder):
             addresses=[] if on_mac else [f"{address}:{LISTEN_BASE + number}"]))
         configs[part, copy] = dict(
             member=name, key="/test/key" if on_mac else str(key),
+            saved_data="/tmp/saved" if on_mac else str(cluster.RUN / "saved" / name),
             listen=None if on_mac else f"0.0.0.0:{LISTEN_BASE + number}",
             engine=f"127.0.0.1:{cfg.copy_port(part, copy)}",
             engine_out=f"127.0.0.1:{cfg.hop_port(part + 1, copy)}",

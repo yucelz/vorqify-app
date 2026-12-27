@@ -18,6 +18,7 @@ use vorqify_network::members::{LONGEST, ListedMember, MemberList, seconds};
 use vorqify_network::{Conditions, Network, Peer, PublicKey, Relays, Route, Settings};
 use vorqify_router::{Action, Config, Event, Member, MemberId, Node, Note, QuestionState};
 
+use crate::saved::SavedData;
 use crate::server::{self, Server};
 
 const TICK: Duration = Duration::from_millis(20);
@@ -47,6 +48,8 @@ pub struct ThisComputer {
     pub member: String,
     /// The file with the secret key.
     pub key: PathBuf,
+    /// A folder for the data of running questions. Everything in it is encrypted.
+    pub saved_data: PathBuf,
     /// Who signs the list of members, and where to get it.
     pub server: Option<Server>,
     /// Where other members connect, by default any free port.
@@ -154,6 +157,8 @@ pub async fn run(options: Options) -> Result<()> {
         }
     }
 
+    let mut saved = SavedData::new(&mine.saved_data)?;
+
     // Who is in the group?
     let (lists_in, mut lists) = unbounded_channel();
     let public_relays = group.as_ref().is_some_and(|g| g.public_relays);
@@ -259,7 +264,7 @@ pub async fn run(options: Options) -> Result<()> {
     let mut clock = tokio::time::interval(TICK);
     clock.set_missed_tick_behavior(MissedTickBehavior::Delay);
     loop {
-        let event = tokio::select! {
+        let mut event = tokio::select! {
             () = &mut stop => {
                 net.close().await; // so that nobody has to wait for us
                 return Ok(());
@@ -286,6 +291,7 @@ pub async fn run(options: Options) -> Result<()> {
             }
             event = inbox.recv() => event.context("the network stopped")?,
         };
+        saved.save(&mut event);
         let ticked = matches!(event, Event::Tick);
         for action in node.handle(started.elapsed(), event) {
             match action {
@@ -305,6 +311,7 @@ pub async fn run(options: Options) -> Result<()> {
             }
         }
         if ticked {
+            saved.clean_up();
             let down = node.down().iter().map(ToString::to_string).collect();
             let routes = net
                 .routes()

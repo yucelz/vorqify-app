@@ -8,10 +8,12 @@
 //!
 //! The rules are explained in `docs/ARCHITECTURE.md`, section 5.
 
+mod data;
 mod message;
 mod node;
 pub mod path;
 mod peers;
 
+pub use data::{Data, Stored};
 pub use message::{Close, Control, Frame, LinkMessage, MemberId, Open, QuestionId, Refusal};
 pub use node::{Action, Config, Event, Lane, LinkId, Member, Node, Note, QuestionState, RunId};

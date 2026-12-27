@@ -41,45 +41,60 @@ pub fn encode(message: &impl Serialize) -> Result<Vec<u8>> {
     Ok(data)
 }
 
-/// Write in order, with the made-up delay and speed, until the sender is dropped.
+/// Write in order until the sender is dropped. Each message is only put together
+/// when the one before is on its way, so a slow connection needs no memory.
 pub async fn write<T: Serialize>(
     mut writing: SendStream,
     conditions: Conditions,
     first: Option<Vec<u8>>,
     mut messages: UnboundedReceiver<T>,
 ) -> Result<()> {
-    let (queue, mut due) = unbounded_channel::<(Instant, Vec<u8>)>();
+    let first = first.unwrap_or_default();
+    if conditions == Conditions::default() {
+        writing.write_all(&first).await?;
+        while let Some(message) = messages.recv().await {
+            writing.write_all(&encode(&message)?).await?;
+        }
+    } else {
+        write_slowly(&mut writing, conditions, &first, messages).await?;
+    }
+    writing.finish()?;
+    // Dropping the stream now would be fine, but wait until it has arrived.
+    let _ = writing.stopped().await;
+    Ok(())
+}
+
+/// The same, with the made-up delay and speed.
+async fn write_slowly<T: Serialize>(
+    writing: &mut SendStream,
+    conditions: Conditions,
+    first: &[u8],
+    mut messages: UnboundedReceiver<T>,
+) -> Result<()> {
+    let (queue, mut due) = unbounded_channel::<(Instant, T)>();
     let pace = async move {
         let mut free_at = Instant::now();
-        let mut push = |data: Vec<u8>| {
-            let bits = data.len() as f64 * 8.0;
+        while let Some(message) = messages.recv().await {
             let sending = if conditions.mbps > 0.0 {
-                bits / (conditions.mbps * 1e6)
+                encode(&message)?.len() as f64 * 8.0 / (conditions.mbps * 1e6)
             } else {
                 0.0
             };
             free_at = free_at.max(Instant::now()) + Duration::from_secs_f64(sending);
-            queue.send((free_at + conditions.delay, data))
-        };
-        if let Some(first) = first {
-            push(first)?;
-        }
-        while let Some(message) = messages.recv().await {
-            push(encode(&message)?)?;
+            if queue.send((free_at + conditions.delay, message)).is_err() {
+                break; // the other half has the error
+            }
         }
         anyhow::Ok(())
     };
     let send = async move {
-        while let Some((at, data)) = due.recv().await {
-            if conditions.delay > Duration::ZERO || conditions.mbps > 0.0 {
-                sleep_until(at).await;
-            }
-            writing.write_all(&data).await?;
+        sleep(conditions.delay).await;
+        writing.write_all(first).await?;
+        while let Some((at, message)) = due.recv().await {
+            sleep_until(at).await;
+            writing.write_all(&encode(&message)?).await?;
         }
         sleep(conditions.delay).await;
-        writing.finish()?;
-        // Dropping the stream now would be fine, but wait until it has arrived.
-        let _ = writing.stopped().await;
         anyhow::Ok(())
     };
     tokio::try_join!(pace, send)?;

@@ -37,10 +37,8 @@ fn frame(kind: u8, value: u64) -> Frame {
 }
 
 fn open_frame(frame: &Frame) -> (u8, u64) {
-    (
-        frame.data[0],
-        u64::from_le_bytes(frame.data[1..9].try_into().unwrap()),
-    )
+    let data = frame.data.load().unwrap();
+    (data[0], u64::from_le_bytes(data[1..9].try_into().unwrap()))
 }
 
 /// What a question is, and its right answer.
