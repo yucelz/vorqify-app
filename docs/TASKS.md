@@ -4,23 +4,23 @@ Last updated: 27 December 2026. The details of each step are in the [architectur
 
 **Now:** yucelz approved the [clickable screens](../prototype/screens/README.md) (A6). The main page mock-up (A7) is approved and rebuilt in [`vorqify-website`](https://github.com/yucelz/vorqify-website/tree/dev), which has its own task list.
 
-**Next:** yucelz runs the GPU test on the Ubuntu computer (B5). Claude can start B3 and B4. Step 2, the first real app code (C1), needs a yes from yucelz. Windows checks wait until the extension works on Ubuntu.
+**Next:** yucelz says yes or no to step 2, the router in Rust (C1). Claude can start B3 and B4. Windows checks wait until the extension works on Ubuntu.
 
 | Order | Blocker | Task | Row | Where | Time / cost (estimate) | Done when | Status |
 |---|---|---|---|---|---|---|---|
 | 1 | None | Test router in Python, with a first architecture document | A1 | `prototype/`, `docs/` | Free | Answers continue after a copy is lost | ✅ Done, PR 1 |
 | 2 | A1 | 80B model split over 3 rented GPUs | A2 | `prototype/gpu-test/` | $2.77 (real cost) | 7 tokens a second for one question, and 3 times more in total with many | ✅ Done, PR 2 |
-| 3 | A2 | Full architecture, with one install through VS Code | A3 | `docs/ARCHITECTURE.md` | Free | Version 1.8 is on `dev` | ✅ Done |
+| 3 | A2 | Full architecture, with one install through VS Code | A3 | `docs/ARCHITECTURE.md` | Free | Version 1.9 is on `dev` | ✅ Done |
 | 4 | None | **yucelz:** read the architecture, then ask for changes or say "start" | A4 | `docs/ARCHITECTURE.md` | Free | yucelz says "start" | ✅ Done for step 1, yucelz said it looks OK |
 | 5 | None | Clickable screens with made-up data: side panel, sharing view and tray icon | A5 | `prototype/screens/` | 1 to 2 hours, free | Every screen can be clicked through in a browser | ✅ Done, sixth version after yucelz's comments |
 | 6 | A5 | **yucelz:** try the screens, then ask for changes or approve them | A6 | `prototype/screens/` | About 15 minutes, free | yucelz says the screens are right | ✅ Done |
 | 7 | A6 | Mock-up of the public dashboard: live GPU power and how it is used, the model being built with its progress and test scores, the roadmap, and a member's own part. With a drawing of the small meter for the VS Code panel | A7 | Moved to `vorqify-website` | 1 to 2 hours, free | yucelz can click through it with made-up data and says it is right | ✅ Done, yucelz likes it |
 | 8 | A4 | Try the current engine with the test router on Ubuntu | B1 | `prototype/` | 1 to 2 hours, free | We know which engine version to use | ✅ Done, we use Skippy 0.80.18 |
-| 9 | B1 | **yucelz:** run the engine test on the Ubuntu computer's GTX 1660 Ti, with `bash gpu_check.sh` | B5 | `prototype/gpu_check.sh` | About 10 minutes, free | A small split model answers on the GPU, and survives losing a part | 👤 Waiting for yucelz |
+| 9 | B1 | **yucelz:** run the engine test on the Ubuntu computer's GTX 1660 Ti, with `bash gpu_check.sh` | B5 | `prototype/gpu_check.sh` | About 10 minutes, free | A small split model answers on the GPU, and survives losing a part | ✅ Done, every answer finished |
 | 10 | A4 | Check that a program keeps running after VS Code closes | B3 | `prototype/` | About 1 hour, free | It works on Ubuntu. Windows is checked in G3 | 🟢 Ready to start |
 | 11 | B1 | Prepare a model in separate parts | B4 | `prototype/` | 1 to 2 hours, free with the tiny model | A computer downloads only its own part | 🟢 Ready to start |
 | 12 | B1 | Path choice in Rust | C1 | `crates/router/` | About 1 hour, free | It finds the best path in every simulated group | 👤 Waiting for yucelz to say yes to step 2 |
-| 13 | C1 | Recovery in Rust | C2 | `crates/router/`, `crates/engine/` | 2 to 4 hours, free | It passes all the Python router's tests, and thousands of simulated losses | ⛔ Blocked |
+| 13 | C1 | Recovery in Rust | C2 | `crates/router/`, `crates/engine/` | 2 to 4 hours, free | It passes all the Python router's tests, and thousands of simulated losses. If the first part leaves, the user sees no error | ⛔ Blocked |
 | 14 | C2 | Encrypted connections and computer keys | D1 | `crates/network/` | 2 to 3 hours, free | Two routers connect, and a stranger is refused | ⛔ Blocked |
 | 15 | D1 | Signed member list, with a stand-in server | D2 | `crates/network/`, `tests/` | 1 to 2 hours, free | A removed member is refused within 10 minutes | ⛔ Blocked |
 | 16 | D2 | **With yucelz:** test between the Ubuntu computer and the Mac | D3 | yucelz's two computers | About 1 hour together, free | A tiny model answers across both | ⛔ Blocked |
