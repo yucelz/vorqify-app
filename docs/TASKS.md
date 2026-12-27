@@ -4,7 +4,7 @@ Last updated: 27 December 2026. The details of each step are in the [architectur
 
 **Now:** the first test version of the VS Code extension works, also on yucelz's Ubuntu computer: register or log in on the website, ask about a file, accept or reject the change. Questions now go through vorqify-server, which counts them for a daily limit. A small model answers through our router. *Share my GPU* works on Linux: vorqify-server gives the computer one part of the model, and sharing continues after VS Code closes. It is not tested with a real card yet (G8).
 
-**Next:** the real server and *Share my GPU* are being connected (H1, G1). yucelz can try the agent on the NVIDIA card again (E4), now also locked away from personal files. B3 is also ready. Windows checks wait until the extension works on Ubuntu.
+**Next:** the real server and *Share my GPU* are being connected (H1, G1). yucelz can try the agent on the NVIDIA card again (E4), now also locked away from personal files. Windows checks wait until the extension works on Ubuntu.
 
 | Order | Blocker | Task | Row | Where | Time / cost (estimate) | Done when | Status |
 |---|---|---|---|---|---|---|---|
@@ -17,7 +17,7 @@ Last updated: 27 December 2026. The details of each step are in the [architectur
 | 7 | A6 | Mock-up of the public dashboard: live GPU power and how it is used, the model being built with its progress and test scores, the roadmap, and a member's own part. With a drawing of the small meter for the VS Code panel | A7 | Moved to `vorqify-website` | 1 to 2 hours, free | yucelz can click through it with made-up data and says it is right | ✅ Done, yucelz likes it |
 | 8 | A4 | Try the current engine with the test router on Ubuntu | B1 | `prototype/` | 1 to 2 hours, free | We know which engine version to use | ✅ Done, we use Skippy 0.80.18 |
 | 9 | B1 | **yucelz:** run the engine test on the Ubuntu computer's GTX 1660 Ti, with `bash gpu_check.sh` | B5 | `prototype/gpu_check.sh` | About 10 minutes, free | A small split model answers on the GPU, and survives losing a part | ✅ Done, every answer finished |
-| 10 | A4 | Check that a program keeps running after VS Code closes | B3 | `prototype/` | About 1 hour, free | It works on Ubuntu. Windows is checked in G3 | 🟢 Ready to start |
+| 10 | A4 | Check that a program keeps running after VS Code closes | B3 | `prototype/` | About 1 hour, free | It works on Ubuntu. Windows is checked in G3 | ✅ Done with the real extension on Linux: sharing continued after VS Code closed. yucelz checks it again in G8 |
 | 11 | B1 | Prepare a model in separate parts | B4 | `crates/model/` | 1 to 2 hours, free with the tiny model | A computer downloads only its own part | ✅ Done, same answers as with the whole model. Not tried on the 80B yet |
 | 12 | B1 | Path choice in Rust | C1 | `crates/router/` | About 1 hour, free | It finds the best path in every simulated group | ✅ Done, right in 3,000 of 3,000 groups |
 | 13 | C1 | Recovery in Rust | C2 | `crates/router/`, `crates/engine/`, `crates/agent/` | 2 to 4 hours, free | It passes all the Python router's tests, and thousands of simulated losses. If the first part leaves, the user sees no error | ✅ Done, every answer right after more than 80,000 simulated losses |
