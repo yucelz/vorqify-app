@@ -4,6 +4,7 @@
     python3 rent.py offers                  the cards we would take now, and the price. Free
     python3 rent.py server FOLDER           rents the small machine. COSTS MONEY
     python3 rent.py cards COUNT             rents cards, one first and then the others. COSTS MONEY
+    python3 rent.py link                    a new link to its files, if it says that it has none
     python3 rent.py list                    our machines, and what is spent
     python3 rent.py logs NAME [LINES]
     python3 rent.py watch                   deletes what does not start, and stops at the limit
@@ -12,6 +13,10 @@
 FOLDER has the descriptions made with describe.sh. `offers` needs no key. The others use a
 Vast.ai key without billing rights: as a network secret for console.vast.ai, or in the
 environment variable VAST_API_KEY. Never write it in a file.
+
+Vast.ai takes at most 32 KB with a machine, and the server needs more. So `server` puts its
+files, encrypted, on a branch of the private vorqify-server (BRANCH), and gives the machine
+a link that works for a few minutes. Delete that branch after the test.
 
 **The limit.** Before it rents, it adds up the most that all machines can cost until they
 delete themselves, with everything already spent. Above LIMIT it refuses. Each machine
@@ -25,6 +30,7 @@ import json
 import lzma
 import os
 import secrets
+import subprocess
 import sys
 import tarfile
 import time
@@ -50,7 +56,7 @@ IMAGE = "nvidia/cuda:12.8.2-runtime-ubuntu24.04"
 SERVER_IMAGE = "ubuntu:24.04"        # the same system as the cards, because it builds their program
 RELAY = "https://euc1-1.relay.n0.iroh.link"         # a free public one, for tests
 PORT = 70000             # Vast.ai gives a free port above this, the same inside and outside
-PIECE = 96 * 1024        # Linux allows 128 KB for one variable
+BRANCH = os.environ.get("VORQIFY_FILES_BRANCH", "rented-test-files")
 HERE = Path(__file__).resolve().parent
 APP = HERE.parent.parent
 SERVER_CODE = Path(os.environ.get("VORQIFY_SERVER_CODE", APP.parent / "vorqify-server"))
@@ -61,22 +67,35 @@ TIMER = """( sleep $VQ_TIMER; while true; do curl -s -X DELETE \
 -H "Authorization: Bearer $CONTAINER_API_KEY" \
 https://console.vast.ai/api/v0/instances/$CONTAINER_ID/; sleep 20; done ) &
 """
-UNPACK = """
+START = """
 export DEBIAN_FRONTEND=noninteractive SKIPPY_ANALYTICS=0
-apt-get update -qq; apt-get install -y -qq curl python3 ca-certificates xz-utils >/dev/null
+apt-get update -qq; apt-get install -y -qq curl python3 ca-certificates xz-utils openssl >/dev/null
 mkdir -p /vorqify/files /vorqify/build && cd /vorqify
-python3 -c 'import os,sys,base64; sys.stdout.buffer.write(base64.b64decode("".join(os.environ[f"VQ_FILES_{n}"] for n in range(int(os.environ["VQ_FILES"])))))' | tar xJ
-for n in $(seq 0 $((VQ_FILES - 1))); do unset VQ_FILES_$n; done
+"""
+TRUST = """
 cat /etc/ssl/certs/ca-certificates.crt ca.pem > trust.pem
 export SSL_CERT_FILE=/vorqify/trust.pem VQ_FOLDER=/vorqify
 """
+UNPACK = START + """
+echo "$VQ_FILES" | base64 -d | tar xJ; unset VQ_FILES
+""" + TRUST
+# The first link is in VQ_LINK. When it is too old, `rent.py link` puts a new one in the label.
+FETCH = START + """
+until curl -sfL -m 120 -o package "$VQ_LINK" && openssl enc -d -aes-256-cbc -pbkdf2 \
+-pass env:VQ_SECRET -in package -out package.tar.xz && tar xJf package.tar.xz; do
+echo "VQ needs a new link"; sleep 15
+VQ_LINK=$(curl -s -H "Authorization: Bearer $CONTAINER_API_KEY" \
+https://console.vast.ai/api/v0/instances/$CONTAINER_ID/ | \
+python3 -c 'import json,sys; print((json.load(sys.stdin).get("instances") or {}).get("label") or "")')
+done; echo "VQ has the files"
+""" + TRUST
 CARD = TIMER + UNPACK + """
 apt-get install -y -qq libgomp1 >/dev/null    # the engine needs it, and small systems lack it
 echo "$VQ_ADDRESS vorqify.test" >> /etc/hosts
 python3 -u card.py
 echo "VQ card has ended"; kill %1; VQ_TIMER=5
 """ + TIMER + "wait"
-SERVER = TIMER + UNPACK + """
+SERVER = TIMER + FETCH + """
 export VQ_SITE=https://vorqify.test:$VAST_TCP_PORT_70000
 echo "127.0.0.1 vorqify.test" >> /etc/hosts
 apt-get install -y -qq nginx-light postgresql gcc rustc-1.97 cargo-1.97 >/dev/null && echo "VQ installed"
@@ -183,10 +202,39 @@ def check_limit(state, more):
 
 
 def variables(files, **values):
-    packed = base64.b64encode(files).decode()
-    pieces = [packed[at:at + PIECE] for at in range(0, len(packed), PIECE)]
-    return dict(values, VQ_FILES=str(len(pieces)),
-                **{f"VQ_FILES_{n}": piece for n, piece in enumerate(pieces)})
+    return dict(values, VQ_FILES=base64.b64encode(files).decode())
+
+
+def encrypt(files, secret):
+    return subprocess.run(
+        ["openssl", "enc", "-aes-256-cbc", "-pbkdf2", "-pass", "env:VQ_SECRET"], input=files,
+        env=dict(os.environ, VQ_SECRET=secret), stdout=subprocess.PIPE, check=True).stdout
+
+
+def git(*what, **more):
+    return subprocess.run(["git", "-C", SERVER_CODE, *what], check=True,
+                          stdout=subprocess.PIPE, **more).stdout.decode().strip()
+
+
+def upload(content):
+    """The only file on BRANCH. The branch has nothing else, and no history."""
+    file = git("hash-object", "-w", "--stdin", input=content)
+    tree = git("mktree", input=f"100644 blob {file}\tpackage".encode())
+    commit = git("commit-tree", tree, "-m", "Encrypted files for the test with rented cards")
+    git("push", "-q", "origin", f"+{commit}:refs/heads/{BRANCH}")
+
+
+def link():
+    """Only for this file, and it stops working after some minutes."""
+    project = git("remote", "get-url", "origin").removesuffix(".git").split("/")[-2:]
+    return subprocess.run(
+        ["gh", "api", f"repos/{'/'.join(project)}/contents/package?ref={BRANCH}",
+         "--jq", ".download_url"], check=True, stdout=subprocess.PIPE).stdout.decode().strip()
+
+
+def new_link():
+    state = load() or sys.exit("No test is running")
+    call("PUT", f"v0/instances/{state['machines']['server']['id']}/", dict(label=link()))
 
 
 def pack(files, folders=()):
@@ -242,12 +290,12 @@ def rent_server(descriptions):
     maker = (descriptions / "maker.pub").read_text().strip()
     places = sorted(int(f.stem.split("-")[1]) for f in descriptions.glob("model-*.json"))
     state = dict(credit=credit(), secret=secrets.token_hex(16), ca=made["ca"], machines={})
-    env = variables(server_files(descriptions, made), VQ_SECRET=state["secret"],
-                    VQ_MAKER_KEY=maker, VQ_CARDS=str(MOST_CARDS), VQ_RELAYS=RELAY,
-                    VQ_PLACES=",".join(map(str, places)))
     offers = server_offers()
     if not offers:
         raise SystemExit("No small machine is cheap enough now")
+    upload(encrypt(server_files(descriptions, made), state["secret"]))
+    env = dict(VQ_LINK=link(), VQ_SECRET=state["secret"], VQ_MAKER_KEY=maker,
+               VQ_CARDS=str(MOST_CARDS), VQ_RELAYS=RELAY, VQ_PLACES=",".join(map(str, places)))
     rent(state, "server", offers[0], SERVER_DISK, SERVER_HOURS, SERVER_DOWN, SERVER, env,
          SERVER_IMAGE, [f"{PORT}:{PORT}"])
 
@@ -364,6 +412,8 @@ if __name__ == "__main__":
             rent_server(Path(folder).resolve())
         case ["cards", count]:
             rent_cards(int(count))
+        case ["link"]:
+            new_link()
         case ["list"]:
             show()
         case ["logs", name, *lines]:
