@@ -1,0 +1,219 @@
+/** The conversation: what was asked, the answers, and the changes in them. */
+import * as vscode from 'vscode';
+import { codeBlock, countChanges, place, withChange, type Block } from './change.ts';
+import { answer, findModel, ModelError } from './model.ts';
+import { hasSecret, isSecretFile, questionHasSecret } from './private.ts';
+import type { PanelState, ShownMessage } from './protocol.ts';
+import { prepare, type Attached } from './question.ts';
+import { Review, textOf, type Change } from './review.ts';
+
+const modelUrl = () => vscode.workspace.getConfiguration('vorqify').get<string>('modelUrl')!.replace(/\/+$/, '');
+
+interface Entry {
+  shown: ShownMessage;
+  change?: Change;
+  code?: Block;
+}
+
+export class Chat implements vscode.Disposable {
+  private entries: Entry[] = [];
+  private nextId = 1;
+  private running: AbortController | null = null;
+  private editor: vscode.TextEditor | undefined;
+  private sendFile = true;
+  private readonly review = new Review();
+  private readonly changed = new vscode.EventEmitter<void>();
+  readonly onDidChange = this.changed.event;
+  private readonly listeners: vscode.Disposable[];
+
+  constructor() {
+    this.follow(vscode.window.activeTextEditor);
+    this.listeners = [
+      vscode.window.onDidChangeActiveTextEditor((editor) => this.follow(editor)),
+      vscode.window.onDidChangeTextEditorSelection(({ textEditor }) => {
+        if (textEditor === this.editor) this.changed.fire();
+      }),
+      vscode.workspace.onDidCloseTextDocument((document) => {
+        if (document === this.editor?.document) this.follow(undefined);
+      }),
+    ];
+  }
+
+  dispose() {
+    this.running?.abort();
+    for (const thing of [this.review, this.changed, ...this.listeners]) thing.dispose();
+  }
+
+  get messages(): ShownMessage[] {
+    return this.entries.map(({ shown }) => shown);
+  }
+
+  get busy() {
+    return this.running !== null;
+  }
+
+  /** The file that goes with the next question. */
+  get file(): PanelState['file'] {
+    if (!this.editor) return null;
+    const { document } = this.editor;
+    const selection = this.selection();
+    const lines = !selection ? '' : selection.start === selection.end ? `line ${selection.start + 1}` : `lines ${selection.start + 1} to ${selection.end + 1}`;
+    const blocked = isSecretFile(document.fileName) ? 'is not sent, because files like this often hold passwords or keys' : '';
+    return { name: nameOf(document), lines, sent: this.sendFile && !blocked, blocked };
+  }
+
+  setSendFile(send: boolean) {
+    this.sendFile = send;
+    this.changed.fire();
+  }
+
+  /** Returns why the question was not sent, or nothing. */
+  async ask(question: string): Promise<string> {
+    question = question.trim();
+    if (!question || this.running) return '';
+    if (questionHasSecret(question)) return 'This looks like it contains a password or key, so it was not sent. Remove it and try again.';
+    const document = this.file?.sent ? this.editor!.document : undefined;
+    const selection = document && this.selection();
+    const file: Attached | undefined = document && { name: nameOf(document), language: document.languageId, text: textOf(document), selection };
+    const secretFile = !!file && hasSecret(file.text);
+    if (secretFile) {
+      const selected = selection && file.text.split('\n').slice(selection.start, selection.end + 1).join('\n');
+      if (!selected || hasSecret(selected)) {
+        return `${file.name} looks like it contains a password or key, so nothing was sent. Select only the lines you need, or ask without the file.`;
+      }
+    }
+
+    const shown: ShownMessage = {
+      id: this.nextId++, question, answer: '', state: 'waiting', note: '', model: '',
+      sent: file ? [file.name, this.file!.lines].filter(Boolean).join(', ') : '',
+    };
+    const earlier = this.entries.filter((entry) => entry.shown.state === 'done').map((entry) => entry.shown);
+    const entry: Entry = { shown };
+    this.entries.push(entry);
+    const running = (this.running = new AbortController());
+    this.changed.fire();
+    try {
+      const model = await findModel(modelUrl(), running.signal);
+      shown.model = model.name;
+      const prepared = prepare(question, file, secretFile, earlier, model.context);
+      if (!prepared) {
+        throw new ModelError(file && !selection
+          ? `${file.name} is too long for this small model. Select the lines you need and ask again.`
+          : 'This is too long for this small model. Ask with less code.');
+      }
+      const complete = await answer(modelUrl(), prepared, running.signal, (text) => {
+        shown.answer += text;
+        shown.state = 'writing';
+        this.changed.fire();
+      });
+      shown.state = 'done';
+      if (!complete) shown.note = 'The answer became too long and was cut off.';
+      else await this.useCode(entry, document?.uri, file);
+    } catch (error) {
+      if (running.signal.aborted) {
+        shown.state = 'stopped';
+        shown.note = 'You stopped this answer.';
+      } else {
+        shown.state = 'failed';
+        shown.note = error instanceof ModelError ? error.message : 'Something went wrong. Try again.';
+        if (!(error instanceof ModelError)) console.error('vorqify:', error);
+      }
+    }
+    if (this.running === running) this.running = null;
+    this.changed.fire();
+    return '';
+  }
+
+  stop() {
+    this.running?.abort();
+  }
+
+  async clear() {
+    this.stop();
+    const open = this.entries.filter(({ shown }) => shown.change?.state === 'open');
+    this.entries = [];
+    this.changed.fire();
+    for (const { shown } of open) await this.review.close(shown.id);
+  }
+
+  async show(id: number) {
+    const change = this.find(id)?.change;
+    if (change) await this.review.show(change);
+  }
+
+  async accept(id: number) {
+    const entry = this.find(id);
+    if (entry?.shown.change?.state !== 'open') return;
+    entry.shown.note = await this.review.accept(id);
+    if (!entry.shown.note) entry.shown.change.state = 'accepted';
+    this.changed.fire();
+  }
+
+  async reject(id: number) {
+    const entry = this.find(id);
+    if (entry?.shown.change?.state !== 'open') return;
+    entry.shown.change.state = 'rejected';
+    entry.shown.note = '';
+    this.changed.fire();
+    await this.review.close(id);
+  }
+
+  async openNewFile(id: number) {
+    const code = this.find(id)?.code;
+    if (!code) return;
+    const known = await vscode.languages.getLanguages();
+    const language = known.includes(code.language) ? code.language : undefined;
+    await vscode.window.showTextDocument(await vscode.workspace.openTextDocument({ content: code.code + '\n', language }), { preview: false });
+  }
+
+  /** Looks for code in a finished answer. It becomes a change of the file, or code for a new file. */
+  private async useCode(entry: Entry, uri: vscode.Uri | undefined, file: Attached | undefined) {
+    const { shown } = entry;
+    const code = codeBlock(shown.answer);
+    if (!code) return;
+    const placed = file && place(file.text, code.code, file.selection);
+    if (!uri || !placed) {
+      entry.code = code;
+      shown.newCode = true;
+      return;
+    }
+    const after = withChange(file.text, placed);
+    // Without the code, a last line such as "Code:" says nothing.
+    const words = [code.before.replace(/(^|\n)[^\n]{0,30}:$/, '').trim(), code.after].filter(Boolean).join('\n\n');
+    shown.answer = words || 'Here is the change.';
+    if (after === file.text) {
+      shown.note = 'The model gave back the same code, so there is nothing to change.';
+      return;
+    }
+    // Only one change of a file can be open, because the next one starts from the file as it is.
+    for (const other of this.entries) {
+      if (other !== entry && other.shown.change?.state === 'open' && other.change?.file.toString() === uri.toString()) await this.reject(other.shown.id);
+    }
+    entry.change = { id: shown.id, file: uri, before: file.text, placed };
+    shown.change = { file: file.name, ...countChanges(file.text, after), state: 'open' };
+    await this.review.show(entry.change);
+  }
+
+  private find(id: number) {
+    return this.entries.find(({ shown }) => shown.id === id);
+  }
+
+  /** Remembers the last real file, also while the member looks at a change or at the panel. */
+  private follow(editor: vscode.TextEditor | undefined) {
+    if (editor && !['file', 'untitled', 'vscode-remote', 'vscode-vfs'].includes(editor.document.uri.scheme)) return;
+    if (!editor && this.editor && !this.editor.document.isClosed) return;
+    if (editor?.document !== this.editor?.document) this.sendFile = true;
+    this.editor = editor;
+    this.changed.fire();
+  }
+
+  /** Whole lines, because models work better with them. */
+  private selection() {
+    const selection = this.editor?.selection;
+    if (!selection || selection.isEmpty) return undefined;
+    const end = selection.end.character === 0 ? selection.end.line - 1 : selection.end.line;
+    return { start: selection.start.line, end };
+  }
+}
+
+const nameOf = (document: vscode.TextDocument) => document.uri.path.split('/').pop()!;
