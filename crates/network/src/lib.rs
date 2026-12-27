@@ -33,7 +33,7 @@ use vorqify_router::{Control, Event, LinkId, LinkMessage, MemberId, Open};
 
 pub use iroh::{PublicKey, SecretKey};
 pub use key::load_or_create as load_or_create_key;
-pub use vorqify_messages::{members, orders, signature};
+pub use vorqify_messages::{members, orders, questions, signature};
 
 /// Changes when routers of different versions cannot talk to each other.
 const PROTOCOL: &[u8] = b"vorqify/router/2";

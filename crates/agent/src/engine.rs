@@ -353,7 +353,7 @@ async fn ask(at: SocketAddr, sentences: usize, words: u32) -> Result<(f64, Durat
     Ok((tokens.context("the engine does not count its work")?, took))
 }
 
-async fn model_name(at: SocketAddr) -> Result<String> {
+pub async fn model_name(at: SocketAddr) -> Result<String> {
     let url: Url = format!("http://{at}/v1/models").parse()?;
     let answer = http::client(&url)?.build()?.get(url).send().await?;
     let list: Value = serde_json::from_slice(&answer.bytes().await?)?;

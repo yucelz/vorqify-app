@@ -4,10 +4,10 @@ Started by start.sh. The model is split into 3 parts. Three test computers hold 
 each. Each is the real sharing program with a folder of its own, and works on the
 processor. They get their parts from vorqify-server, like members' computers:
 
-    VS Code -> vorqify-server -> stand-in server -> part 1 -> part 2 -> part 3
+    VS Code -> vorqify-server -> part 1 -> part 2 -> part 3
 
-vorqify-server checks who asks, counts the questions, and knows which computer holds what.
-It can't hand a question to a computer yet, so the stand-in server does that.
+vorqify-server checks who asks, counts the questions, and gives each one to a computer that
+holds the first part.
 
 When you press Share my GPU, your graphics card gets a copy of one part too. Then the test
 computer with the same part pauses, so that your card really does the work. It comes back
@@ -35,10 +35,8 @@ os.environ.update(VORQIFY_PARTS=str(PARTS), VORQIFY_COPIES="1", VORQIFY_PLACES="
 
 import cluster  # noqa: E402  (the settings above must come first)
 import range_server  # noqa: E402
-from stand_in_server import Leader, StandInServer  # noqa: E402
 
 SERVER = os.environ.get("VORQIFY_SERVER", "http://127.0.0.1:8080")
-PORT = 9200      # MODEL_URL in vorqify-server
 WEB_PORT = 9210  # SHARED_MODEL_URL in vorqify-server
 # vorqify-server runs in Docker, and can't reach programs that listen only on 127.0.0.1
 ADDRESS = os.environ.get("VORQIFY_ADDRESS") or "127.0.0.1"
@@ -147,20 +145,6 @@ def make_room(resting):
     return resting
 
 
-class TestComputer(Leader):
-    """One of our computers. It can take questions while it holds the first part."""
-
-    def __init__(self, folder):
-        self.folder = folder
-        super().__init__(None, None)
-
-    def looks_good(self):
-        address = (status(self.folder) or {}).get("answers_at")
-        if address:
-            self.port = int(address.rsplit(":", 1)[1])
-        return bool(address)
-
-
 def wait_until_ready():
     shown, deadline = None, time.monotonic() + LOADING_SECONDS
     while True:
@@ -211,8 +195,6 @@ def main(model, name):
     wait_until_ready()
     if waits:
         wish(MEMBER, "resume")
-    StandInServer(PORT, [TestComputer(folder) for folder in computers],
-                  dict(id=cluster.MODEL_ID, name=name, context_window_tokens=CONTEXT), ADDRESS)
     say(f"Ready. {name} answers questions from vorqify-server, in 3 parts on 3 test computers.")
     say("Keep this window open. Ctrl+C stops the model.")
     resting = None

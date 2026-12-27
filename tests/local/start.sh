@@ -31,7 +31,7 @@ if [ -z "$VORQIFY_ADDRESS" ]; then
 fi
 if grep -qs '^ENABLED=yes' /etc/ufw/ufw.conf; then
   say "This computer's firewall is on. If VS Code says that no computer can answer, run this once:"
-  echo "    sudo ufw allow in proto tcp from 172.16.0.0/12 to $VORQIFY_ADDRESS port 9200,9210"
+  echo "    sudo ufw allow in proto tcp from 172.16.0.0/12 to $VORQIFY_ADDRESS port 9210"
 fi
 
 # The processor runs our three test computers. The card's engine is for Share my GPU.

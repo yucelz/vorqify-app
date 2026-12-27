@@ -33,7 +33,7 @@ Then open VS Code, open a folder with some code, and click the vorqify icon on t
 
 ## Share your GPU
 
-7. Click the vorqify icon and press **Share my GPU**. Your computer downloads one part of the model, about 360 MB, and the engine if needed. Both come from this computer, so it is quick.
+7. Click the vorqify icon and press **Share my GPU**. Your computer downloads one part of the model, 360 to 600 MB, and the engine if needed. Both come from this computer, so it is quick.
 8. The normal choice is *When I'm not using my computer*, so it then says that it is paused while you are there. To see it work now, choose **Always**. It should say that your GPU is ready, and `nvidia-smi` should show `skippy`.
 9. Ask a question. Your card now works on every answer, because the test computer with the same part rests. The terminal of step 2 says so: *Your card holds part 2 now*, or another part.
 10. Press **Pause** or **Stop sharing** while an answer is running. The answer should wait a few seconds and then continue, and the memory of your card should be free again.
@@ -47,7 +47,7 @@ Then open VS Code, open a folder with some code, and click the vorqify icon on t
 
 - **The model is small and makes mistakes.** It shows that the whole way works, not how good vorqify's answers will be. Selecting a few lines first works much better than asking about a whole file.
 - The model has 3 parts, each with its own engine and router, all on this computer. Only the part that your card holds has a spare copy. If you stop step 2, answers stop.
-- vorqify-server tells each computer which part to hold. It does not hand questions to computers yet, so a small stand-in in step 2 does that. The model does not learn who asks.
+- vorqify-server tells each computer which part to hold, and gives each question to a computer with the first part. The computers do not learn who asks.
 - If VS Code says that no model is running although step 2 says *Ready*, or step 2 never gets ready, the computer's firewall may be in the way. Step 2 then shows a command that opens it for Docker only.
 - Sharing keeps everything in `~/.local/share/vorqify`. If something goes wrong, `agent.log` and `engine.log` there usually say why.
 - To remove the extension: `code --uninstall-extension vorqify.vorqify`

@@ -28,6 +28,7 @@ use crate::control::{self, Holding, Progress, Shown, Wishes};
 use crate::engine::{self, Device, Engine, Ports};
 use crate::files::Files;
 use crate::owner::{self, Choice, Mode, Pause};
+use crate::questions;
 use crate::router::{self, Options, ThisComputer};
 use crate::server::{self, Server};
 
@@ -623,8 +624,17 @@ impl Agent {
                 if place.number == 0 {
                     self.show(|s| s.answers_at = Some(format!("http://{}", ports.answers)));
                 }
-                let status = engine.ended().await?;
-                bail!("the engine ended ({status})")
+                let questions = async {
+                    if place.number == 0 {
+                        let server = self.sharing.server.clone();
+                        questions::serve(server, self.key.clone(), ports.answers).await;
+                    }
+                    std::future::pending().await
+                };
+                tokio::select! {
+                    status = engine.ended() => bail!("the engine ended ({})", status?),
+                    () = questions => Ok(()),
+                }
             };
             let result = tokio::select! {
                 result = work => result,

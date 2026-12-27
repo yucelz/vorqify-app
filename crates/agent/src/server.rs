@@ -4,7 +4,7 @@
 use std::time::{Duration, Instant, SystemTime};
 
 use anyhow::{Context, Result, bail};
-use reqwest::Url;
+use reqwest::{Client, Url};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use tokio::sync::mpsc::UnboundedSender;
@@ -20,7 +20,8 @@ const FIRST_RETRY: Duration = Duration::from_millis(500);
 const LAST_RETRY: Duration = Duration::from_secs(10);
 /// Short problems are normal, for example until the server has listed a new computer.
 const PATIENCE: Duration = Duration::from_secs(5);
-const MAX_ANSWER: usize = 1024 * 1024;
+/// A question can have long files in it.
+const MAX_ANSWER: usize = 4 * 1024 * 1024;
 
 #[derive(Clone, Debug, Deserialize)]
 pub struct Server {
@@ -81,10 +82,21 @@ pub async fn report(
     Order::open(&signed, server_key, &me.public(), SystemTime::now())
 }
 
-async fn post<T: DeserializeOwned>(url: &Url, content: &impl Serialize) -> Result<T> {
-    let mut answer = http::client(url)?
-        .timeout(ANSWER_TIMEOUT)
-        .build()?
+pub async fn post<T: DeserializeOwned>(url: &Url, content: &impl Serialize) -> Result<T> {
+    post_with(&client(url)?, url, content).await
+}
+
+/// For several requests, one shortly after the other.
+pub fn client(url: &Url) -> Result<Client> {
+    Ok(http::client(url)?.timeout(ANSWER_TIMEOUT).build()?)
+}
+
+pub async fn post_with<T: DeserializeOwned>(
+    client: &Client,
+    url: &Url,
+    content: &impl Serialize,
+) -> Result<T> {
+    let mut answer = client
         .post(url.clone())
         .header("content-type", "application/json")
         .body(serde_json::to_vec(content)?)

@@ -115,21 +115,21 @@ pub struct Description {
     pub sha256: String,
 }
 
-/// A report or an order as it travels. The text is signed exactly as it is here.
+/// A message as it travels. The text is signed exactly as it is here.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Signed {
-    text: String,
-    signature: String,
+    pub(crate) text: String,
+    pub(crate) signature: String,
 }
 
 impl Signed {
-    fn new(key: &SecretKey, purpose: &str, content: &impl Serialize) -> Result<Self> {
+    pub(crate) fn new(key: &SecretKey, purpose: &str, content: &impl Serialize) -> Result<Self> {
         let text = serde_json::to_string(content)?;
         let signature = sign(key, purpose, &text);
         Ok(Self { text, signature })
     }
 
-    fn read<T: DeserializeOwned>(&self) -> Result<T> {
+    pub(crate) fn read<T: DeserializeOwned>(&self) -> Result<T> {
         serde_json::from_str(&self.text).context("the message is damaged")
     }
 }
@@ -171,7 +171,7 @@ impl Order {
     }
 }
 
-fn check_time(time: u64, now: SystemTime) -> Result<()> {
+pub(crate) fn check_time(time: u64, now: SystemTime) -> Result<()> {
     if seconds(now).abs_diff(time) > CLOCKS_DIFFER.as_secs() {
         bail!("the message is too old, or a clock is wrong");
     }
