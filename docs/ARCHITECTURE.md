@@ -1,6 +1,6 @@
 # vorqify-app architecture
 
-Version 1.2, 27 December 2026. New in 1.2, after yucelz tried the [clickable screens](../prototype/screens/README.md): the extension asks about sharing right after sign-in, the warning before coding is one line, and there is no internet limit (sections 6 and 8). New in 1.1: members install only the VS Code extension. This version is for reading and approval before any app code is written.
+Version 1.3, 27 December 2026. New in 1.3: registration with a user agreement (section 8.2), and a plan to lock the sharing program away from personal files (section 6.4). New in 1.2, after yucelz tried the [clickable screens](../prototype/screens/README.md): the extension asks about sharing right after sign-in, the warning before coding is one line, and there is no internet limit (sections 6 and 8). New in 1.1: members install only the VS Code extension. This version is for reading and approval before any app code is written.
 
 - **Decided** means yucelz chose it.
 - **Measured** means we tested it ourselves.
@@ -297,6 +297,30 @@ The app does not show or log questions, but a member can change their own copy o
 
 **What remains:** a false result can go unnoticed for a while, and another program on the same computer could reach the engine. The engine is large C++ code, so a bug in it is our biggest technical risk. A security review comes before the public launch.
 
+### 6.4 What sharing can reach on the member's own computer
+
+The extension says: **"Sharing uses only your GPU. vorqify doesn't open your personal files."** A *What vorqify can see* link gives the details:
+
+| | What |
+|---|---|
+| **It uses** | The card's model, driver, free memory and temperature. Free disk space, connection speed and delay. Its own folder |
+| **Others may see** | The computer's internet address (IP): vorqify-server, the relay, and members' computers it connects to |
+| **It does not open** | Documents, photos, projects or any other personal files |
+
+This is about sharing only. Asking for code does send the files shown next to the question.
+
+**A promise is not enough (proposed).** The agent runs as the logged-in user, so without more protection the system would let it read that user's files. We want the system itself to block this. We may only write "vorqify **cannot** open your files" when it is true on that system.
+
+The plan: the agent and the engine give up access to everything except their own folder, the system's program files and the GPU driver, before they connect to anyone.
+
+| System | How | What we know |
+|---|---|---|
+| **Ubuntu** | [Landlock](https://docs.kernel.org/7.0/userspace-api/landlock.html), built into Linux. A program can lock itself in, without administrator rights, and the programs it starts are locked in too | **The file part works.** In a small test without a GPU, it blocked reading a personal file and listing its folder (measured). A program that already knows a file's path can still learn that it exists and how big it is. NVIDIA's own [OpenShell](https://docs.nvidia.com/openshell/how-it-works/policies/default-policy.md) uses Landlock and opens the GPU devices, which suggests that the GPU part can work. We must test it with our engine |
+| **Windows** | [AppContainer](https://learn.microsoft.com/en-us/windows/win32/secauthz/appcontainer-isolation), which limits a program to the files and connections it is given | **Unknown.** We found no NVIDIA statement that its cards work inside it, and [another project](https://github.com/super-libre/super-engine/pull/61) lists the same open question. If it fails, we keep the promise wording on Windows |
+| **Mac** (later, no sharing in the first version) | [App Sandbox](https://developer.apple.com/documentation/security/protecting-user-data-with-app-sandbox.md), which blocks free access to the home folder | It is switched on when the app is signed. Whether the engine can use the graphics chip inside it is not tested |
+
+**What this does not cover:** the extension itself runs inside VS Code and can open files, because it helps with code. That is why its code is public, it only sends the files it shows, and the sharing program is a separate process.
+
 **Never put passwords, keys or other people's conversations in this project,** including in logs and test files.
 
 ## 7. Connections between homes
@@ -356,7 +380,15 @@ VS Code does not tell us when someone only switches the extension off. So the ex
 
 ### 8.2 Joining
 
-1. **Sign in** with an invitation, then press *Share my GPU*.
+**Registration comes first,** before coding or sharing (proposed):
+
+- The invitation code, then the account.
+- One required checkbox for the **user agreement** and the **privacy notice**. Each opens in a pop-up. The server records which version was accepted and when, and asks again if the terms change in an important way.
+- A lawyer must write or check both texts before the first members join.
+
+**Then sharing:**
+
+1. **Press *Share my GPU*.** The safety note from section 6.4 is next to the button. The extra rules are below it: share only a computer you are allowed to use, and do not read or change other members' questions. Sharing also uses electricity and internet.
 2. **Check:** card, driver, free GPU memory, disk space, upload speed, and delay to other members.
 3. **Speed test:** a small model runs for about a minute. This shows that the GPU works and how fast it is.
 4. **Confirm:** the extension shows the download size and about how much internet sharing uses. One button starts it with normal settings. Hours and power can be changed there or later.
@@ -511,8 +543,10 @@ vorqify-app/
 | 7 | Sharing at first | Asked right after sign-in, and off until the member presses the button |
 | 8 | After a restart | Sharing starts again when VS Code is opened |
 | 9 | Extension gone or switched off | The agent stops after 7 days without it |
+| 10 | Personal files | The system blocks the sharing program from them wherever our tests show it works |
+| 11 | Registration | Invitation, account, and one checkbox for the agreement and privacy notice |
 
-Approving this document means yes to all nine, unless you say otherwise. It does not approve any spending.
+Approving this document means yes to all eleven, unless you say otherwise. It does not approve any spending.
 
 ### What we still do not know
 
@@ -521,6 +555,7 @@ Approving this document means yes to all nine, unless you say otherwise. It does
 | Does a split model work on Windows with NVIDIA cards? | Partly step 1, fully step 6 |
 | Does the current engine version still work with our router? We tested 0.80.0, and newer ones exist | Step 1 |
 | Does sharing continue on Windows after VS Code closes, and does Windows allow the unsigned program? | First part step 1, second part step 6 |
+| Does the GPU still work when the sharing program is locked away from personal files? | Ubuntu in step 4, Windows in step 6 |
 | Can different card types replace each other during an answer? | Step 5 |
 | Can we run more than six questions at once? | Step 5 |
 | How well does it work on real home internet? | Steps 3 and 7 |

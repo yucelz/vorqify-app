@@ -6,8 +6,8 @@ A throwaway prototype of what members see: the vorqify panel in VS Code, the sha
 
 ## What to try
 
-1. Sign in. vorqify asks once whether you want to share your GPU. Press **Share my GPU**, or **Not now**.
-2. Ask one of the sample questions, then accept or reject the change.
+1. Enter the sample invitation code and create an account. The user agreement and privacy notice open in pop-ups. **Their text is only a placeholder.** vorqify then asks once whether you want to share your GPU. Press **Share my GPU**, or **Not now**.
+2. Write code in the editor as usual. Ask one of the sample questions in the box at the bottom left, then accept or reject the change in the editor.
 3. Close VS Code with the × and use the vorqify icon near the clock.
 
 The white bar at the top belongs to the prototype, not to the product:
@@ -18,8 +18,11 @@ The white bar at the top belongs to the prototype, not to the product:
 | **Computer** | Shows Ubuntu, Windows, or a Mac that cannot share |
 | **Make happen** | Starts a game, stops the internet, restarts the computer, makes vorqify busy, and more |
 
+The yellow labels explain the screen. They also belong to the prototype, and **Hide labels** removes them.
+
 ## What it does not decide
 
+- How people sign in. Email is only an example.
 - The chat is drawn as our own panel. The real extension could use VS Code's built-in chat instead.
 - Waiting times are shortened. For example, the download takes seconds.
 - The screens follow sections 6 and 8 of the [architecture](../../docs/ARCHITECTURE.md). If they differ, the architecture is right until yucelz decides otherwise.

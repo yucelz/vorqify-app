@@ -30,7 +30,7 @@ h2,h3,p,ul{margin:0}h2{font-size:18px;line-height:1.3;font-weight:600}h3{font-si
 #ctl small{font-size:13px;color:#6b5562;margin-right:auto}
 #ctl label{display:flex;gap:6px;align-items:center}
 #ctl select,#ctl button{height:32px;border:1px solid #b9a3b0;border-radius:6px;background:#fff;padding:0 8px;color:#241019}
-#ctl select{max-width:150px}
+#ctl select{max-width:130px}#ctl{column-gap:10px}
 
 /* Desktop */
 #os{background:var(--os);color:#fff;height:32px;flex:none;display:flex;align-items:center;justify-content:flex-end;gap:4px;padding:0 12px;font-size:13px}
@@ -104,10 +104,19 @@ dl{margin:0;display:grid;grid-template-columns:1fr auto;gap:6px 12px}dt{color:va
 #review{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:8px 14px;border-bottom:1px solid var(--line);background:var(--card)}
 #review span{margin-right:auto}
 #code{margin:0;flex:1;overflow:auto;padding:12px 0;font:14px/1.6 "Ubuntu Mono","Cascadia Code",Menlo,Consolas,monospace}
-#code div{display:flex;width:max-content;min-width:100%;padding-right:20px;white-space:pre}
-#code i{font-style:normal;color:var(--dim);width:52px;text-align:right;padding-right:18px;flex:none}
-#code .add{background:var(--add)}#code .del{background:var(--del)}
+#layer div{display:flex;width:max-content;min-width:100%;padding-right:20px;white-space:pre}
+#layer i{font-style:normal;color:var(--dim);width:52px;text-align:right;padding-right:18px;flex:none}
+#layer .add{background:var(--add)}#layer .del{background:var(--del)}
 .kw{color:var(--kw)}.st{color:var(--st)}.nu{color:var(--nu)}.fn{color:var(--fn)}
+#code{position:relative}#layer{width:max-content;min-width:100%}
+#ed{position:absolute;inset:12px 0 auto 52px;padding:0;border:0;outline:0;resize:none;overflow:hidden;background:none;color:transparent;caret-color:var(--ink);font:inherit;white-space:pre}
+#ed::selection{background:#3a8ee655}
+.tag{background:#ffe27a;color:#3a2a00;font:600 13px/1.4 Ubuntu,"Segoe UI",system-ui,sans-serif;padding:4px 10px;border-radius:5px;width:fit-content}
+#edit{position:relative}#edit>.tag{position:absolute;right:14px;bottom:14px;z-index:1;pointer-events:none}
+#comp .tag{margin-bottom:8px}.safe{display:grid;grid-template-columns:22px 1fr;gap:10px;border:1px solid var(--ok);border-radius:6px;padding:10px 12px}
+.safe svg{width:22px;height:22px;color:var(--ok)}label.chkb{display:flex;gap:8px;align-items:flex-start}label.chkb input{margin-top:4px;flex:none}
+dialog{border:1px solid var(--line);border-radius:8px;background:var(--card);color:var(--ink);width:min(520px,calc(100vw - 32px));max-height:80vh;padding:20px;box-shadow:0 14px 50px #0009}
+dialog::backdrop{background:#0008}dialog>div{display:grid;gap:12px}.ph{background:#ffe27a;color:#3a2a00;border-radius:5px;padding:8px 10px}
 #stat{grid-column:1/-1;background:var(--title);border-top:1px solid var(--line);display:flex;justify-content:space-between;font-size:13px;color:var(--dim)}
 #stat>*{padding:0 12px;display:flex;align-items:center;gap:6px}
 #stat button{background:none;border:0;color:var(--ink)}#stat button:hover{background:var(--line)}
@@ -115,7 +124,7 @@ dl{margin:0;display:grid;grid-template-columns:1fr auto;gap:6px 12px}dt{color:va
 .dot.ok{background:var(--ok)}.dot.warn{background:var(--warn)}.dot.bad{background:var(--bad)}.dot.work{background:var(--btn)}
 @media(max-width:640px){
  body{height:auto;min-height:100%}#ctl small{flex-basis:100%}#ctl label{flex:1 1 40%}#ctl select{flex:1}
- #desk{flex:none;height:760px}
+ #desk{flex:none;height:760px}#edit>.tag{display:none}
  #win{grid:34px 210px minmax(0,1fr) 26px/42px minmax(0,1fr)}
  #act{grid-area:2/1/4/2}#edit,.noside #edit{grid-area:2/2/3/3}#side{grid-area:3/2/4/3;border-top:1px solid var(--line)}.noside #edit{grid-row:2/4}
 }
@@ -128,6 +137,7 @@ dl{margin:0;display:grid;grid-template-columns:1fr auto;gap:6px 12px}dt{color:va
   <label>Go to <select id="jump"></select></label>
   <label>Computer <select id="sys"><option value="ubuntu">Ubuntu</option><option value="windows">Windows</option><option value="mac">Mac</option></select></label>
   <label>Make happen <select id="event"></select></label>
+  <button id="lab" data-act="labels"></button>
   <button data-act="reset">Start over</button>
 </header>
 <div id="os"><span class="name" id="osname"></span><button id="tray" data-act="tray" aria-haspopup="true"></button><span id="clock"></span></div>
@@ -146,10 +156,11 @@ dl{margin:0;display:grid;grid-template-columns:1fr auto;gap:6px 12px}dt{color:va
       <button id="actv" data-act="side" aria-label="vorqify" title="vorqify"></button>
     </nav>
     <section id="side" aria-label="vorqify panel"><div id="head"></div><div id="body"></div><div id="comp"></div></section>
-    <section id="edit" aria-label="Editor"><div id="files" role="tablist"></div><div id="review"></div><div id="code"></div></section>
+    <section id="edit" aria-label="Editor"><div id="files" role="tablist"></div><div id="review"></div><div id="code"><div id="layer"></div><textarea id="ed" aria-label="Code editor" spellcheck="false" autocapitalize="off" autocomplete="off"></textarea></div><div class="tag" id="edtag"></div></section>
     <footer id="stat"><button data-act="status" id="sitem"></button><span>Python</span></footer>
   </div>
 </main>
+<dialog id="dlg" aria-labelledby="dt"><div id="dbody"></div></dialog>
 <script>
 {
 // ---------- Made-up data ----------
@@ -176,8 +187,9 @@ def format_duration(seconds):
     hours, rest = divmod(seconds, 3600)
     minutes, seconds = divmod(rest, 60)
     parts = [(hours, "h"), (minutes, "m"), (seconds, "s")]
-    return "".join(f"{n}{u}" for n, u in parts if n) or "0s"`.split('\n');
-const FIX = {at:6, del:3, add:[
+    return "".join(f"{n}{u}" for n, u in parts if n) or "0s"`;
+const OLD = ORIGINAL.split('\n').slice(6, 9).join('\n');
+const FIX = {del:3, add:[
   `    """Turn '90s', '5m' or '1h30m' into seconds."""`,
   `    parts = re.findall(r"(\\d+)([hms])", text)`,
   `    if not parts or "".join(n + u for n, u in parts) != text:`,
@@ -207,6 +219,11 @@ const SAMPLES = [
    a:'I wrote a new test file. It checks seconds, minutes and hours, and that text without a number is refused.'},
   {q:'Explain this file', a:'This file converts durations both ways. parse_duration turns text such as 5m into seconds, using the UNITS table. format_duration does the opposite and leaves out any part that is zero.'}
 ];
+const DOCS = {
+  agreement:['User agreement', `<p class="ph">Placeholder for the prototype. This is not a legal text. A lawyer must write or check the real one.</p><p>The real agreement would cover:</p><ul><li>Who may join, and how an account is closed</li><li>What credits are: they never expire and have no cash value</li><li>What is not allowed, such as harmful use or cheating</li><li>That answers can be wrong, and the service can be offline</li></ul>`],
+  privacy:['Privacy notice', `<p class="ph">Placeholder for the prototype. This is not a legal text. A lawyer must write or check the real one.</p><p>The real notice would cover:</p><ul><li>Which account details we keep, why, and for how long</li><li>That questions, and the files you choose to send with them, are processed on other members’ computers</li><li>What sharing a GPU shows about your computer</li><li>How to get or delete your data</li></ul>`],
+  see:['What vorqify can see when you share', `<h3>It uses</h3><ul><li>Your graphics card: model, driver, free memory and temperature</li><li>Free disk space, connection speed and delay</li><li>Its own folder, for the model part, settings and work records</li></ul><h3>Others may see</h3><ul><li>Your internet address (IP). vorqify and the members’ computers yours connects to may see it</li></ul><h3>It does not</h3><ul><li>Open your documents, photos or projects</li></ul><p>Asking for code is separate: only the files shown next to your question are sent.</p><p class="ph">Note for the prototype: today this is a promise about how we build it. We plan to have the system block the sharing program from your files too, and still have to test that.</p>`]
+};
 const STATES = {
   off:['Off',''], setup:['Setting up','work'], down:['Downloading','work'], load:['Loading','work'],
   ready:['Ready','ok'], work:['Working','work'], leave:['Stopping','warn'], paused:['Paused','warn'], problem:['Problem','bad'], wait:['Waiting for VS Code','']
@@ -219,11 +236,11 @@ const REASONS = {
   heat:'The graphics card is too hot. Sharing starts again when it cools down.',
   hours:'It is outside the hours you chose. Sharing starts again at the next start time.'
 };
-const JUMPS = {start:'First start', offer:'Share my GPU question', ask:'Ask for code', change:'A change to review', setup:'Sharing setup', sharing:'Sharing is on', paused:'Paused by a game', problem:'A problem', closed:'VS Code closed'};
+const JUMPS = {start:'First start', account:'Create account', offer:'Share my GPU question', ask:'Ask for code', change:'A change to review', setup:'Sharing setup', sharing:'Sharing is on', paused:'Paused by a game', problem:'A problem', closed:'VS Code closed'};
 const EVENTS = {game:'A game starts', battery:'Laptop on battery', heat:'Card gets too hot', hours:'Chosen hours end', net:'Internet is lost', over:'Everything is normal again', busy:'vorqify gets busy', calm:'vorqify is quiet', restart:'Computer restarts'};
 
 // ---------- State ----------
-const START = () => ({sys:'ubuntu', open:true, side:true, tab:'ask', signed:false, offered:false, agreed:false, credits:0, free:20, busyNet:false,
+const START = () => ({sys:'ubuntu', open:true, side:true, tab:'ask', text:{'durations.py':ORIGINAL}, labels:true, reg:1, email:'', tick:false, regErr:'', signed:false, offered:false, agreed:false, credits:0, free:20, busyNet:false,
   model:'big', files:['durations.py'], draft:'', warn:'', msgs:[], thinking:false, done:{}, pending:null, file:'durations.py',
   share:'off', checks:0, prog:0, reason:'', limited:false, from:'22:00', to:'08:00', power:70,
   hours:0, today:0, menu:false, note:'', settings:false});
@@ -257,9 +274,9 @@ function send(text) {
   if (!paid && !S.free) { S.warn = 'You have used today’s free questions. Share your GPU to earn credits, or come back tomorrow.'; return; }
   S.warn = ''; S.draft = ''; S.thinking = true; chatRun++;
   const s = SAMPLES.find(x => x.q.toLowerCase() === text.toLowerCase());
-  const blocked = s && s.change && (S.done[s.change] === 'yes');
+  const blocked = s && s.change === 'fix' && !S.text['durations.py'].includes(OLD);
   const full = !s ? 'This prototype only has answers for the three sample questions. In the real extension, the model would answer here.'
-    : blocked ? 'This change is already in your file.' : !S.files.length && s.change !== 'tests' ? 'I cannot see a file. Add durations.py to the question and ask again.' : s.a;
+    : blocked ? 'This sample change only fits the original parse_duration, and yours is different now. Nothing was changed.' : !S.files.length && s.change !== 'tests' ? 'I cannot see a file. Add durations.py to the question and ask again.' : s.a;
   const msg = {q:text, sent:[...S.files], queue:S.busyNet ? (on() ? 2 : 9) : 0, a:'', model:m.name, cost:''};
   S.msgs.push(msg);
   const at = S.msgs.length - 1, words = full.split(' ');
@@ -270,7 +287,10 @@ function send(text) {
   const queue = () => { const M = S.msgs[at]; if (M.queue > 0) later('chat', 700, () => { S.msgs[at].queue--; queue(); }); else later('chat', S.model === 'big' ? 1500 : 600, () => say(1)); };
   queue();
 }
-function decide(yes) { const c = S.pending; if (!c) return; S.done[c] = yes ? 'yes' : 'no'; S.pending = null; if (!yes && c === 'tests') S.file = 'durations.py'; }
+function decide(yes) { const c = S.pending; if (!c) return; S.done[c] = yes ? 'yes' : 'no'; S.pending = null;
+  if (yes && c === 'fix') S.text['durations.py'] = S.text['durations.py'].replace(OLD, () => FIX.add.join('\n'));
+  if (yes && c === 'tests') S.text['test_durations.py'] = TESTS.join('\n');
+  if (!yes && c === 'tests' && !S.text['test_durations.py']) S.file = 'durations.py'; }
 
 // ---------- Panel ----------
 function head() {
@@ -281,19 +301,22 @@ function head() {
 }
 function body() {
   if (!S.signed) return `<h2>Big coding models, run by people like you</h2><p>Share your GPU, use vorqify free. Credits you earn never expire.</p>
-    <form class="box" data-form="signin"><label for="invite"><b>Invitation code</b></label><input type="text" id="invite" value="SAMPLE-4821" autocomplete="off">
-    <button class="b p full">Sign in</button></form>
-    <p class="dim sm">You can ask for code without sharing your GPU. Sharing stays off until you turn it on.</p>`;
-  if (offering()) return `<h2>Share your GPU and get more from vorqify</h2><p>Your <b>${SYS[S.sys].card}</b> can run a part of a big model for other members.</p>
-    <ul><li>Earn credits that never expire</li><li>Go first in the queue while you share</li><li>Your games and your work always come first</li></ul>
-    ${btn('offer', 'Share my GPU', 'p full huge')}<button class="l" data-act="notnow" style="justify-self:center;align-self:center;min-height:32px">Not now</button>
-    <p class="dim sm">It keeps running after you close VS Code. You can stop it at any time from the icon near the clock.</p>`;
+    ${S.reg === 1 ? `<form class="box" data-form="code"><label for="invite"><b>Invitation code</b></label><input type="text" id="invite" value="SAMPLE-4821" autocomplete="off"><button class="b p full">Continue</button></form>
+      <p>Already a member? <button class="l" data-act="signin">Sign in</button></p>`
+    : `<form class="box" data-form="account"><h3>Create your account</h3><label for="email">Email</label><input type="text" inputmode="email" id="email" value="${esc(S.email)}" placeholder="you@example.com" autocomplete="off">
+      <label class="chkb"><input type="checkbox" id="tick" ${S.tick ? 'checked' : ''}><span>I accept the <button type="button" class="l" data-act="doc" data-v="agreement">user agreement</button> and have read the <button type="button" class="l" data-act="doc" data-v="privacy">privacy notice</button></span></label>
+      ${S.regErr ? `<p class="bad" role="alert">${S.regErr}</p>` : ''}<button class="b p full">Create account</button></form>`}`;
+  if (offering()) return `<h2>Share your GPU and get more from vorqify</h2>${intro()}<button class="l" data-act="notnow" style="align-self:center;min-height:32px">Not now</button>`;
   if (S.tab === 'share') return sharing();
   if (!S.agreed) return `<p>Your code is processed on other members’ computers, so don’t send secrets.</p>${btn('agree', 'Start coding', 'p full')}`;
-  if (!S.msgs.length) return `<h2>What should we change?</h2><p class="dim">Ask about the open file, or try one of these.</p>${samples()}`;
+  if (!S.msgs.length) return `<h2>Write code as you always do</h2><p>Your code stays in the editor. Ask below when you want help. vorqify shows its changes in the editor, and you accept or reject them.</p><p class="dim">Try one of these:</p>${samples()}`;
   return S.msgs.map((m, i) => `<div class="me">${esc(m.q)}</div><div class="ai">${m.a ? `<p>${esc(m.a)}</p>` : m.queue ? `<p class="dim" role="status">vorqify is busy. Your place in the queue: ${m.queue}${on() ? '. You are sharing, so you go first.' : ''}</p>` : `<p class="dim" role="status">Reading ${m.sent.length ? esc(m.sent.join(', ')) : 'your question'}…</p>`}
     ${m.change ? change(m, i) : ''}${m.cost ? `<p class="dim sm">${m.model} · ${m.cost}</p>` : ''}</div>`).join('') + (S.thinking ? '' : samples(true));
 }
+const intro = () => `<p>Your <b>${SYS[S.sys].card}</b> can run a part of a big model for other members. You earn credits that never expire, and go first in the queue while you share.</p>
+    <div class="safe"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 3l8 3v6c0 5-3.500 8-8 9-4.500-1-8-4-8-9V6z"/><path d="M8.500 12l2.500 2.500 4.500-5"/></svg><div><b>Sharing uses only your GPU. vorqify doesn’t open your personal files.</b><br><button class="l" data-act="doc" data-v="see">What vorqify can see</button></div></div>
+    ${btn('offer', 'Share my GPU', 'p full huge')}
+    <p class="dim sm">By sharing, you agree to share only a computer you are allowed to use, and not to read or change other members’ questions. Sharing uses electricity and internet. It continues after you close VS Code, and you can stop it from the icon near the clock.</p>`;
 const samples = small => `<div class="wrap">${SAMPLES.filter(s => S.done[s.change] !== 'yes' && !(small && S.msgs.at(-1).q === s.q)).map(s => btn('sample', s.q, '', `data-v="${s.q}"`)).join('')}</div>`;
 function change(m) {
   const st = S.pending === m.change ? '' : S.done[m.change];
@@ -302,10 +325,10 @@ function change(m) {
 }
 function composer() {
   if (!S.signed || offering() || !S.agreed || S.tab !== 'ask') return '';
-  const nudge = S.share === 'off' && SYS[S.sys].ok ? `<div class="row nudge sm"><span class="dim">Your GPU could be earning credits.</span><button class="l" data-act="offer">Share my GPU</button></div>` : '';
+  const nudge = S.share === 'off' && SYS[S.sys].ok ? `<div class="row nudge sm"><span class="dim">Your GPU could be earning credits.</span><button class="l" data-act="tab" data-v="share">Share my GPU</button></div>` : '';
   const files = S.files.map(f => `<span class="chip">${f}<button data-act="unfile" data-v="${f}" aria-label="Do not send ${f}">&times;</button></span>`).join('') || btn('addfile', 'Add durations.py');
-  return `${nudge}${S.warn ? `<p class="bad" role="alert" style="padding-bottom:8px">${S.warn}</p>` : ''}<form class="ask" data-form="ask"><div class="chips">${files}</div>
-    <textarea id="q" rows="2" aria-label="Your question" placeholder="Ask about your code">${esc(S.draft)}</textarea>
+  return `${nudge}${S.warn ? `<p class="bad" role="alert" style="padding-bottom:8px">${S.warn}</p>` : ''}${S.labels ? '<div class="tag">Ask vorqify for code here</div>' : ''}<form class="ask" data-form="ask"><div class="chips">${files}</div>
+    <textarea id="q" rows="2" aria-label="Your question" placeholder="Ask vorqify to write or change code">${esc(S.draft)}</textarea>
     <div class="row"><select id="model" aria-label="Model">${Object.entries(MODELS).map(([k, m]) => `<option value="${k}" ${S.model === k ? 'selected' : ''}>${m.name}, ${m.cost} credits</option>`).join('')}</select>
     ${S.thinking ? btn('cancel', 'Cancel', '', 'type="button"') : `<button class="b p">Ask</button>`}</div></form>`;
 }
@@ -318,9 +341,7 @@ function sharing() {
   const c = SYS[S.sys];
   if (!c.ok) return `<h2>This computer cannot share yet</h2><p>Sharing needs Windows or Linux and an NVIDIA card with at least 8 GB.</p><p>You can still ask for code here, up to the free daily limit when there is spare power.</p>${btn('tab', 'Ask for code', '', 'data-v="ask"')}`;
   const sw = `<div class="row"><div><h2>Share my GPU</h2><span class="dim">${c.card}</span></div><button class="sw" role="switch" aria-label="Share my GPU" aria-checked="${S.share !== 'off'}" data-act="switch"></button></div>`;
-  if (S.share === 'off') return sw + `<p>Your GPU is not being used. Turn this on to run a part of a big model for other members.</p>
-    <ul><li>Earn credits for checked work. They never expire.</li><li>Go first in the queue while you share.</li><li>Games and your own work come first. Sharing pauses by itself.</li></ul>
-    <p class="dim sm">Sharing continues after you close VS Code. The icon near the clock shows that it is on and can stop it.</p>${rewards()}`;
+  if (S.share === 'off') return `<h2>Share my GPU</h2>${intro()}${rewards()}`;
   if (S.share === 'setup') {
     const rows = [['Graphics card', c.card], ['Driver', c.driver], ['Free GPU memory', (c.mem - 0.7).toFixed(1) + ' GB'], ['Free disk space', '212 GB'], ['Upload speed', '38 Mbit/s'], ['Delay to other members', '24 ms'], ['Speed test', 'Passed']];
     return sw + `<div class="box"><h3>Checking this computer</h3><ul class="chk">${rows.map(([a, b], i) => `<li><span>${a}</span><span class="${i < S.checks ? 'ok' : 'dim'}">${i < S.checks ? b : i === S.checks ? 'Checking…' : 'Waiting'}</span></li>`).join('')}</ul></div>
@@ -346,24 +367,24 @@ function rewards() {
 
 // ---------- Editor ----------
 const paint = l => esc(l).replace(/(&#34;&#34;&#34;.*?&#34;&#34;&#34;|&#34;.*?&#34;)|\b(import|from|def|return|if|not|or|for|in|raise|with|assert|as)\b|(?<![#&\w])(\d+)\b(?!;)|\b(\w+)(?=\()/g, (m, s, k, n, f) => s ? `<span class="st">${s}</span>` : k ? `<span class="kw">${k}</span>` : n ? `<span class="nu">${n}</span>` : `<span class="fn">${f}</span>`);
+const here = () => S.pending && S.file === (S.pending === 'fix' ? 'durations.py' : 'test_durations.py');
 function code() {
-  const rows = [];
-  if (S.file === 'test_durations.py') TESTS.forEach(l => rows.push([S.pending === 'tests' ? 'add' : '', l]));
-  else ORIGINAL.forEach((l, i) => {
-    const hit = i >= FIX.at && i < FIX.at + FIX.del, wait = S.pending === 'fix', yes = S.done.fix === 'yes';
-    if (!hit || !yes || wait) rows.push([hit && wait ? 'del' : '', l]);
-    if (i === FIX.at + FIX.del - 1 && (wait || yes)) FIX.add.forEach(a => rows.push([wait ? 'add' : '', a]));
-  });
+  const rows = [], add = (c, text) => text.split('\n').forEach(l => rows.push([c, l]));
+  const text = S.text[S.file] || '';
+  if (!here()) add('', text);
+  else if (S.pending === 'tests') add('add', TESTS.join('\n'));
+  else { const [a, b] = text.split(OLD); add('', a.replace(/\n$/, '')); add('del', OLD); add('add', FIX.add.join('\n')); add('', b.replace(/^\n/, '')); }
   let n = 0;
   return rows.map(([c, l]) => `<div class="${c}"><i>${c === 'del' ? '&minus;' : ++n}</i><span>${paint(l) || ' '}</span></div>`).join('');
 }
 
 // ---------- Draw ----------
 const last = {};
+const sizeEd = () => { $('ed').style.height = $('layer').offsetHeight + 'px'; $('ed').style.width = Math.max($('layer').offsetWidth - 52, 100) + 'px'; };
 function put(id, html) { if (last[id] !== html) { $(id).innerHTML = last[id] = html; return true; } }
 function render() {
   const a = document.activeElement, id = a && a.id, act = a && a.dataset && a.dataset.act, val = a && a.dataset && a.dataset.v, sel = id === 'q' ? [a.selectionStart, a.selectionEnd] : null;
-  const [label] = STATES[S.share], low = S.sys === 'windows', tests = S.pending === 'tests' || S.done.tests === 'yes';
+  const [label] = STATES[S.share], low = S.sys === 'windows', tests = S.pending === 'tests' || 'test_durations.py' in S.text;
   $('sys').value = S.sys; $('os').className = low ? 'bottom' : ''; $('desk').className = low ? 'low' : '';
   $('osname').textContent = SYS[S.sys].name; $('clock').textContent = new Date().toTimeString().slice(0, 5);
   $('tray').hidden = !active(); put('tray', `${mark('currentColor')}${dot()}<span>${label}</span>`); $('tray').setAttribute('aria-expanded', S.menu);
@@ -381,16 +402,21 @@ function render() {
   last.key = key; last.tab = S.tab;
   put('comp', composer());
   put('files', ['durations.py'].concat(tests ? ['test_durations.py'] : []).map(f => `<button role="tab" data-act="file" data-v="${f}" aria-selected="${S.file === f}">${f}</button>`).join(''));
-  const here = S.pending && S.file === (S.pending === 'fix' ? 'durations.py' : 'test_durations.py');
-  $('review').hidden = !here; put('review', `<span>${S.pending === 'tests' ? 'New file from vorqify' : 'Change from vorqify'}</span>${btn('accept', 'Accept', 'p')}${btn('reject', 'Reject')}`);
-  if (put('code', code()) && here) { const c = document.querySelector('#code .del, #code .add'); $('code').scrollTop = c.offsetTop - $('code').offsetTop - 30; }
+  $('review').hidden = !here(); put('review', `<span>${S.pending === 'tests' ? 'New file from vorqify' : 'Change from vorqify'}</span>${btn('accept', 'Accept', 'p')}${btn('reject', 'Reject')}`);
+  $('ed').hidden = !!here(); if (!here() && $('ed').value !== S.text[S.file]) $('ed').value = S.text[S.file];
+  if (put('layer', code())) sizeEd();
+  if (here() && last.diff !== S.file + S.msgs.length) { const c = document.querySelector('#layer .del, #layer .add'); $('code').scrollTop = c.offsetTop - 30; last.diff = S.file + S.msgs.length; }
+  $('edtag').hidden = !S.labels; $('edtag').textContent = here() ? 'Suggested change. Accept or reject it above' : 'Your code. Type here as always';
+  $('lab').textContent = S.labels ? 'Hide labels' : 'Show labels';
   put('sitem', `${dot()} vorqify: ${S.signed ? (S.share === 'off' ? 'Not sharing' : label) : 'Sign in'}`);
   if (a && !a.isConnected) { const e = id ? $(id) : act && [...document.querySelectorAll(`[data-act="${act}"]`)].find(x => (x.dataset.v || '') === (val || '') && x.offsetParent); if (e) { e.focus({preventScroll:true}); if (sel) e.setSelectionRange(...sel); } }
 }
 
 // ---------- Actions ----------
 const ACT = {
-  reset() { shareRun++; chatRun++; const sys = S.sys; S = {...START(), sys}; },
+  reset() { shareRun++; chatRun++; const {sys, labels} = S; S = {...START(), sys, labels}; },
+  labels() { S.labels = !S.labels; }, signin() { S.signed = true; },
+  doc(v) { $('dbody').innerHTML = `<h2 id="dt">${DOCS[v][0]}</h2>${DOCS[v][1]}${btn('undoc', 'Close', 'p')}`; $('dlg').showModal(); $('dlg').scrollTop = 0; }, undoc() { $('dlg').close(); },
   tray() { S.menu = !S.menu; }, side() { S.side = !S.side; },
   open() { S.open = true; if (S.share === 'wait') { S.side = true; if (S.signed) S.tab = 'share'; load(); } },
   opensharing() { ACT.open(); S.menu = false; S.side = true; S.tab = 'share'; },
@@ -417,6 +443,7 @@ function event(e) {
 }
 function jump(v) {
   ACT.reset(); if (!JUMPS[v] || v === 'start') return;
+  if (v === 'account') { S.reg = 2; return; }
   Object.assign(S, {signed:true}); if (v === 'offer') return;
   Object.assign(S, {offered:true, agreed:true});
   const share = {tab:'share', share:'ready', prog:100, credits:1240, hours:86, today:46};
@@ -435,13 +462,23 @@ document.addEventListener('click', e => {
   if (b) { ACT[b.dataset.act](b.dataset.v); render(); }
   else if (S.menu && !e.target.closest('#traymenu')) { S.menu = false; render(); }
 });
-document.addEventListener('submit', e => { e.preventDefault(); if (e.target.dataset.form === 'signin') S.signed = true; else send(S.draft); render(); });
+document.addEventListener('submit', e => { e.preventDefault(); 
+  const f = e.target.dataset.form;
+  if (f === 'code') S.reg = 2;
+  else if (f === 'account') { S.regErr = !/^\S+@\S+\.\S+$/.test(S.email) ? 'Enter your email address.' : !S.tick ? 'Tick the box to continue.' : ''; S.signed = !S.regErr; }
+  else send(S.draft);
+  render();
+});
 document.addEventListener('keydown', e => {
   if (e.key === 'Escape' && S.menu) { S.menu = false; render(); $('tray').focus(); }
+  if (e.key === 'Tab' && !e.shiftKey && e.target.id === 'ed') { e.preventDefault(); e.target.setRangeText('    ', e.target.selectionStart, e.target.selectionEnd, 'end'); e.target.dispatchEvent(new Event('input', {bubbles:true})); }
   if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && e.target.id === 'q') { e.preventDefault(); send(S.draft); render(); }
 });
 document.addEventListener('input', e => {
   const {id, value} = e.target;
+  if (id === 'ed') { S.text[S.file] = value; put('layer', code()); sizeEd(); }
+  if (id === 'email') S.email = value;
+  if (id === 'tick') { S.tick = e.target.checked; if (S.tick && S.regErr) { S.regErr = ''; render(); } }
   if (id === 'q') S.draft = value;                       // no redraw while typing
   if (id === 'power') { S.power = +value; $('pv').textContent = value + '%'; }
   if (id === 'from' || id === 'to') S[id] = value;
