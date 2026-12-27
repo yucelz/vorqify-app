@@ -74,7 +74,7 @@ h2,h3,p,ul{margin:0}h2{font-size:18px;line-height:1.3;font-weight:600}h3{font-si
 .b:hover{border-color:var(--link)}
 .p{background:var(--btn);border-color:var(--btn);color:#fff}.b:disabled{opacity:.5;cursor:default}
 .full{width:100%}.huge{font-size:17px;font-weight:600;min-height:52px}
-.nudge{padding-bottom:10px}.l{background:none;border:0;padding:0;color:var(--link);text-decoration:underline}
+.nudge{padding-bottom:10px}.nudge .l{flex:none}.l{background:none;border:0;padding:0;color:var(--link);text-decoration:underline}
 .box{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:12px;display:grid;gap:10px}
 ul{padding-left:18px;display:grid;gap:6px}
 #body input[type=text],#body input[type=time],#body select,#comp select{background:var(--field);border:1px solid var(--fline);border-radius:4px;height:34px;padding:0 8px}
@@ -228,7 +228,7 @@ const SAMPLES = [
 const DOCS = {
   agreement:['User agreement', `<p class="ph">Placeholder for the prototype. This is not a legal text. A lawyer must write or check the real one.</p><p>The real agreement would cover:</p><ul><li>Who may join, and how an account is closed</li><li>What credits are: they never expire and have no cash value</li><li>What is not allowed, such as harmful use or cheating</li><li>That answers can be wrong, and the service can be offline</li></ul>`],
   privacy:['Privacy notice', `<p class="ph">Placeholder for the prototype. This is not a legal text. A lawyer must write or check the real one.</p><p>The real notice would cover:</p><ul><li>Which account details we keep, why, and for how long</li><li>That questions, and the files you choose to send with them, are processed on other members’ computers</li><li>What sharing a GPU shows about your computer</li><li>How to get or delete your data</li></ul>`],
-  see:['What vorqify can see when you share', `<h3>It uses</h3><ul><li>Your graphics card: model, driver, free memory and temperature</li><li>Free disk space, connection speed and delay</li><li>Its own folder, for the model part, settings and work records</li></ul><h3>Others may see</h3><ul><li>Your internet address (IP). vorqify and the members’ computers yours connects to may see it</li></ul><h3>It does not</h3><ul><li>Open your documents, photos or projects</li></ul><p>Asking for code is separate: only the files shown next to your question are sent.</p><p class="ph">Note for the prototype: today this is a promise about how we build it. We plan to have the system block the sharing program from your files too, and still have to test that.</p>`]
+  see:['What vorqify can see when you share', `<h3>It uses</h3><ul><li>Your graphics card: model, driver, free memory and temperature</li><li>Free disk space, connection speed and delay</li><li>Its own folder, for the model part, settings and work records</li></ul><h3>Your internet address</h3><p>vorqify never shows your internet address. Computers that work directly with yours need it to connect, and others only see a random ID.</p><h3>It does not</h3><ul><li>Open your documents, photos or projects</li></ul><p>Asking for code is separate: only the files shown next to your question are sent.</p><p class="ph">Note for the prototype: today this is a promise about how we build it. We plan to have the system block the sharing program from your files too, and still have to test that.</p>`]
 };
 const STATES = {
   off:['Off',''], setup:['Setting up','work'], down:['Downloading','work'], load:['Loading','work'],
@@ -242,11 +242,13 @@ const REASONS = {
   heat:'The graphics card is too hot. Sharing starts again when it cools down.',
   hours:'It is outside the hours you chose. Sharing starts again at the next start time.'
 };
-const JUMPS = {start:'First start', register:'Website: register', login:'Website: log in', offer:'Share my GPU question', ask:'Ask for code', change:'A change to review', setup:'Sharing setup', sharing:'Sharing is on', paused:'Paused by a game', problem:'A problem', closed:'VS Code closed'};
+const JUMPS = {start:'First start', register:'Website: register', login:'Website: log in', offer:'Share my GPU question', ask:'Ask for code', change:'A change to review', limit:'Daily limit used up', setup:'Sharing setup', sharing:'Sharing is on', paused:'Paused by a game', problem:'A problem', closed:'VS Code closed'};
 const EVENTS = {game:'A game starts', battery:'Laptop on battery', heat:'Card gets too hot', hours:'Chosen hours end', net:'Internet is lost', over:'Everything is normal again', busy:'vorqify gets busy', calm:'vorqify is quiet', restart:'Computer restarts'};
 
 // ---------- State ----------
-const START = () => ({sys:'ubuntu', open:true, side:true, tab:'ask', text:{'durations.py':ORIGINAL}, labels:true, web:'', email:'', tick:false, old:false, regErr:'', signed:false, offered:false, agreed:false, credits:0, free:20, busyNet:false,
+const LIMIT = 20;                         // made-up daily limit for members who do not share
+const ID = '7c1e4a92-3b5d-4f08-9e67-d2a85b10c6f3';   // made-up random ID of this computer
+const START = () => ({sys:'ubuntu', open:true, side:true, tab:'ask', text:{'durations.py':ORIGINAL}, labels:true, web:'', email:'', tick:false, old:false, regErr:'', signed:false, offered:false, agreed:false, credits:0, free:LIMIT, busyNet:false,
   model:'big', files:['durations.py'], draft:'', warn:'', msgs:[], thinking:false, done:{}, pending:null, file:'durations.py',
   share:'off', checks:0, prog:0, reason:'', limited:false, from:'22:00', to:'08:00', power:70,
   hours:0, today:0, menu:false, note:'', settings:false});
@@ -277,7 +279,7 @@ function send(text) {
   text = text.trim(); if (!text || S.thinking) return;
   if (/(password|passwd|secret|token|api[_-]?key)\s*[=:]\s*\S|sk-[a-z0-9]{8}/i.test(text)) { S.warn = 'This looks like it contains a password or key, so it was not sent. Remove it and try again.'; return; }
   const m = MODELS[S.model], paid = S.credits >= m.cost;
-  if (!paid && !S.free) { S.warn = 'You have used today’s free questions. Share your GPU to earn credits, or come back tomorrow.'; return; }
+  if (!paid && !S.free) { S.warn = `You have used today’s ${LIMIT} free questions. ${SYS[S.sys].ok ? 'Share your GPU to earn credits, or come back tomorrow.' : 'Come back tomorrow.'}`; return; }
   S.warn = ''; S.draft = ''; S.thinking = true; chatRun++;
   const s = SAMPLES.find(x => x.q.toLowerCase() === text.toLowerCase());
   const blocked = s && s.change === 'fix' && !S.text['durations.py'].includes(OLD);
@@ -301,7 +303,7 @@ function decide(yes) { const c = S.pending; if (!c) return; S.done[c] = yes ? 'y
 // ---------- Panel ----------
 function head() {
   if (!S.signed) return `<div class="row"><b>vorqify</b></div>`;
-  const left = S.credits >= 1 ? `<span data-live="credits">${num(S.credits)}</span> credits` : `${S.free} free questions today`;
+  const left = S.credits >= 1 ? `<span data-live="credits">${num(S.credits)}</span> credits` : `${S.free} of ${LIMIT} free left today`;
   return `<div class="row"><b>vorqify</b><span class="dim">${left}</span></div>${offering() ? '' : `<div id="tabs" role="tablist">
     ${[['ask','Ask'],['share','Sharing']].map(([k, t]) => `<button role="tab" data-act="tab" data-v="${k}" aria-selected="${S.tab === k}">${t}</button>`).join('')}</div>`}`;
 }
@@ -309,7 +311,7 @@ function body() {
   if (!S.signed) return `<h2>Big coding models, run by people like you</h2><p>Share your GPU, use vorqify free. Credits you earn never expire.</p>
     ${S.web ? `<div class="box"><h3>Continue in your browser</h3><p>The vorqify website is open. When you finish there, you come back here.</p><div class="wrap">${btn('web', 'Open the page again', '', `data-v="${S.web === 'login' ? 'login' : 'register'}"`)}${btn('noweb', 'Cancel')}</div></div>`
     : `${btn('web', 'Register', 'p full huge', 'data-v="register"')}${btn('web', 'Log in', 'full', 'data-v="login"')}<p class="dim sm">Both open the vorqify website in your browser.</p>`}`;
-  if (offering()) return `<h2>Share your GPU and get more from vorqify</h2>${intro()}<button class="l" data-act="notnow" style="align-self:center;min-height:32px">Not now</button>`;
+  if (offering()) return `<h2>Share your GPU and get more from vorqify</h2>${intro()}<button class="l" data-act="notnow" style="align-self:center;min-height:32px">Not now</button><p class="dim sm">Without sharing, vorqify is free with a daily limit: ${LIMIT} questions a day, when there is spare power.</p>`;
   if (S.tab === 'share') return sharing();
   if (!S.agreed) return `<p>Your code is processed on other members’ computers, so don’t send secrets.</p>${btn('agree', 'Start coding', 'p full')}`;
   if (!S.msgs.length) return `<h2>Write code as you always do</h2><p>Your code stays in the editor. Ask below when you want help. vorqify shows its changes in the editor, and you accept or reject them.</p><p class="dim">Try one of these:</p>${samples()}`;
@@ -342,7 +344,9 @@ function change(m) {
 }
 function composer() {
   if (!S.signed || offering() || !S.agreed || S.tab !== 'ask') return '';
-  const nudge = S.share === 'off' && SYS[S.sys].ok ? `<div class="row nudge sm"><span class="dim">Your GPU could be earning credits.</span><button class="l" data-act="tab" data-v="share">Share my GPU</button></div>` : '';
+  const share = SYS[S.sys].ok ? '<button class="l" data-act="tab" data-v="share">Share my GPU</button>' : '';
+  const nudge = S.share !== 'off' ? '' : S.credits >= 1 ? (share && `<div class="row nudge sm"><span class="dim">Your GPU could be earning credits.</span>${share}</div>`)
+    : `<div class="nudge sm"><div class="row"><span>${S.free ? `Free today: ${S.free} of ${LIMIT} questions left` : 'Free limit used for today'}</span>${share}</div><div class="prog" style="margin-top:6px"><i style="width:${S.free / LIMIT * 100}%"></i></div></div>`;
   const files = S.files.map(f => `<span class="chip">${f}<button data-act="unfile" data-v="${f}" aria-label="Do not send ${f}">&times;</button></span>`).join('') || btn('addfile', 'Add durations.py');
   return `${nudge}${S.warn ? `<p class="bad" role="alert" style="padding-bottom:8px">${S.warn}</p>` : ''}${S.labels ? '<div class="tag">Ask vorqify for code here</div>' : ''}<form class="ask" data-form="ask"><div class="chips">${files}</div>
     <textarea id="q" rows="2" aria-label="Your question" placeholder="Ask vorqify to write or change code">${esc(S.draft)}</textarea>
@@ -367,7 +371,7 @@ function sharing() {
   }
   if (S.share === 'wait') return sw + `<p>Starting again…</p>`;
   const text = {down:`${(size() * S.prog / 100).toFixed(1)} of ${size()} GB. You can close VS Code, and it continues.`, load:'Putting the model part into GPU memory and testing one question.', ready:'Ready for work. Waiting for a question from a member.', work:'Helping to answer a member’s question.', leave:'Freeing the GPU memory. Other members take over.', paused:REASONS[S.reason], problem:'This computer lost its internet connection. Check your network. vorqify tries again every minute.'}[S.share];
-  const live = on() ? `<dl><dt>GPU memory in use</dt><dd>${(size() + 0.6).toFixed(1)} GB</dd><dt>Temperature</dt><dd data-live="temp">61 °C</dd></dl>` : '';
+  const live = on() ? `<dl><dt>GPU memory in use</dt><dd>${(size() + 0.6).toFixed(1)} GB</dd><dt>Temperature</dt><dd data-live="temp">61 °C</dd><dt>Other members see</dt><dd title="${ID}">ID ${ID.slice(0, 8)}</dd></dl>` : '';
   return sw + `<div class="box"><div class="row"><h3 class="row" role="status">${dot()} ${STATES[S.share][0]}</h3></div><p>${text}</p>
     ${S.share === 'down' ? `<div class="prog"><i style="width:${S.prog}%"></i></div>${btn('tab', 'Start coding while it downloads', 'p full', 'data-v="ask"')}` : ''}${live}
     <div class="wrap">${S.share === 'paused' ? btn('resume', ['game','heat'].includes(S.reason) ? 'Try now' : 'Resume', 'p') : S.share === 'problem' ? btn('retry', 'Try again', 'p') : on() || S.share === 'load' ? btn('pausehour', 'Pause for 1 hour') + btn('pause', 'Pause') : S.share === 'down' ? btn('pause', 'Pause download') : ''}
@@ -466,8 +470,9 @@ function jump(v) {
   Object.assign(S, {signed:true}); if (v === 'offer') return;
   Object.assign(S, {offered:true, agreed:true});
   const share = {tab:'share', share:'ready', prog:100, credits:1240, hours:86, today:46};
-  if (v === 'change') { S.msgs = [{q:SAMPLES[0].q, sent:['durations.py'], queue:0, a:SAMPLES[0].a, model:'Big and slower', cost:'1 free question', change:'fix', file:'durations.py'}]; S.pending = 'fix'; S.free = 19; }
+  if (v === 'change') { S.msgs = [{q:SAMPLES[0].q, sent:['durations.py'], queue:0, a:SAMPLES[0].a, model:'Big and slower', cost:'1 free question', change:'fix', file:'durations.py'}]; S.pending = 'fix'; S.free = LIMIT - 1; }
   if (['sharing','paused','problem','closed','setup','offer'].includes(v) && !SYS[S.sys].ok) S.sys = 'ubuntu';
+  if (v === 'limit') S.free = 0;
   if (v === 'setup') { S.tab = 'share'; ACT.switch(); }
   if (['sharing','closed'].includes(v)) { Object.assign(S, share); cycle(); }
   if (v === 'paused') Object.assign(S, share, {share:'paused', reason:'game'});

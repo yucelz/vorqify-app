@@ -1,6 +1,6 @@
 # vorqify-app architecture
 
-Version 1.4, 27 December 2026. New in 1.4: members register and log in on the vorqify website, with no invitations (section 8.2). New in 1.3: a plan to lock the sharing program away from personal files (section 6.4). New in 1.2, after yucelz tried the [clickable screens](../prototype/screens/README.md): the extension asks about sharing right after sign-in, the warning before coding is one line, and there is no internet limit (sections 6 and 8). New in 1.1: members install only the VS Code extension. This version is for reading and approval before any app code is written.
+Version 1.5, 27 December 2026. New in 1.5: internet addresses are never shown, members and computers have random IDs (section 6.4), and members who do not share have a free daily limit (section 8.1). New in 1.4: members register and log in on the vorqify website, with no invitations (section 8.2). New in 1.3: a plan to lock the sharing program away from personal files (section 6.4). New in 1.2, after yucelz tried the [clickable screens](../prototype/screens/README.md): the extension asks about sharing right after sign-in, the warning before coding is one line, and there is no internet limit (sections 6 and 8). New in 1.1: members install only the VS Code extension. This version is for reading and approval before any app code is written.
 
 - **Decided** means yucelz chose it.
 - **Measured** means we tested it ourselves.
@@ -305,10 +305,17 @@ The extension says: **"Sharing uses only your GPU. vorqify doesn't open your per
 | | What |
 |---|---|
 | **It uses** | The card's model, driver, free memory and temperature. Free disk space, connection speed and delay. Its own folder |
-| **Others may see** | The computer's internet address (IP): vorqify-server, the relay, and members' computers it connects to |
+| **Internet address (IP)** | Never shown. Only the computers and servers it connects to need it. Others see a random ID |
 | **It does not open** | Documents, photos, projects or any other personal files |
 
-This is about sharing only. Asking for code does send the files shown next to the question.
+**Internet addresses and IDs.** **Decided:** we never show an internet address (IP) publicly or on any screen. Each member and each computer gets a random ID (a UUID), and that is what screens, pages and shared logs use.
+
+- **What we cannot hide:** two computers that work directly together must know each other's address, or they could not connect. A member with the right tools could find it there. The same is true for vorqify-server and the relay.
+- **To keep this small (proposed):** the server gives addresses only to computers in the same group, never to a public lookup service. Our own logs on the member's computer show IDs, not addresses.
+- Sending everything through a relay would hide the addresses, but the relay would carry all the model data and slow every answer. We do not plan this.
+- The ID is separate from the computer's public key (section 6.2), which proves who it is.
+
+This section is about sharing only. Asking for code does send the files shown next to the question.
 
 **A promise is not enough (proposed).** The agent runs as the logged-in user, so without more protection the system would let it read that user's files. We want the system itself to block this. We may only write "vorqify **cannot** open your files" when it is true on that system.
 
@@ -350,7 +357,7 @@ The plan: the agent and the engine give up access to everything except their own
 | 1. The member installs the extension | It contains the small agent program. **Nothing runs on the GPU yet** |
 | 2. They register or log in on the website | They come back to VS Code, and the extension asks once, with a large **Share my GPU** button and a small *Not now* |
 | 3. They press **Share my GPU** | The agent starts, checks the computer, and downloads the engine and one model part. They can code while it downloads |
-| Or they press *Not now* | They can use the coding model without sharing. A small reminder stays in the panel |
+| Or they press *Not now* | They can use the coding model without sharing, free with a **daily limit** (decided), when there is spare power. The panel shows how much is left, with a small link to share. The size of the limit is not chosen yet |
 | 4. They close VS Code | **Sharing continues.** The tray icon stays |
 | 5. They turn the setting off, or press *Stop* | Sharing stops and the GPU memory is free |
 
@@ -450,7 +457,7 @@ The app always opens the connection, so members do not need to open ports.
 |---|---|
 | Accounts and permission to join | The owner's limits, which always win |
 | Which computers form a group, and who holds which part | The path of each question inside the group |
-| The queue: which question goes next | Recovery during an answer |
+| The queue: which question goes next, and the daily limit for members who do not share | Recovery during an answer |
 | Counting and checking work | Recording work |
 
 **Work records** hold the question's number, the part, the token count and the time, **never any text**. Both sides of each step sign the record, so the server can compare them.
