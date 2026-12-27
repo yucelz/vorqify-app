@@ -2,15 +2,15 @@
 
 Last updated: 27 December 2026. The details of each step are in the [architecture](ARCHITECTURE.md), section 12.
 
-**Now:** yucelz approved the [clickable screens](../prototype/screens/README.md) (A6). The main page mock-up (A7) is approved and rebuilt in [`vorqify-website`](https://github.com/yucelz/vorqify-website/tree/dev), which has its own task list.
+**Now:** the first test version of the VS Code extension works in the real VS Code on Linux: register or log in on the website, ask about a file, accept or reject the change. A small model answers through our router. Sharing is not in it yet.
 
-**Next:** move saved data to encrypted files (C3), and prepare a model in separate parts (B4), which the agent (E1) needs. B3 is also ready. Windows checks wait until the extension works on Ubuntu.
+**Next:** yucelz tries the extension (G5, [steps](../tests/local/README.md)). Then: move saved data to encrypted files (C3), and prepare a model in separate parts (B4), which the agent (E1) needs. B3 is also ready. Windows checks wait until the extension works on Ubuntu.
 
 | Order | Blocker | Task | Row | Where | Time / cost (estimate) | Done when | Status |
 |---|---|---|---|---|---|---|---|
 | 1 | None | Test router in Python, with a first architecture document | A1 | `prototype/`, `docs/` | Free | Answers continue after a copy is lost | ✅ Done, PR 1 |
 | 2 | A1 | 80B model split over 3 rented GPUs | A2 | `prototype/gpu-test/` | $2.77 (real cost) | 7 tokens a second for one question, and 3 times more in total with many | ✅ Done, PR 2 |
-| 3 | A2 | Full architecture, with one install through VS Code | A3 | `docs/ARCHITECTURE.md` | Free | Version 1.13 is on `dev` | ✅ Done |
+| 3 | A2 | Full architecture, with one install through VS Code | A3 | `docs/ARCHITECTURE.md` | Free | Version 1.14 is on `dev` | ✅ Done |
 | 4 | None | **yucelz:** read the architecture, then ask for changes or say "start" | A4 | `docs/ARCHITECTURE.md` | Free | yucelz says "start" | ✅ Done for step 1, yucelz said it looks OK |
 | 5 | None | Clickable screens with made-up data: side panel, sharing view and tray icon | A5 | `prototype/screens/` | 1 to 2 hours, free | Every screen can be clicked through in a browser | ✅ Done, sixth version after yucelz's comments |
 | 6 | A5 | **yucelz:** try the screens, then ask for changes or approve them | A6 | `prototype/screens/` | About 15 minutes, free | yucelz says the screens are right | ✅ Done |
@@ -33,13 +33,14 @@ Last updated: 27 December 2026. The details of each step are in the [architectur
 | 23 | F1 | 80B on 6 rented GPUs, two copies of each part | F2 | Rented computers | About 4 hours, $5 to $15 | Answers continue after losing any part except the first, with a pause under 10 seconds at 1,500 tokens. We can set the speed minimum | ⛔ Blocked |
 | 24 | A6, B3, E2 | *Share my GPU* in the VS Code extension, and the tray icon | G1 | `extension/`, `crates/tray/` | 2 to 4 hours, free | One install works on Ubuntu, including update and uninstall | ⛔ Blocked |
 | 25 | G1 | Try the split engine on GitHub's Windows, without a GPU | B2 | `.github/workflows/` | 1 to 3 hours, inside GitHub's free amount | A tiny model in 8 parts answers on Windows | ⛔ Blocked |
-| 26 | A4, A6 | Code chat in the VS Code extension: ask, see the change, accept or reject | G4 | `extension/` | Not estimated | A question about a real file gives a change that can be accepted | ⛔ Blocked |
-| 27 | G1 | Find a real Windows computer with an NVIDIA card | G2 | A first member, or rented | Free, or a price to approve | We can use one for a few hours | ⛔ Blocked |
-| 28 | B2, E3, G2, G4 | Test everything on that Windows computer | G3 | Real Windows computer | 2 to 4 hours | One install works, and the GPU is freed when a game starts. We know if it can be locked away from personal files | ⛔ Blocked |
-| 29 | A4 | Website with *Register*, *Log in* and the way back to VS Code | W1 | `vorqify-website`, rows W5, W7 and W8 there | Not estimated | A new member registers and returns to VS Code, logged in | ⛔ Blocked |
-| 30 | E3, F2, G1, G4, W1 | Connect to the real server | H1 | `vorqify-server`, `crates/agent/` | Not estimated, the server is not started | Members register or log in on the website, return to VS Code, and get work from it | ⛔ Blocked |
-| 31 | None | **yucelz:** have a lawyer write or check the user agreement and the privacy notice | H3 | Outside the project | Price comes from the lawyer | Both texts are ready to accept | 🟢 Ready to start |
-| 32 | C3, H1, H3 | First members | H2 | Members' homes | 2 weeks | About 10 members run it for two weeks | ⛔ Blocked |
+| 26 | A4, A6 | Code chat in the VS Code extension: ask, see the change, accept or reject | G4 | `extension/` | Free | A question about a real file gives a change that can be accepted | ✅ Done in a test version. A small model on this computer answers |
+| 27 | G4 | **yucelz:** try the extension on the Ubuntu computer: log in, ask, accept a change | G5 | `tests/local/` | About 20 minutes, free | yucelz says it is right, or what to change | 👤 Waiting for yucelz |
+| 28 | G1 | Find a real Windows computer with an NVIDIA card | G2 | A first member, or rented | Free, or a price to approve | We can use one for a few hours | ⛔ Blocked |
+| 29 | B2, E3, G2, G4 | Test everything on that Windows computer | G3 | Real Windows computer | 2 to 4 hours | One install works, and the GPU is freed when a game starts. We know if it can be locked away from personal files | ⛔ Blocked |
+| 30 | A4 | Website with *Register*, *Log in* and the way back to VS Code | W1 | `vorqify-website`, rows W5, W7 and W8 there | Free | A new member registers and returns to VS Code, logged in | ✅ Done, on your own computer |
+| 31 | E3, F2, G1, G4, W1 | Connect to the real server | H1 | `vorqify-server`, `crates/agent/` | Not estimated, the server is not started | Members register or log in on the website, return to VS Code, and get work from it | ⛔ Blocked |
+| 32 | None | **yucelz:** have a lawyer write or check the user agreement and the privacy notice | H3 | Outside the project | Price comes from the lawyer | Both texts are ready to accept | 🟢 Ready to start |
+| 33 | C3, H1, H3 | First members | H2 | Members' homes | 2 weeks | About 10 members run it for two weeks | ⛔ Blocked |
 
 ## How to read it
 

@@ -1,0 +1,109 @@
+/** The vorqify panel on the side. */
+import { randomBytes } from 'node:crypto';
+import * as vscode from 'vscode';
+import type { Chat } from './chat.ts';
+import type { Login } from './login.ts';
+import type { FromPanel, PanelState, ToPanel, View } from './protocol.ts';
+
+export const PANEL = 'vorqify.panel';
+
+export class Panel implements vscode.WebviewViewProvider {
+  private view: vscode.WebviewView | undefined;
+  private tab: PanelState['tab'] = 'ask';
+  private problem = '';
+  /** Steps done in this window. VS Code's own memory can lag behind for a moment. */
+  private readonly done = new Set<string>();
+  private planned: NodeJS.Timeout | undefined;
+  private readonly context: vscode.ExtensionContext;
+  private readonly login: Login;
+  private readonly chat: Chat;
+
+  constructor(context: vscode.ExtensionContext, login: Login, chat: Chat) {
+    this.context = context;
+    this.login = login;
+    this.chat = chat;
+    login.onDidChange(() => this.draw());
+    chat.onDidChange(() => this.draw());
+  }
+
+  resolveWebviewView(view: vscode.WebviewView) {
+    this.view = view;
+    const { webview } = view;
+    webview.options = { enableScripts: true, localResourceRoots: [vscode.Uri.joinPath(this.context.extensionUri, 'dist'), vscode.Uri.joinPath(this.context.extensionUri, 'media')] };
+    const file = (...path: string[]) => webview.asWebviewUri(vscode.Uri.joinPath(this.context.extensionUri, ...path));
+    const nonce = randomBytes(16).toString('base64url');
+    webview.html = `<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src ${webview.cspSource}; script-src 'nonce-${nonce}'">
+<link rel="stylesheet" href="${file('media', 'panel.css')}">
+<title>vorqify</title>
+</head>
+<body><script nonce="${nonce}" src="${file('dist', 'panel.js')}"></script></body>
+</html>`;
+    webview.onDidReceiveMessage((message: FromPanel) => this.receive(message));
+    view.onDidDispose(() => (this.view = undefined));
+  }
+
+  private get state(): PanelState {
+    const { member, waiting, notice, working } = this.login;
+    const done = (what: string) => this.done.has(`${what}.${member!.id}`) || this.context.globalState.get<boolean>(`vorqify.${what}.${member!.id}`);
+    let view: View;
+    if (!member) view = waiting ? 'browser' : 'start';
+    else if (member.must_accept_terms) view = 'terms';
+    else if (!done('offered')) view = 'offer';
+    else if (!done('agreed')) view = 'warning';
+    else view = 'main';
+    return {
+      view, tab: this.tab, email: member?.email ?? '', notice: this.problem || notice, loggingIn: working,
+      messages: member ? this.chat.messages : [], busy: this.chat.busy, file: this.chat.file,
+    };
+  }
+
+  /** At most about 20 times a second, because an answer comes in many small pieces. */
+  private draw() {
+    this.planned ??= setTimeout(() => {
+      this.planned = undefined;
+      this.post({ type: 'state', state: this.state });
+    }, 50);
+  }
+
+  private post(message: ToPanel) {
+    void this.view?.webview.postMessage(message);
+  }
+
+  private async remember(what: 'offered' | 'agreed') {
+    if (!this.login.member) return;
+    const step = `${what}.${this.login.member.id}`;
+    this.done.add(step);
+    await this.context.globalState.update(`vorqify.${step}`, true);
+  }
+
+  private async receive(message: FromPanel) {
+    this.problem = '';
+    switch (message.type) {
+      case 'website': await this.login.open(message.page); break;
+      case 'cancelLogin': this.login.cancel(); break;
+      case 'code': await this.login.finish(message.code); break;
+      case 'terms': await this.login.website('account'); break;
+      case 'termsDone': await this.login.refresh(); break;
+      case 'offered': await this.remember('offered'); break;
+      case 'agreed': await this.remember('agreed'); break;
+      case 'tab': this.tab = message.tab; break;
+      case 'ask': {
+        if (this.state.view !== 'main') break;
+        this.problem = await this.chat.ask(message.text);
+        if (this.problem || this.chat.messages.at(-1)?.state === 'failed') this.post({ type: 'draft', text: message.text });
+        break;
+      }
+      case 'stop': this.chat.stop(); break;
+      case 'sendFile': this.chat.setSendFile(message.send); break;
+      case 'review': await this.chat.show(message.id); break;
+      case 'accept': await this.chat.accept(message.id); break;
+      case 'reject': await this.chat.reject(message.id); break;
+      case 'newFile': await this.chat.openNewFile(message.id); break;
+    }
+    this.draw();
+  }
+}

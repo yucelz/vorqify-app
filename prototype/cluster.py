@@ -7,7 +7,8 @@
 
 Everything it writes goes to the `run` folder next to this file. These optional
 settings are read from the environment: VORQIFY_PARTS (8), VORQIFY_COPIES (3),
-VORQIFY_CONTEXT (2048 tokens) and VORQIFY_GPU (0, or 1 to use the GPU).
+VORQIFY_CONTEXT (2048 tokens), VORQIFY_PLACES (6 questions at once), VORQIFY_THREADS
+(1 for each engine) and VORQIFY_GPU (0, or 1 to use the GPU).
 
 VORQIFY_AGENT is the path of the vorqify-agent program. With it, every copy gets
 its own router in Rust, like a real computer. Without it, one central router in
@@ -37,7 +38,8 @@ COPIES = int(os.environ.get("VORQIFY_COPIES", 3))
 CONTEXT = int(os.environ.get("VORQIFY_CONTEXT", 2048))
 GPU = os.environ.get("VORQIFY_GPU") == "1"
 FIRST_PORT = 9337   # copy c of the first part answers users on FIRST_PORT + c
-LANES = 6           # questions each copy can hold at once
+LANES = int(os.environ.get("VORQIFY_PLACES", 6))   # questions each copy can hold at once
+THREADS = os.environ.get("VORQIFY_THREADS", "1")
 MODEL_ID = "test-model"
 LOADING_SECONDS = 240
 AGENT = os.environ.get("VORQIFY_AGENT")
@@ -59,8 +61,8 @@ def engine():
 
 def spawn(name, command):
     """Start one process, and remember it so that `down` can stop it."""
-    # one thread each, so that many engines can share one computer
-    env = dict(os.environ, RAYON_NUM_THREADS="1", OMP_NUM_THREADS="1",
+    # normally one thread each, so that many engines can share one computer
+    env = dict(os.environ, RAYON_NUM_THREADS=THREADS, OMP_NUM_THREADS=THREADS,
                SKIPPY_LAST_STAGE_DECODE_BATCH="1",
                SKIPPY_ANALYTICS="0")   # released engines report usage unless told not to
     with open(RUN / f"{name}.log", "w") as log:
@@ -168,7 +170,7 @@ def restart_copy(part, copy):
 def start_copy(part, copy):
     command = [engine(), "serve", "--config", str(RUN / f"part-{part}-{copy}.json"),
                "--stage-transport", "binary", "--max-inflight", str(LANES),
-               "--threads", "1", "--threads-batch", "1", "--prefix-cache", "off"]
+               "--threads", THREADS, "--threads-batch", THREADS, "--prefix-cache", "off"]
     if part == 0:
         command += ["--bind-addr", f"127.0.0.1:{FIRST_PORT + copy}",
                     "--generation-concurrency", str(LANES),

@@ -1,6 +1,6 @@
 # vorqify-app architecture
 
-Version 1.13, 27 December 2026. New in 1.13: the server's signed list of members (sections 6.2, 9 and 14). New in 1.12: a model answered across two real computers (section 14). New in 1.11: connections between computers are encrypted, and each computer has its own key (sections 6.2, 7 and 14). New in 1.10: the router exists in Rust and passed its tests (sections 5, 12 and 14), and the Mac has an Intel processor (sections 2 and 11). New in 1.9: results of losing parts on a real GPU (section 14). New in 1.8: the engine version is chosen, and Windows checks move to step 6 (sections 4, 11, 12 and 14). New in 1.7: the extension's code is in this project, and the website gets its own project (section 12). New in 1.6: two simple sharing choices instead of a power limit and hours, a minimum for sharing, and credits only for work done (section 8.5). New in 1.5: internet addresses are never shown, members and computers have random IDs (section 6.4), and members who do not share have a free daily limit (section 8.1). New in 1.4: members register and log in on the vorqify website, with no invitations (section 8.2). New in 1.3: a plan to lock the sharing program away from personal files (section 6.4). New in 1.2, after yucelz tried the [clickable screens](../prototype/screens/README.md): the extension asks about sharing right after sign-in, the warning before coding is one line, and there is no internet limit (sections 6 and 8). New in 1.1: members install only the VS Code extension. This version is for reading and approval before any app code is written.
+Version 1.14, 27 December 2026. New in 1.14: the first test version of the extension, with login and code chat (sections 8.2 and 12). New in 1.13: the server's signed list of members (sections 6.2, 9 and 14). New in 1.12: a model answered across two real computers (section 14). New in 1.11: connections between computers are encrypted, and each computer has its own key (sections 6.2, 7 and 14). New in 1.10: the router exists in Rust and passed its tests (sections 5, 12 and 14), and the Mac has an Intel processor (sections 2 and 11). New in 1.9: results of losing parts on a real GPU (section 14). New in 1.8: the engine version is chosen, and Windows checks move to step 6 (sections 4, 11, 12 and 14). New in 1.7: the extension's code is in this project, and the website gets its own project (section 12). New in 1.6: two simple sharing choices instead of a power limit and hours, a minimum for sharing, and credits only for work done (section 8.5). New in 1.5: internet addresses are never shown, members and computers have random IDs (section 6.4), and members who do not share have a free daily limit (section 8.1). New in 1.4: members register and log in on the vorqify website, with no invitations (section 8.2). New in 1.3: a plan to lock the sharing program away from personal files (section 6.4). New in 1.2, after yucelz tried the [clickable screens](../prototype/screens/README.md): the extension asks about sharing right after sign-in, the warning before coding is one line, and there is no internet limit (sections 6 and 8). New in 1.1: members install only the VS Code extension. This version is for reading and approval before any app code is written.
 
 - **Decided** means yucelz chose it.
 - **Measured** means we tested it ourselves.
@@ -407,7 +407,9 @@ VS Code does not tell us when someone only switches the extension off. So the ex
 1. The extension opens the website in the browser. The member registers or logs in there, so the extension never sees the password.
 2. The website sends the browser back to VS Code with a code that works once and only for a short time. VS Code lets an extension [receive such links](https://code.visualstudio.com/api/references/vscode-api).
 3. The extension swaps the code for a login key and keeps it in VS Code's secret storage. An extra secret from step 1 must match, so a stolen code is useless.
-4. If the browser cannot open VS Code, the website shows the code to copy (proposed).
+4. If the browser cannot open VS Code, the website shows the code to copy.
+
+**Built so far:** all four steps, on one computer. The code works once, for 5 minutes. The login key can use vorqify but cannot change the account, stops after 90 days without use, and can be removed in *My account*. A new password removes it too.
 
 The website is its own project, `vorqify-website`, and has the pages for email confirmation and forgotten passwords too. `vorqify-server` keeps the accounts and checks the logins. Its address is not chosen yet.
 
@@ -572,6 +574,15 @@ Each step ends with something we can see working.
 | **7. First members** | Link to the real vorqify-server | About 10 members run it for two weeks |
 
 **Steps 5 and possibly 6 cost money,** and each needs its own yes. If step 6 shows that splitting does not work on Windows, we stop and decide together: help fix the engine, or release Linux first.
+
+**The code chat came early.** A test version of the extension already has login and code chat. The panel is our own, as in the approved screens. It asks a small model on the same computer through a stand-in server, not yet through vorqify-server. The extension:
+
+- sends the question, the last two questions with their answers, and the file shown next to the question or its selected lines
+- does not send questions or files that look like they contain a password or key. This finds common forms only
+- finds the place for the model's code by comparing it with the file, because small models do not always return exactly what was asked
+- changes the file only after *Accept*, and never runs the model's code
+
+[How to try it](../tests/local/README.md).
 
 ### Folders
 
