@@ -44,7 +44,7 @@ Last updated: 27 December 2026. The details of each step are in the [architectur
 | 34 | None | **yucelz:** have a lawyer write or check the user agreement and the privacy notice | H3 | Outside the project | Price comes from the lawyer | Both texts are ready to accept | 🟢 Ready to start |
 | 35 | C3, H1, H3 | First members | H2 | Members' homes | 2 weeks | About 10 members run it for two weeks | ⛔ Blocked |
 | 36 | F2 | Later: test a Mixture of Experts (MoE) model that is bigger than 80B | F3 | Rented computers | Price comes first, not approved | We know its speed, the memory for each part, and how many computers it needs | ⛔ Blocked |
-| 37 | E1 | **yucelz:** let a new computer join on the NVIDIA card: `bash tests/join/ubuntu.sh` | E4 | [tests/join](../tests/join/README.md) | About 15 minutes, free | It says *All good.* | 👤 Waiting for yucelz. The first try showed that the card joins, and found a mistake in the test, now fixed |
+| 37 | E1 | **yucelz:** let a new computer join on the NVIDIA card: `bash tests/join/ubuntu.sh` | E4 | [tests/join](../tests/join/README.md) | About 15 minutes, free | It says *All good.* | 👤 Waiting for yucelz. *All good* at 18:36, but the engine was slow and very likely did not use the card. Next: `bash tests/join/card.sh`, then the same test again |
 | 38 | E2 | Slow down when the owner needs the internet, leave politely before an update, notice a hot card | E5 | `crates/agent/` | 1 to 3 hours, free | A video call is not disturbed while sharing | 🟢 Ready to start |
 | 39 | None | **yucelz:** share the NVIDIA card from VS Code, steps 7 to 13 | G8 | [tests/local](../tests/local/README.md) | About 20 minutes, free | The card answers, and yucelz says it is right, or what to change | 👤 Waiting for yucelz |
 

@@ -344,7 +344,7 @@ The agent and the engine give up access to everything except their own folder, t
 - **The engine** gets a second, smaller lock. It sees only itself, its part of the model and a folder for its temporary files, not even the secret key of the computer. It can connect only to our router on the same computer, so it cannot send anything to the internet or download anything.
 - `vorqify-agent status` says in the field `locked` if the system really blocks the files. It needs Linux 5.13 for files and 6.7 for connections. Ubuntu 24.04 has 6.8.
 
-**What stays open:** the agent itself needs the internet, and it talks to the desktop to ask if anybody uses the computer. The desktop could start other programs for it. The settings of the system in `/etc` stay readable.
+**What stays open:** the agent itself needs the internet, and it talks to the desktop to ask if anybody uses the computer. The desktop could start other programs for it. The settings of the system in `/etc` stay readable. The engine may write to its own entry in `/proc`, because NVIDIA's library gives its threads names there and [does not start without it](https://github.com/humanfia/humanize/issues/276).
 
 | System | How | What we know |
 |---|---|---|
@@ -887,7 +887,9 @@ Not covered: a real desktop, a real card with a real game, and how long loading 
 
 The first try on yucelz's NVIDIA card, still without the lock, showed that the card joins and writes 147 tokens a second in the speed test. Then the test stopped, because of a mistake in the test: it packed the engine without its libraries, so the engine downloaded 1.9 GB of them by itself, for two computers into the same folder. Now we tell the engine which libraries to use, and it never downloads any. We also found that the engine gave up if loading took more than a minute.
 
-Not covered: a real card inside the lock, and Windows.
+**On yucelz's GTX 1660 Ti the whole test passed inside the lock,** but the speed test showed only 19 tokens a second. Without the lock it was 147. Very likely the first lock refused what NVIDIA's library needs at the start, and the engine then quietly used the processor. That is allowed now, and the agent reports a problem if the driver does not list our engine on the card. `tests/join/card.sh` checks this in seconds.
+
+Not covered: that fix on a real card, and Windows.
 
 ### Sharing from VS Code
 

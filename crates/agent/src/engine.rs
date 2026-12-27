@@ -22,6 +22,7 @@ use tokio::time::{sleep, timeout};
 use vorqify_network::http;
 use vorqify_network::orders::Speed;
 
+use crate::computer;
 use crate::lock::{self, Allowed};
 
 /// The program inside the packed engine.
@@ -108,6 +109,7 @@ pub struct Engine {
     leash: Option<ChildStdin>,
     /// What it does when it is ready.
     ready: Ready,
+    device: Device,
 }
 
 #[derive(Clone, Copy)]
@@ -179,7 +181,7 @@ impl Engine {
             command.arg("--worker-only");
             Ready::Greeting(ports.engine)
         };
-        Self::start(command, ready)
+        Self::start(command, ready, device)
     }
 
     /// Start a small model that is not split.
@@ -206,16 +208,17 @@ impl Engine {
         device.choose(&mut command);
         command.args(["--ctx-size", &TEST_CONTEXT.to_string()]);
         command.args(["--bind-addr", &at.to_string()]);
-        Self::start(command, Ready::Web(at))
+        Self::start(command, Ready::Web(at), device)
     }
 
-    fn start(mut command: Command, ready: Ready) -> Result<Self> {
+    fn start(mut command: Command, ready: Ready, device: &Device) -> Result<Self> {
         let mut guard = command.spawn().context("cannot start the engine")?;
         let leash = guard.stdin.take();
         Ok(Self {
             guard,
             leash,
             ready,
+            device: device.clone(),
         })
     }
 
@@ -224,6 +227,12 @@ impl Engine {
         let start = Instant::now();
         while start.elapsed() < LOADING {
             if self.ready.check().await {
+                // Without a working card it does not complain, and takes the processor.
+                if let Device::Card(id) = &self.device
+                    && !computer::is_on_card(id).await
+                {
+                    bail!("the engine cannot use the graphics card");
+                }
                 return Ok(());
             }
             if let Some(status) = self.guard.try_wait()? {

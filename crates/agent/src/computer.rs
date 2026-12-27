@@ -47,6 +47,19 @@ async fn ask_driver() -> Result<String> {
     Ok(String::from_utf8_lossy(&output.stdout).into())
 }
 
+/// Does one of our engines work on this card? Yes, if the driver cannot tell.
+pub async fn is_on_card(id: &str) -> bool {
+    let output = Command::new("nvidia-smi")
+        .args(["--query-compute-apps=pid", "--format=csv,noheader"])
+        .args(["-i", id])
+        .output()
+        .await;
+    let Ok(output) = output else { return true };
+    let programs = String::from_utf8_lossy(&output.stdout);
+    let mut programs = programs.lines().filter_map(|line| line.trim().parse().ok());
+    !output.status.success() || programs.any(crate::owner::is_ours)
+}
+
 #[derive(Debug, PartialEq)]
 struct Card {
     id: String,

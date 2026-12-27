@@ -355,7 +355,7 @@ impl CardColumns {
 }
 
 /// Every engine that vorqify runs has our folder of engines in its path.
-fn is_ours(process: u32) -> bool {
+pub fn is_ours(process: u32) -> bool {
     let program = std::fs::read_link(format!("/proc/{process}/exe"));
     program.is_ok_and(|p| p.ends_with(crate::engine::PROGRAM))
 }

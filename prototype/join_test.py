@@ -95,6 +95,8 @@ if [ "$1" = pmon ]; then
 elif [ "$1" = dmon ]; then
   echo "# gpu    pwr  gtemp  mtemp   mclk   pclk"
   while echo "    0     90     $(cat {program.parent}/heat)      -   6000   $(cat {program.parent}/clock)"; do sleep 1; done
+elif [ "$1" = --query-compute-apps=pid ]; then
+  [ -e {program.parent}/broken ] || pgrep -f '^{FOLDER / name}/engines/'
 elif [ "$1" = --query-gpu=clocks.max.sm ]; then
   echo 2100
 else

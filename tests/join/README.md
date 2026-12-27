@@ -14,6 +14,12 @@ It starts a small group that runs a model in 3 parts on the processor. Then thre
 
 At the end it says **All good.** If not, please send me the output. The downloads (about 2 GB, less if you ran the other tests) stay in `prototype/run/`, which you can delete.
 
+## Only the card and the lock
+
+    bash tests/join/card.sh
+
+This takes seconds. It should say *it works* twice: without the lock that keeps vorqify away from your files, and inside it.
+
 ## By hand
 
     vorqify-agent share --server URL --server-key KEY --maker-key KEY

@@ -103,6 +103,18 @@ pub fn lock(allowed: &Allowed) -> Result<bool> {
     paths.extend(allowed.read.iter().map(|p| (p.clone(), read)));
     paths.extend(allowed.change.iter().map(|p| (p.clone(), all)));
     paths.extend(devices().into_iter().map(|p| (p, all)));
+    // NVIDIA's library gives its threads names here, and does not start without that. The
+    // engine may only do it for itself. The agent does not know yet which engine it starts.
+    let naming = AccessFs::WriteFile | AccessFs::Truncate;
+    if allowed.ports.is_some() {
+        let itself = std::fs::File::open("/proc/self")?;
+        rules = rules.add_rule(PathBeneath::new(&itself, read | naming))?;
+        // The rule holds as long as this folder is known to the system. So it stays open
+        // for ever, also in the program that takes our place.
+        std::mem::forget(rustix::io::dup(&itself)?);
+    } else {
+        paths.push(("/proc".into(), read | naming));
+    }
     // To find the devices again, when the engine gets its own lock.
     paths.push(("/dev".into(), AccessFs::ReadDir.into()));
     for (path, mut access) in paths {
