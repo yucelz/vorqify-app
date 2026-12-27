@@ -1,0 +1,25 @@
+# Clickable screens
+
+A throwaway prototype of what members see: the vorqify panel in VS Code, the sharing view and the tray icon. **All data is made up.** There is no engine, server or real sign-in behind it, and the credit amounts are examples.
+
+**To try it:** open `index.html` in any browser. It is one file and needs no installation.
+
+## What to try
+
+1. Sign in, then ask one of the sample questions. Accept or reject the change.
+2. Open **Sharing** and turn on **Share my GPU**. Follow the check, the limits and the download.
+3. Close VS Code with the × and use the vorqify icon near the clock.
+
+The white bar at the top belongs to the prototype, not to the product:
+
+| Control | What it does |
+|---|---|
+| **Go to** | Jumps to a screen, such as a change to review, a pause or a problem |
+| **Computer** | Shows Ubuntu, Windows, or a Mac that cannot share |
+| **Make happen** | Starts a game, stops the internet, restarts the computer, makes vorqify busy, and more |
+
+## What it does not decide
+
+- The chat is drawn as our own panel. The real extension could use VS Code's built-in chat instead.
+- Waiting times are shortened. For example, the download takes seconds.
+- The screens follow sections 6 and 8 of the [architecture](../../docs/ARCHITECTURE.md). If they differ, the architecture is right until yucelz decides otherwise.
