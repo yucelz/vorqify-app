@@ -34,7 +34,7 @@ Then open VS Code, open a folder with some code, and click the vorqify icon on t
 ## Share your GPU
 
 7. Click the vorqify icon and press **Share my GPU**. Your computer downloads one part of the model, 360 to 600 MB, and the engine if needed. Both come from this computer, so it is quick.
-8. The normal choice is *When I'm not using my computer*, so it then says that it is paused while you are there. To see it work now, choose **Always**. It should say that your GPU is ready, and `nvidia-smi` should show `skippy`.
+8. The normal choice is *When I'm not using my computer*, so it then says *On, waiting until you are away*. To see it work now, choose **Always**. It should say that your GPU is ready, and `nvidia-smi` should show `skippy`.
 9. Ask a question. Your card now works on every answer, because the test computer with the same part rests. The terminal of step 2 says so: *Your card holds part 2 now*, or another part.
 10. Press **Pause** or **Stop sharing** while an answer is running. The answer should wait a few seconds and then continue, and the memory of your card should be free again.
 11. Close VS Code. `nvidia-smi` should still show `skippy`. Open VS Code again, and it should show the same state.

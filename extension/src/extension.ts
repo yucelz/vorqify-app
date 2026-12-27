@@ -25,8 +25,8 @@ export function activate(context: vscode.ExtensionContext) {
   status.command = `${PANEL}.focus`;
   const drawStatus = () => {
     const loggedIn = login.member !== null;
-    const { state } = sharing.shown;
-    status.text = loggedIn ? `vorqify: ${STATUS[state]}` : 'vorqify: Log in';
+    const { state, pause } = sharing.shown;
+    status.text = loggedIn ? `vorqify: ${state === 'paused' && pause !== 'asked' ? 'Waiting' : STATUS[state]}` : 'vorqify: Log in';
     status.tooltip = loggedIn ? `Logged in as ${login.member!.email}` : 'Open the vorqify panel';
     void vscode.commands.executeCommand('setContext', 'vorqify.loggedIn', loggedIn);
   };

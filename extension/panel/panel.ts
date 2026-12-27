@@ -107,14 +107,22 @@ const STATES: Record<Exclude<ShownSharing['state'], 'off'>, [title: string, text
   stopping: ['Stopping', 'Freeing the memory of your card.'],
 };
 
+/** "Paused" is only for what the member did. Everything else ends by itself. */
 const PAUSES: Record<NonNullable<ShownSharing['pause']>, [title: string, text: string]> = {
-  asked: ['Paused', 'You paused sharing. The memory of your card is free.'],
-  card_in_use: ['Paused', 'Another program is using the card. Sharing starts again when the card has been free for 5 minutes.'],
-  hot: ['Paused', 'The graphics card is too hot. Sharing starts again when it has cooled down.'],
-  battery: ['Paused', 'The laptop is on battery. Sharing starts again when it is plugged in.'],
-  in_use: ['Waiting until you are away', 'Sharing starts when you have not used the computer for 5 minutes. Until then, your card is free.'],
-  unknown: ['Paused', 'This desktop doesn’t tell vorqify whether you are using the computer. To share, choose Always.'],
+  asked: ['Paused by you', 'Your card is free. Sharing starts again when you press Resume.'],
+  card_in_use: ['On, waiting for your card', 'Another program is using the card. Sharing starts by itself when the card has been free for 5 minutes.'],
+  hot: ['On, waiting for your card', 'The graphics card is too hot. Sharing starts by itself when it has cooled down.'],
+  battery: ['On, waiting for power', 'The laptop is on battery. Sharing starts by itself when it is plugged in.'],
+  in_use: ['On, waiting until you are away', 'Sharing starts by itself when you have not used the computer for 5 minutes. Until then, your card is free. To share right now, choose Always.'],
+  unknown: ['On, but not sharing', 'This desktop doesn’t tell vorqify whether you are using the computer. To share, choose Always.'],
 };
+
+/** The color of the dot. The title says the same in words. */
+function light({ state, pause }: ShownSharing): string {
+  if (state === 'ready') return 'green';
+  if (state === 'problem') return 'red';
+  return pause === 'asked' ? 'yellow' : 'blue';
+}
 
 function when({ mode }: ShownSharing): HTMLElement {
   const choices: [SharingMode, string, string][] = [
@@ -150,7 +158,7 @@ function sharing(shown: ShownSharing): Child[] {
   return [
     card && p(card, 'dim'),
     el('div', { class: 'box' },
-      el('h3', { role: 'status' }, title),
+      el('h3', { role: 'status', class: `light ${light(shown)}` }, title),
       message && !paused && p(message, state === 'problem' ? 'bad' : ''),
       text && p(text),
       download && bar,

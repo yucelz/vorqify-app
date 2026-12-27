@@ -23,7 +23,9 @@ if [ "$(uname -s)" = Linux ]; then
   cp ../target/release/vorqify-agent bin/
 fi
 
-BUILD="npm ci --no-audit --no-fund && npm run package"
+# VS Code keeps showing the old pictures if the version stays the same.
+VERSION=0.1.$(git rev-list --count HEAD)
+BUILD="npm ci --no-audit --no-fund && npm run package -- $VERSION --no-update-package-json"
 NODE=$(node --version 2>/dev/null | sed 's/^v//; s/\..*//' || true)
 if [ "${NODE:-0}" -ge 22 ]; then
   sh -c "$BUILD"

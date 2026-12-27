@@ -43,6 +43,8 @@ textarea:focus-visible{outline:0}
 textarea::placeholder,input::placeholder{color:var(--vscode-input-placeholderForeground)}
 .file{display:inline-flex;align-items:center;gap:4px;max-width:100%;padding:0 2px 0 8px;border:1px solid var(--vscode-panel-border);border-radius:4px;overflow-wrap:anywhere}
 .x{min-height:24px;padding:0 6px;border:0;background:none;color:inherit}
+.light::before{content:'';display:inline-block;width:9px;height:9px;margin-right:8px;border-radius:50%;background:var(--light)}
+.green{--light:var(--vscode-charts-green)}.blue{--light:var(--vscode-charts-blue)}.yellow{--light:var(--vscode-charts-yellow)}.red{--light:var(--vscode-charts-red)}
 progress{width:100%;accent-color:var(--vscode-progressBar-background)}
 fieldset{margin:0}legend{padding:0 4px;font-weight:600}
 .choice{display:grid;grid-template-columns:auto 1fr;gap:8px;cursor:pointer}.choice input{width:auto;height:auto;margin:4px 0 0}
