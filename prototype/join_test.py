@@ -203,8 +203,9 @@ def test(report, model, small):
           state["locked"] and "Seccomp:\t2" in engine and (CARD_ENGINE or (
               (stolen / "personal").read_text() == ""
               and "Permission denied" in (stolen / "refused").read_text())))
-    started = '"type":"ready"' in (FOLDER / "a" / "engine.log").read_text()
-    check("its engine is content with what it may reach", part > 0 or started)
+    if part == 0:   # the engine asks itself whether it is ready, a moment after us
+        cluster.wait_until(lambda: '"type":"ready"' in (FOLDER / "a" / "engine.log").read_text(),
+                           "the engine to find itself ready", 10)
     share("small", card=True, env=made_up_card("small", 300))
     cluster.wait_until(lambda: status("small")["state"] == "waiting" and
                        "memory" in status("small")["message"], "the small card")

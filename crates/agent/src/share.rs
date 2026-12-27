@@ -132,7 +132,7 @@ pub fn lock_in(sharing: &mut Sharing) -> Result<()> {
             .into_iter()
             .chain(sharing.events.clone())
             .collect(),
-        ports: None,
+        ..Allowed::default()
     };
     sharing.locked = lock::lock(&allowed)?;
     if !sharing.locked {

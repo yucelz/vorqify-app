@@ -29,15 +29,24 @@ echo -n "Without the lock: "; "${CHECK[@]}" || true
 echo -n "Inside the lock:  "
 # The guard ends when its input closes, so it gets one that stays open.
 exec 9<> <(:)
-RESULT=$("$AGENT" guard "${CHECK[@]}" 2>&1 <&9) || true
+inside() { "$AGENT" guard "$@" "${CHECK[@]}" 2>&1 <&9 | tail -n 1 || true; }
+RESULT=$(inside)
 echo "$RESULT"
-if [ "$RESULT" != "it works" ]; then
-  if command -v strace > /dev/null; then
-    echo "What the system refused:"
-    strace -f -e trace=file,network,ioctl "$AGENT" guard "${CHECK[@]}" 2>&1 <&9 \
-      | grep -E "EACCES|EPERM" | cut -c1-200 | sort | uniq -c | tail -n 30 || true
-  else
-    echo "Please run this, and then this test again: sudo apt install -y strace"
-  fi
-  exit 1
+if [ "$RESULT" = "it works" ]; then exit; fi
+
+echo "To find out why, with one part of the lock open at a time:"
+echo "  all files open:             $(inside --change /)"
+echo "  all local connections open: $(inside --sockets any)"
+echo "  both open:                  $(inside --change / --sockets any)"
+if command -v strace > /dev/null; then
+  for OPEN in "" "--change / --sockets any"; do
+    echo "What the system refused (${OPEN:-the normal lock}):"
+    # shellcheck disable=SC2086
+    strace -f "$AGENT" guard $OPEN "${CHECK[@]}" 2>&1 <&9 \
+      | grep -E "EACCES|EPERM" | cut -c1-200 | sed "s/^\[pid *[0-9]*\] //" | sort | uniq -c \
+      | tail -n 30 || true
+  done
+else
+  echo "Please run this, and then this test again: sudo apt install -y strace"
 fi
+exit 1

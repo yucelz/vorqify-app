@@ -57,6 +57,10 @@ impl Device {
     fn choose(&self, command: &mut Command) {
         command.args(["--runtime-selection", self.runtime()]);
         command.args(["--startup-timeout-secs", &LOADING.as_secs().to_string()]);
+        // Threads wait for each other by running in circles. With more of them than free
+        // processor cores, an answer takes many times longer.
+        let threads = self.threads().to_string();
+        command.args(["--threads", &threads, "--threads-batch", &threads]);
     }
 
     fn runtime(&self) -> &'static str {
@@ -358,7 +362,7 @@ pub fn locked(guard: &str, words: &[&str]) -> Result<()> {
     let _ = guard;
     let (allowed, words) = Allowed::from_words(words)?;
     lock::lock(&allowed)?;
-    lock::only_tcp()?;
+    lock::only_tcp(&allowed)?;
     let [program, arguments @ ..] = words else {
         bail!("the guard needs a program");
     };

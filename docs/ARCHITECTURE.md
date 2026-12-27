@@ -887,9 +887,11 @@ Not covered: a real desktop, a real card with a real game, and how long loading 
 
 The first try on yucelz's NVIDIA card, still without the lock, showed that the card joins and writes 147 tokens a second in the speed test. Then the test stopped, because of a mistake in the test: it packed the engine without its libraries, so the engine downloaded 1.9 GB of them by itself, for two computers into the same folder. Now we tell the engine which libraries to use, and it never downloads any. We also found that the engine gave up if loading took more than a minute.
 
-**On yucelz's GTX 1660 Ti the whole test passed inside the lock,** but the speed test showed only 19 tokens a second. Without the lock it was 147. Very likely the first lock refused what NVIDIA's library needs at the start, and the engine then quietly used the processor. That is allowed now, and the agent reports a problem if the driver does not list our engine on the card. `tests/join/card.sh` checks this in seconds.
+**A real card needs two exceptions.** On yucelz's GTX 1660 Ti the speed test first showed 19 tokens a second inside the lock, and 147 without it: NVIDIA's library did not start, and the engine quietly used the processor. The library gives its threads names in `/proc`, and opens a rare kind of local connection (`SOCK_SEQPACKET`) for itself. Both are allowed now, and nothing else of that kind: the desktop uses other connections. The agent also reports a problem if the driver does not list our engine on the card. `tests/join/card.sh` checks the card inside the lock in seconds.
 
-Not covered: that fix on a real card, and Windows.
+On the processor, the engine started more threads than there were free cores. They got in each other's way, and a takeover sometimes took up to 21 s. With a fixed number of threads it took 1.6 to 2.0 s in 7 runs.
+
+Not covered: these exceptions on a real card, and Windows.
 
 ### Sharing from VS Code
 

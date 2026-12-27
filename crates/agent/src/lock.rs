@@ -38,6 +38,9 @@ pub struct Allowed {
     pub change: Vec<PathBuf>,
     /// Restrict connections to these. `None` leaves the network open.
     pub ports: Option<Ports>,
+    /// Any kind of connection. Only for `tests/join/card.sh`, to find out what a new
+    /// driver needs.
+    pub any_socket: bool,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -71,6 +74,7 @@ impl Allowed {
                 "--change" => allowed.change.push(value.into()),
                 "--listen" => ports.listen.push(value.parse()?),
                 "--connect" => ports.connect.push(value.parse()?),
+                "--sockets" => allowed.any_socket = *value == "any",
                 _ => break,
             }
             words = rest;
@@ -86,7 +90,7 @@ impl Allowed {
 pub fn lock(allowed: &Allowed) -> Result<bool> {
     use landlock::{
         ABI, Access, AccessFs, AccessNet, NetPort, PathBeneath, PathFd, Ruleset, RulesetAttr,
-        RulesetCreatedAttr, RulesetStatus,
+        RulesetCreatedAttr, RulesetStatus, Scope,
     };
     // Files since Linux 5.13 to 6.2, connections since 6.7. What an older system does
     // not know is left out.
@@ -95,6 +99,9 @@ pub fn lock(allowed: &Allowed) -> Result<bool> {
     let mut rules = Ruleset::default().handle_access(all)?;
     if allowed.ports.is_some() {
         rules = rules.handle_access(AccessNet::from_all(abi))?;
+        // Since Linux 6.12: do not talk to other programs without a file, or stop them.
+        rules = rules.scope(Scope::AbstractUnixSocket)?;
+        rules = rules.scope(Scope::Signal)?;
     }
     let mut rules = rules.create()?;
 
@@ -152,9 +159,14 @@ fn devices() -> Vec<PathBuf> {
     found
 }
 
-/// For the engine: no sockets except TCP, which [`lock`] restricts. For ever, too.
+/// For the engine: no sockets except TCP, which [`lock`] restricts, and one rare kind
+/// that NVIDIA's library opens for itself. It does not start without that. The desktop
+/// uses another kind. For ever, too.
 #[cfg(target_os = "linux")]
-pub fn only_tcp() -> Result<()> {
+pub fn only_tcp(allowed: &Allowed) -> Result<()> {
+    if allowed.any_socket {
+        return Ok(());
+    }
     use seccompiler::{
         SeccompAction, SeccompCmpArgLen, SeccompCmpOp, SeccompCondition, SeccompFilter, SeccompRule,
     };
@@ -163,12 +175,14 @@ pub fn only_tcp() -> Result<()> {
         SeccompCondition::new(argument, SeccompCmpArgLen::Dword, op, value as u64)
     };
     let family = |value| is(0, 0xffff, value);
-    let packets = |value| is(1, 0xf, value);
+    let kind = |value| is(1, 0xf, value);
     let forbidden = [
-        // the desktop, and other programs on this computer
-        vec![family(libc::AF_UNIX)?],
-        vec![family(libc::AF_INET)?, packets(libc::SOCK_DGRAM)?],
-        vec![family(libc::AF_INET6)?, packets(libc::SOCK_DGRAM)?],
+        // The desktop, and other programs on this computer. Left is SOCK_SEQPACKET.
+        vec![family(libc::AF_UNIX)?, kind(libc::SOCK_STREAM)?],
+        vec![family(libc::AF_UNIX)?, kind(libc::SOCK_DGRAM)?],
+        vec![family(libc::AF_UNIX)?, kind(libc::SOCK_RAW)?], // the same as SOCK_DGRAM
+        vec![family(libc::AF_INET)?, kind(libc::SOCK_DGRAM)?],
+        vec![family(libc::AF_INET6)?, kind(libc::SOCK_DGRAM)?],
     ];
     let forbidden: Result<Vec<_>, _> = forbidden.into_iter().map(SeccompRule::new).collect();
     let filter = SeccompFilter::new(
@@ -186,7 +200,7 @@ pub fn only_tcp() -> Result<()> {
 }
 
 #[cfg(not(target_os = "linux"))]
-pub fn only_tcp() -> Result<()> {
+pub fn only_tcp(_: &Allowed) -> Result<()> {
     Ok(())
 }
 
@@ -217,6 +231,7 @@ mod tests {
                 listen: vec![1, 2],
                 connect: vec![3],
             }),
+            any_socket: false,
         };
         let mut words = allowed.to_words();
         words.extend(["/engine".into(), "--read".into(), "x".into()]);
