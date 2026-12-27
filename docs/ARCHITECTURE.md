@@ -584,7 +584,7 @@ vorqify-app/
 |---|---|---|---|
 | `vorqify-app` | The VS Code extension and the GPU sharing program | Private now, public later | Exists |
 | `vorqify-server` | Accounts, credits, the network and the admin page | Private | Exists |
-| `vorqify-website` | Main page, public dashboard, *Register* and *Log in* | Not chosen yet | Created when we start the website |
+| `vorqify-website` | Main page, public dashboard, *Register* and *Log in* | Private now | Exists, first version with made-up data |
 | `vorqify-training` | Building our own model | Private | Created when we start the model |
 
 ## 13. Choices that need a yes

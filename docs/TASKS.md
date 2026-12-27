@@ -2,7 +2,7 @@
 
 Last updated: 27 December 2026. The details of each step are in the [architecture](ARCHITECTURE.md), section 12.
 
-**Now:** yucelz approved the [clickable screens](../prototype/screens/README.md) (A6). The [main page mock-up](../prototype/website/README.md) is ready to try (A7).
+**Now:** yucelz approved the [clickable screens](../prototype/screens/README.md) (A6). The main page mock-up (A7) is approved and rebuilt in [`vorqify-website`](https://github.com/yucelz/vorqify-website/tree/dev), which has its own task list.
 
 **Next:** yucelz runs the GPU test on the Ubuntu computer (B5). Claude can start B3 and B4. Step 2, the first real app code (C1), needs a yes from yucelz. Windows checks wait until the extension works on Ubuntu.
 
@@ -14,7 +14,7 @@ Last updated: 27 December 2026. The details of each step are in the [architectur
 | 4 | None | **yucelz:** read the architecture, then ask for changes or say "start" | A4 | `docs/ARCHITECTURE.md` | Free | yucelz says "start" | ✅ Done for step 1, yucelz said it looks OK |
 | 5 | None | Clickable screens with made-up data: side panel, sharing view and tray icon | A5 | `prototype/screens/` | 1 to 2 hours, free | Every screen can be clicked through in a browser | ✅ Done, sixth version after yucelz's comments |
 | 6 | A5 | **yucelz:** try the screens, then ask for changes or approve them | A6 | `prototype/screens/` | About 15 minutes, free | yucelz says the screens are right | ✅ Done |
-| 7 | A6 | Mock-up of the public dashboard: live GPU power and how it is used, the model being built with its progress and test scores, the roadmap, and a member's own part. With a drawing of the small meter for the VS Code panel | A7 | `prototype/website/` | 1 to 2 hours, free | yucelz can click through it with made-up data and says it is right. The real one will be in `vorqify-website` | 👤 Waiting for yucelz to try it |
+| 7 | A6 | Mock-up of the public dashboard: live GPU power and how it is used, the model being built with its progress and test scores, the roadmap, and a member's own part. With a drawing of the small meter for the VS Code panel | A7 | Moved to `vorqify-website` | 1 to 2 hours, free | yucelz can click through it with made-up data and says it is right | ✅ Done, yucelz likes it |
 | 8 | A4 | Try the current engine with the test router on Ubuntu | B1 | `prototype/` | 1 to 2 hours, free | We know which engine version to use | ✅ Done, we use Skippy 0.80.18 |
 | 9 | B1 | **yucelz:** run the engine test on the Ubuntu computer's GTX 1660 Ti, with `bash gpu_check.sh` | B5 | `prototype/gpu_check.sh` | About 10 minutes, free | A small split model answers on the GPU, and survives losing a part | 👤 Waiting for yucelz |
 | 10 | A4 | Check that a program keeps running after VS Code closes | B3 | `prototype/` | About 1 hour, free | It works on Ubuntu. Windows is checked in G3 | 🟢 Ready to start |
@@ -34,7 +34,7 @@ Last updated: 27 December 2026. The details of each step are in the [architectur
 | 24 | A4, A6 | Code chat in the VS Code extension: ask, see the change, accept or reject | G4 | `extension/` | Not estimated | A question about a real file gives a change that can be accepted | ⛔ Blocked |
 | 25 | G1 | Find a real Windows computer with an NVIDIA card | G2 | A first member, or rented | Free, or a price to approve | We can use one for a few hours | ⛔ Blocked |
 | 26 | B2, E3, G2, G4 | Test everything on that Windows computer | G3 | Real Windows computer | 2 to 4 hours | One install works, and the GPU is freed when a game starts. We know if it can be locked away from personal files | ⛔ Blocked |
-| 27 | A4 | Website with *Register*, *Log in* and the way back to VS Code | W1 | `vorqify-website`, not created yet | Not estimated | A new member registers and returns to VS Code, logged in | ⛔ Blocked |
+| 27 | A4 | Website with *Register*, *Log in* and the way back to VS Code | W1 | `vorqify-website`, rows W5, W7 and W8 there | Not estimated | A new member registers and returns to VS Code, logged in | ⛔ Blocked |
 | 28 | E3, F2, G1, G4, W1 | Connect to the real server | H1 | `vorqify-server`, `crates/agent/` | Not estimated, the server is not started | Members register or log in on the website, return to VS Code, and get work from it | ⛔ Blocked |
 | 29 | None | **yucelz:** have a lawyer write or check the user agreement and the privacy notice | H3 | Outside the project | Price comes from the lawyer | Both texts are ready to accept | 🟢 Ready to start |
 | 30 | H1, H3 | First members | H2 | Members' homes | 2 weeks | About 10 members run it for two weeks | ⛔ Blocked |
