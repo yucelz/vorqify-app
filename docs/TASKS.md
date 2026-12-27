@@ -2,9 +2,9 @@
 
 Last updated: 27 December 2026. The details of each step are in the [architecture](ARCHITECTURE.md), section 12.
 
-**Now:** the first test version of the VS Code extension works in the real VS Code on Linux: register or log in on the website, ask about a file, accept or reject the change. A small model answers through our router. Sharing is not in it yet.
+**Now:** the first test version of the VS Code extension works, also on yucelz's Ubuntu computer: register or log in on the website, ask about a file, accept or reject the change. A small model answers through our router. Sharing is not in it yet.
 
-**Next:** yucelz tries the extension (G5, [steps](../tests/local/README.md)). Then: the agent (E1), which downloads one part, starts the engine and joins a group. B3 is also ready. Windows checks wait until the extension works on Ubuntu.
+**Next:** the agent (E1), which downloads one part, starts the engine and joins a group. B3 is also ready. Windows checks wait until the extension works on Ubuntu.
 
 | Order | Blocker | Task | Row | Where | Time / cost (estimate) | Done when | Status |
 |---|---|---|---|---|---|---|---|
@@ -34,7 +34,7 @@ Last updated: 27 December 2026. The details of each step are in the [architectur
 | 24 | A6, B3, E2 | *Share my GPU* in the VS Code extension, and the tray icon | G1 | `extension/`, `crates/tray/` | 2 to 4 hours, free | One install works on Ubuntu, including update and uninstall | ⛔ Blocked |
 | 25 | G1 | Try the split engine on GitHub's Windows, without a GPU | B2 | `.github/workflows/` | 1 to 3 hours, inside GitHub's free amount | A tiny model in 8 parts answers on Windows | ⛔ Blocked |
 | 26 | A4, A6 | Code chat in the VS Code extension: ask, see the change, accept or reject | G4 | `extension/` | Free | A question about a real file gives a change that can be accepted | ✅ Done in a test version. A small model on this computer answers |
-| 27 | G4 | **yucelz:** try the extension on the Ubuntu computer: log in, ask, accept a change | G5 | `tests/local/` | About 20 minutes, free | yucelz says it is right, or what to change | 👤 Waiting for yucelz |
+| 27 | G4 | **yucelz:** try the extension on the Ubuntu computer: log in, ask, accept a change | G5 | `tests/local/` | About 20 minutes, free | yucelz says it is right, or what to change | ✅ Tried on 27 December: login, questions and an accepted change worked. No comments yet on speed or the screens |
 | 28 | G1 | Find a real Windows computer with an NVIDIA card | G2 | A first member, or rented | Free, or a price to approve | We can use one for a few hours | ⛔ Blocked |
 | 29 | B2, E3, G2, G4 | Test everything on that Windows computer | G3 | Real Windows computer | 2 to 4 hours | One install works, and the GPU is freed when a game starts. We know if it can be locked away from personal files | ⛔ Blocked |
 | 30 | A4 | Website with *Register*, *Log in* and the way back to VS Code | W1 | `vorqify-website`, rows W5, W7 and W8 there | Free | A new member registers and returns to VS Code, logged in | ✅ Done, on your own computer |
