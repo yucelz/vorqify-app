@@ -1,6 +1,6 @@
 # vorqify-app architecture
 
-Version 1.6, 27 December 2026. New in 1.6: two simple sharing choices instead of a power limit and hours, a minimum for sharing, and credits only for work done (section 8.5). New in 1.5: internet addresses are never shown, members and computers have random IDs (section 6.4), and members who do not share have a free daily limit (section 8.1). New in 1.4: members register and log in on the vorqify website, with no invitations (section 8.2). New in 1.3: a plan to lock the sharing program away from personal files (section 6.4). New in 1.2, after yucelz tried the [clickable screens](../prototype/screens/README.md): the extension asks about sharing right after sign-in, the warning before coding is one line, and there is no internet limit (sections 6 and 8). New in 1.1: members install only the VS Code extension. This version is for reading and approval before any app code is written.
+Version 1.7, 27 December 2026. New in 1.7: the extension's code is in this project, and the website gets its own project (section 12). New in 1.6: two simple sharing choices instead of a power limit and hours, a minimum for sharing, and credits only for work done (section 8.5). New in 1.5: internet addresses are never shown, members and computers have random IDs (section 6.4), and members who do not share have a free daily limit (section 8.1). New in 1.4: members register and log in on the vorqify website, with no invitations (section 8.2). New in 1.3: a plan to lock the sharing program away from personal files (section 6.4). New in 1.2, after yucelz tried the [clickable screens](../prototype/screens/README.md): the extension asks about sharing right after sign-in, the warning before coding is one line, and there is no internet limit (sections 6 and 8). New in 1.1: members install only the VS Code extension. This version is for reading and approval before any app code is written.
 
 - **Decided** means yucelz chose it.
 - **Measured** means we tested it ourselves.
@@ -120,7 +120,7 @@ A **group** is the set of computers that run one model together. A model that fi
 | **Server link** | Keeps one connection to vorqify-server |
 | **Tray icon** | Shows that sharing is on, with *Pause* and *Stop*. Needed because VS Code may be closed |
 
-The **VS Code extension** is what the member sees: register or log in, ask for code, settings, and what the GPU is doing. Its code is in a separate project, `vorqify-vscode`. This project builds the agent, and the extension carries a finished copy of it.
+The **VS Code extension** is what the member sees: register or log in, ask for code, settings, and what the GPU is doing. Its code is in this project too, in `extension/`. It carries a finished copy of the agent.
 
 ### The engine
 
@@ -395,7 +395,7 @@ VS Code does not tell us when someone only switches the extension off. So the ex
 3. The extension swaps the code for a login key and keeps it in VS Code's secret storage. An extra secret from step 1 must match, so a stolen code is useless.
 4. If the browser cannot open VS Code, the website shows the code to copy (proposed).
 
-The website is part of `vorqify-server`. It also handles email confirmation and forgotten passwords. Its address is not chosen yet.
+The website is its own project, `vorqify-website`, and has the pages for email confirmation and forgotten passwords too. `vorqify-server` keeps the accounts and checks the logins. Its address is not chosen yet.
 
 **On the registration page:**
 
@@ -550,7 +550,7 @@ Each step ends with something we can see working.
 | **3. Real connections** | iroh, computer keys, and the signed member list | A tiny model answers across the Ubuntu computer and the Mac, and a stranger is refused |
 | **4. Agent** | Checks, downloads, engine start and stop, pause and limits, from the command line | A new computer joins with one command, on Linux and Windows |
 | **5. GPU test** | The 80B on 6 rented GPUs with our router, two copies of each part | Answers continue after losing any part except the first, with a pause under 10 seconds at 1,500 tokens |
-| **6. Extension and Windows** | The sharing part of the extension, tray icon, updates and uninstall. The code chat is built in `vorqify-vscode` | One install works on Ubuntu and on a real Windows computer with an NVIDIA card |
+| **6. Extension and Windows** | The extension with the code chat and the sharing part, the tray icon, updates and uninstall | One install works on Ubuntu and on a real Windows computer with an NVIDIA card |
 | **7. First members** | Link to the real vorqify-server | About 10 members run it for two weeks |
 
 **Steps 5 and possibly 6 cost money,** and each needs its own yes. If step 1 shows that splitting does not work on Windows, we stop and decide together: help fix the engine, or release Linux first.
@@ -567,9 +567,21 @@ vorqify-app/
     engine/              the six commands, and the Skippy version of them
     agent/               the background program and the command line
     tray/                tray icon
+  extension/             the VS Code extension, in TypeScript
   tests/                 tiny model tests and the stand-in server
   prototype/             the Python test router, until step 2 replaces it
 ```
+
+### The four projects
+
+**Decided:**
+
+| Project | What it is for | Who can see it | Status |
+|---|---|---|---|
+| `vorqify-app` | The VS Code extension and the GPU sharing program | Private now, public later | Exists |
+| `vorqify-server` | Accounts, credits, the network and the admin page | Private | Exists |
+| `vorqify-website` | Main page, public dashboard, *Register* and *Log in* | Not chosen yet | Created when we start the website |
+| `vorqify-training` | Building our own model | Private | Created when we start the model |
 
 ## 13. Choices that need a yes
 
