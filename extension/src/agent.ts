@@ -3,7 +3,7 @@ import { execFile, spawn } from 'node:child_process';
 import { chmod, copyFile, mkdir, open, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { connect, type Socket } from 'node:net';
 import { homedir } from 'node:os';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { promisify } from 'node:util';
 import type { AgentState, SharingMode } from './protocol.ts';
@@ -56,6 +56,7 @@ export class Agent {
     const program = await this.install();
     // The program accepts only an address that can't point to another computer.
     const url = server.replace(/^http:\/\/localhost(?=[:/]|$)/, 'http://127.0.0.1');
+    await writeFile(join(this.folder, 'started'), basename(program));
     const log = await open(join(this.folder, 'agent.log'), 'w', 0o600);
     try {
       const child = spawn(program, [
@@ -83,6 +84,18 @@ export class Agent {
       const socket = this.connect();
       socket.once('connect', () => (socket.destroy(), answer(true)));
       socket.once('error', () => answer(false));
+    });
+
+  /** Whether the program that was started last is the one in this version of the extension. */
+  async isNewest(): Promise<boolean> {
+    const started = await readFile(join(this.folder, 'started'), 'utf8').catch(() => null);
+    return started === (await this.name());
+  }
+
+  /** The state now, or null if the program does not run. */
+  state = () =>
+    new Promise<AgentState | null>((answer) => {
+      const end = this.watch((state) => (end(), answer(state)), () => answer(null));
     });
 
   /** Calls `seen` for every new state, and `left` once, when the program has ended or does not run. */
@@ -138,11 +151,16 @@ export class Agent {
 
   private makeFolder = (folder: string) => mkdir(folder, { recursive: true, mode: 0o700 });
 
+  /** Each version has its own name. */
+  private async name(): Promise<string> {
+    const { size, mtimeMs } = await stat(this.packed);
+    return `vorqify-agent-${size}-${Math.round(mtimeMs)}`;
+  }
+
   /** Copies the program out of the extension, because VS Code replaces that folder with every update. */
   private async install(): Promise<string> {
-    const { size, mtimeMs } = await stat(this.packed);
     const folder = join(this.folder, 'bin');
-    const name = `vorqify-agent-${size}-${Math.round(mtimeMs)}`;
+    const name = await this.name();
     const program = join(folder, name);
     if (await stat(program).then(() => true, () => false)) return program;
     await this.makeFolder(folder);

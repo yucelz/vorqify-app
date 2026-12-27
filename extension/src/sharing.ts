@@ -95,12 +95,28 @@ export class Sharing implements vscode.Disposable {
     await this.resume();
   }
 
-  /** After a restart of the computer, sharing goes on when VS Code opens. */
+  /** After a restart of the computer, sharing goes on when VS Code opens. After an update, the new program takes over. */
   private async resume() {
     const { member } = this.login;
     if (!member || !this.card || this.resumed) return;
     this.resumed = true;
-    if ((await this.agent.wantedBy()) === member.id && !(await this.agent.isRunning())) await this.start();
+    if ((await this.agent.wantedBy()) !== member.id) return;
+    const old = await this.agent.state();
+    if (!old) return this.start();
+    if (await this.agent.isNewest()) return;
+    try {
+      const connection = await this.login.connection();
+      if (!connection) return;
+      await getServerKey(checkAddress(connection.server));
+    } catch {
+      return; // without the server, the new program could not start, so the old one goes on
+    }
+    if (this.working) return;
+    this.set({ working: 'stopping' });
+    await this.agent.stop();
+    this.set({ working: null, running: null });
+    await this.start();
+    if (old.pause === 'asked') this.pause(true);
   }
 
   private watch() {

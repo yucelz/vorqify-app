@@ -41,8 +41,12 @@ test('each account has its own key, and the program runs outside the extension',
 test('a start that fails says why', async () => {
   const { base, agent } = await setUp();
   const options = { member: 'ada', server: 'http://localhost:8080', serverKey: 's', makerKey: 'm' };
+  assert.equal(await agent.isNewest(), false);
   await assert.rejects(agent.start(options), { message: 'Sharing did not start: vorqify is already sharing this computer' });
   assert.match(await readFile(join(agent.folder, 'asked'), 'utf8'), /^share --server http:\/\/127\.0\.0\.1:8080\/v1\/sharing\/ --server-key s --maker-key m /);
+  assert.equal(await agent.isNewest(), true);
+  await writeFile(join(base, 'packed'), `${PROGRAM}# new\n`);
+  assert.equal(await agent.isNewest(), false);
   await rm(base, { recursive: true });
 });
 
