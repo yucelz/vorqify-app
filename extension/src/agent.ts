@@ -13,6 +13,8 @@ const run = promisify(execFile);
 const START_SECONDS = 10;
 /** The program itself gives up after about 13 seconds. */
 const STOP_SECONDS = 16;
+/** It gives running answers 60 seconds. */
+const LEAVE_SECONDS = 60 + STOP_SECONDS;
 
 /** The name of the NVIDIA card, or null if there is none that we can use. */
 export async function findCard(): Promise<string | null> {
@@ -121,15 +123,18 @@ export class Agent {
   }
 
   /** Ends when the memory of the card is free. A program that hangs is killed, and its engine ends with it. */
-  stop = (patience = STOP_SECONDS) =>
+  stop = (patience = STOP_SECONDS, how: 'stop' | 'leave' = 'stop') =>
     new Promise<void>((done) => {
       const socket = this.connect();
       const late = setTimeout(() => void this.kill(), patience * 1000);
       socket.on('error', () => {});
       socket.once('close', () => (clearTimeout(late), done()));
       socket.resume();
-      socket.write('{"do":"stop"}\n');
+      socket.write(`${JSON.stringify({ do: how })}\n`);
     });
+
+  /** Lets it finish the answers that it works on. */
+  leave = () => this.stop(LEAVE_SECONDS, 'leave');
 
   /** Only the program that this extension started, in any version, and no other one of vorqify. */
   private async kill() {

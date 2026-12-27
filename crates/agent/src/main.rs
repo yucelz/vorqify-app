@@ -6,6 +6,7 @@ mod computer;
 mod control;
 mod engine;
 mod files;
+mod internet;
 mod lock;
 mod owner;
 mod questions;
@@ -30,7 +31,7 @@ Usage: vorqify-agent share --server URL --server-key KEY --maker-key KEY
                            [--mode idle|always] [--idle-after SECONDS]
                            [--processor yes] [--events FILE]
        vorqify-agent status [--data FOLDER]
-       vorqify-agent stop [--data FOLDER]
+       vorqify-agent stop|leave [--data FOLDER]
        vorqify-agent pause|resume|idle|always [--data FOLDER]
        vorqify-agent router --config FILE [--group FILE] [--events FILE]
        vorqify-agent download --model FILE --maker-key KEY --part NUMBER --to FILE
@@ -53,6 +54,8 @@ share   Shares this computer's graphics card, until it is stopped: checks the
 status  Shows what the sharing agent is doing, as JSON.
 
 stop    Stops it, and waits until the memory of the graphics card is free.
+
+leave   The same, but finishes the running answers first, for up to a minute.
 
 pause, resume, idle, always  Tell the sharing agent to pause or go on, or change the
         choice when it shares.
@@ -101,7 +104,10 @@ fn main() -> Result<()> {
                 println!("{}", control::status(&options.folder()?).await?);
                 Ok(())
             }
-            "stop" => control::stop(&options.folder()?).await,
+            "stop" | "leave" => {
+                let wish = format!("{{\"do\":\"{command}\"}}");
+                control::end(&options.folder()?, &wish).await
+            }
             "pause" | "resume" => {
                 let wish = format!("{{\"do\":\"{command}\"}}");
                 control::wish(&options.folder()?, &wish).await
@@ -204,6 +210,8 @@ impl<'a> Options<'a> {
             config: read_json(self.need("--config")?)?,
             events: self.take("--events").map(PathBuf::from),
             status: watch::Sender::default(),
+            leave: watch::channel(false).1,
+            owner_first: false, // it only runs in tests
         };
         self.nothing_left()?;
         Ok(options)

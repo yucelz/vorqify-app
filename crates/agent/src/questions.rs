@@ -9,7 +9,8 @@ use anyhow::{Context, Result, bail};
 use reqwest::{Client, Url};
 use serde::Deserialize;
 use serde_json::json;
-use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
+use tokio::sync::mpsc::{Sender, UnboundedReceiver, UnboundedSender, channel, unbounded_channel};
+use tokio::sync::watch;
 use tokio::task::JoinSet;
 use tokio::time::{sleep, timeout};
 use vorqify_network::members::seconds;
@@ -35,8 +36,26 @@ enum Piece {
     End(Progress),
 }
 
-/// Answer every question that the server has for us. Never ends.
-pub async fn serve(server: Url, me: SecretKey, engine: SocketAddr) {
+/// Answer every question that the server has for us. When `leave` becomes true, finish
+/// the running answers and return.
+pub async fn serve(
+    server: Url,
+    me: SecretKey,
+    engine: SocketAddr,
+    mut leave: watch::Receiver<bool>,
+) {
+    // Every running answer holds a sender.
+    let (running, mut finished) = channel::<()>(1);
+    tokio::select! {
+        () = answer_all(server, me, engine, &running) => {}
+        // The server gives a question that we miss here to another computer.
+        Ok(_) = leave.wait_for(|leave| *leave) => {}
+    }
+    drop(running);
+    finished.recv().await;
+}
+
+async fn answer_all(server: Url, me: SecretKey, engine: SocketAddr, running: &Sender<()>) {
     let (mut retry, mut reported) = (FIRST_RETRY, false);
     let mut failing_since = None;
     loop {
@@ -46,7 +65,12 @@ pub async fn serve(server: Url, me: SecretKey, engine: SocketAddr) {
                 (retry, reported, failing_since) = (FIRST_RETRY, false, None);
                 if let Some(question) = question {
                     // It ends by itself when the engine stops.
-                    tokio::spawn(answer(server.clone(), me.clone(), engine, question));
+                    let answer = answer(server.clone(), me.clone(), engine, question);
+                    let running = running.clone();
+                    tokio::spawn(async move {
+                        answer.await;
+                        drop(running);
+                    });
                 } else if started.elapsed() < FIRST_RETRY {
                     sleep(FIRST_RETRY).await; // never ask in a tight loop
                 }

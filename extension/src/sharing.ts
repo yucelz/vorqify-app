@@ -124,7 +124,7 @@ export class Sharing implements vscode.Disposable {
     }
     if (this.working) return;
     this.set({ working: 'stopping' });
-    await this.agent.stop();
+    await (old.slowed === undefined ? this.agent.stop() : this.agent.leave());
     this.set({ working: null, running: null });
     await this.start();
     if (old.pause === 'asked') this.pause(true);

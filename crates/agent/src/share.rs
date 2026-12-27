@@ -21,7 +21,9 @@ use serde_json::{Map, Value};
 use tokio::sync::watch;
 use tokio::time::{sleep, timeout};
 use vorqify_network::members::seconds;
-use vorqify_network::orders::{Computer, Description, REPORT_EVERY, Report, Speed, State, Task};
+use vorqify_network::orders::{
+    Computer, Description, Holds, REPORT_EVERY, Report, Speed, State, Task,
+};
 use vorqify_network::{PublicKey, SecretKey, load_or_create_key};
 
 use crate::control::{self, Holding, Progress, Shown, Wishes};
@@ -48,6 +50,8 @@ const LISTED: Duration = Duration::from_secs(45);
 /// After a stop, this program ends at the latest after so long. The engine ends with it,
 /// because its guard notices.
 const END: Duration = Duration::from_secs(12);
+/// Running answers that take longer go on with other copies.
+const LEAVE_WITHIN: Duration = Duration::from_secs(60);
 
 pub struct Sharing {
     /// The address of vorqify-server.
@@ -94,6 +98,15 @@ struct Place {
     file: PathBuf,
 }
 
+/// What has to be finished before we leave politely.
+#[derive(Clone, Copy, Default, PartialEq)]
+struct Working {
+    /// Our part of a question, for the group.
+    router: bool,
+    /// Questions from the server.
+    answers: bool,
+}
+
 /// What the parts of this program tell each other.
 struct Agent {
     sharing: Sharing,
@@ -103,6 +116,9 @@ struct Agent {
     shown: watch::Sender<Shown>,
     pause: watch::Receiver<Option<Pause>>,
     choice: watch::Receiver<Choice>,
+    /// Finish what is running, and then stop.
+    leave: watch::Receiver<bool>,
+    working: watch::Sender<Working>,
     /// The card we use, once we know it.
     card: watch::Sender<Option<String>>,
     addresses: watch::Sender<Vec<SocketAddr>>,
@@ -169,9 +185,11 @@ pub async fn run(sharing: Sharing) -> Result<()> {
         choice.save(&sharing.folder)?;
     }
     let choice = watch::Sender::new(choice);
+    let leave = watch::Sender::new(false);
     let wishes = Wishes {
         folder: sharing.folder.clone(),
         stop: stop.clone(),
+        leave: leave.clone(),
         choice: choice.clone(),
     };
     control::serve(watching.clone(), wishes)?;
@@ -184,9 +202,10 @@ pub async fn run(sharing: Sharing) -> Result<()> {
         sharing.idle_after,
         pause.clone(),
     ));
+    let signal = stop.clone();
     tokio::spawn(async move {
         router::stop_signal().await;
-        stop.send_replace(true);
+        signal.send_replace(true);
     });
     tokio::spawn(print(watching));
 
@@ -202,6 +221,8 @@ pub async fn run(sharing: Sharing) -> Result<()> {
         shown,
         pause: pause.subscribe(),
         choice: choice.subscribe(),
+        leave: leave.subscribe(),
+        working: watch::Sender::default(),
         card,
         addresses: watch::Sender::new(Vec::new()),
         orders,
@@ -214,6 +235,7 @@ pub async fn run(sharing: Sharing) -> Result<()> {
         () = async { is_true(&mut stopped).await; sleep(END).await } => {
             eprintln!("Something did not end in time, so everything ends now");
         }
+        () = agent.leave_politely(&stop) => {}
     }
     agent.show(|s| {
         s.state = State::Off;
@@ -295,7 +317,19 @@ impl Agent {
         self.show(|s| {
             s.pause = Some(pause);
             (s.questions, s.connected, s.answers_at) = (0, 0, None);
+            s.slowed = false;
         });
+    }
+
+    /// When the owner wants it, wait for the running answers, and then stop.
+    async fn leave_politely(&self, stop: &watch::Sender<bool>) {
+        let (mut leave, mut working) = (self.leave.clone(), self.working.subscribe());
+        if leave.wait_for(|leave| *leave).await.is_ok() {
+            let finished = working.wait_for(|working| *working == Working::default());
+            let _ = timeout(LEAVE_WITHIN, finished).await;
+            stop.send_replace(true);
+        }
+        std::future::pending().await
     }
 
     async fn show_mode(&self) {
@@ -341,6 +375,13 @@ impl Agent {
                 version: shown.version.into(),
                 computer: shown.computer.clone(),
                 addresses: self.addresses.borrow().clone(),
+                holds: match &*self.orders.borrow() {
+                    Some(Task::Hold { part, model, .. }) => Some(Holds {
+                        model: model.sha256.clone(),
+                        part: *part,
+                    }),
+                    _ => None,
+                },
             }
         };
         let server = &self.sharing.server;
@@ -415,6 +456,8 @@ impl Agent {
                 result
             };
             self.show(|s| (s.model, s.questions, s.connected, s.answers_at) = (None, 0, 0, None));
+            self.show(|s| s.slowed = false);
+            self.working.send_replace(Working::default());
             if *stopped.borrow() {
                 return;
             }
@@ -612,6 +655,7 @@ impl Agent {
             };
             stop.send_replace(true);
             work.await?;
+            self.working.send_replace(Working::default());
             if leave {
                 return Ok(());
             }
@@ -651,6 +695,8 @@ impl Agent {
             },
             events: self.sharing.events.clone(),
             status: status.clone(),
+            leave: self.leave.clone(),
+            owner_first: true,
         };
         let mut watched = status.subscribe();
         let mut router_over = over.clone();
@@ -682,7 +728,10 @@ impl Agent {
                 let questions = async {
                     if place.number == 0 {
                         let server = self.sharing.server.clone();
-                        questions::serve(server, self.key.clone(), ports.answers).await;
+                        let (key, leave) = (self.key.clone(), self.leave.clone());
+                        self.working.send_modify(|w| w.answers = true);
+                        questions::serve(server, key, ports.answers, leave).await;
+                        self.working.send_modify(|w| w.answers = false);
                     }
                     std::future::pending().await
                 };
@@ -719,8 +768,12 @@ impl Agent {
             }
             differs
         });
+        self.working.send_modify(|w| w.router = !status.idle);
         let is_connected = |r: &&vorqify_network::Route| **r != vorqify_network::Route::None;
         let connected = status.routes.values().filter(is_connected).count();
-        self.show(|s| (s.questions, s.connected) = (status.questions.len(), connected));
+        self.show(|s| {
+            (s.questions, s.connected) = (status.questions.len(), connected);
+            s.slowed = status.slowed;
+        });
     }
 }

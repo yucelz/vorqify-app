@@ -155,6 +155,11 @@ pub enum Event {
     RunEnded(RunId),
     /// The engine as a whole answers, or not.
     EngineHealth(bool),
+    /// This computer wants to stop soon: finish what is running, and take nothing new.
+    Leave,
+    /// The owner needs this computer for something else. We help only if nobody else
+    /// can.
+    Spare(bool),
     /// A new list of members. Our own part never changes.
     Members(Vec<Member>),
 }
@@ -313,6 +318,8 @@ pub struct Node {
     last_part: u16,
     peers: Peers,
     engine_ok: bool,
+    leaving: bool,
+    spare: bool,
     questions: BTreeMap<QuestionId, Question>,
     runs: BTreeMap<RunId, QuestionId>,
     links: BTreeMap<LinkId, QuestionId>,
@@ -337,6 +344,8 @@ impl Node {
             part,
             last_part,
             engine_ok: false,
+            leaving: false,
+            spare: false,
             questions: BTreeMap::new(),
             runs: BTreeMap::new(),
             links: BTreeMap::new(),
@@ -409,6 +418,14 @@ impl Node {
             }
             Event::RunEnded(run) => self.run_ended(run),
             Event::EngineHealth(ok) => self.engine_health(ok),
+            Event::Leave => {
+                self.leaving = true;
+                self.send_status();
+            }
+            Event::Spare(spare) => {
+                self.spare = spare;
+                self.send_status();
+            }
             Event::Members(members) => self.members_changed(members),
         }
         std::mem::take(&mut self.actions)
@@ -443,6 +460,15 @@ impl Node {
             0
         } else {
             self.part + 1
+        }
+    }
+
+    /// What the others hear. They choose a full computer only if there is no other.
+    fn places_taken(&self) -> u16 {
+        if self.leaving || self.spare {
+            self.config.places
+        } else {
+            self.running()
         }
     }
 
@@ -520,7 +546,7 @@ impl Node {
         self.status_at = self.now + self.config.status_every;
         let message = Control::Status {
             engine_ok: self.engine_ok,
-            running: self.running(),
+            running: self.places_taken(),
             upload_mbps: self.config.upload_mbps as f32,
             work_ms: self.config.work_ms as f32,
             delays: self.peers.delays(),
@@ -567,7 +593,7 @@ impl Node {
         }
         match message {
             Control::Ping { sent_ms } => {
-                let (engine_ok, running) = (self.engine_ok, self.running());
+                let (engine_ok, running) = (self.engine_ok, self.places_taken());
                 let message = Control::Pong {
                     sent_ms,
                     engine_ok,
@@ -848,7 +874,8 @@ impl Node {
         if !self.engine_ok {
             return Err(Refusal::EngineDown);
         }
-        if self.past.contains_key(&open.question) || self.running() >= self.config.places {
+        let full = self.leaving || self.running() >= self.config.places;
+        if full || self.past.contains_key(&open.question) {
             return Err(Refusal::Busy);
         }
         Ok(())

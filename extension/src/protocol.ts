@@ -40,6 +40,8 @@ export interface AgentState {
   download: { done_mb: number; total_mb: number } | null;
   questions: number;
   connected: number;
+  /** The owner needs the internet, so it sends slowly. Programs without this don't know `leave`. */
+  slowed?: boolean;
   /** The system keeps the sharing program away from the member's files. */
   locked: boolean;
 }

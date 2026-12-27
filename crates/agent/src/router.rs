@@ -18,6 +18,7 @@ use vorqify_network::members::{LONGEST, ListedMember, MemberList, seconds};
 use vorqify_network::{Conditions, Network, Peer, PublicKey, Relays, Route, Settings};
 use vorqify_router::{Action, Config, Event, Member, MemberId, Node, Note, QuestionState};
 
+use crate::internet::{self, Internet};
 use crate::saved::SavedData;
 use crate::server::{self, Server};
 
@@ -31,6 +32,10 @@ pub struct Options {
     pub events: Option<PathBuf>,
     /// Hears the state many times a second.
     pub status: watch::Sender<Status>,
+    /// When it becomes true, the router takes no new questions. It goes on until `stop`.
+    pub leave: watch::Receiver<bool>,
+    /// Slow down when the owner needs the internet.
+    pub owner_first: bool,
 }
 
 /// The group file, the same for all members. It is not signed and never changes, so
@@ -80,6 +85,10 @@ pub struct ThisComputer {
 #[derive(Clone, Default, Serialize)]
 pub struct Status {
     pub questions: Vec<QuestionState>,
+    /// Not even the end of a question is still on its way.
+    pub idle: bool,
+    /// The owner needs the internet, so the router sends slowly.
+    pub slowed: bool,
     pub down: Vec<String>,
     /// How each other member is reached: none, relay or direct.
     pub routes: BTreeMap<String, Route>,
@@ -154,6 +163,8 @@ pub async fn run(options: Options, stop: impl Future<Output = ()>) -> Result<()>
         config: mine,
         events,
         status,
+        mut leave,
+        owner_first,
     } = options;
     let me: MemberId = mine
         .member
@@ -278,6 +289,10 @@ pub async fn run(options: Options, stop: impl Future<Output = ()>) -> Result<()>
     };
 
     let started = Instant::now();
+    let (mut internet, mut slowed) = (Internet::default(), false);
+    let mut look = tokio::time::interval(internet::LOOK_EVERY);
+    look.set_missed_tick_behavior(MissedTickBehavior::Delay);
+    let mut leaving = false;
     let mut clock = tokio::time::interval(TICK);
     clock.set_missed_tick_behavior(MissedTickBehavior::Delay);
     loop {
@@ -286,6 +301,20 @@ pub async fn run(options: Options, stop: impl Future<Output = ()>) -> Result<()>
                 // So that nobody has to wait for us. Those who are gone do not answer.
                 let _ = timeout(GOODBYE, net.close()).await;
                 return Ok(());
+            }
+            Ok(_) = leave.wait_for(|leave| *leave), if !leaving => {
+                leaving = true;
+                Event::Leave
+            }
+            _ = look.tick(), if owner_first => {
+                let needed = internet.look(started.elapsed(), net.sent());
+                if needed == slowed {
+                    continue;
+                }
+                slowed = needed;
+                eprintln!("The owner {} the internet", if needed { "needs" } else { "no longer needs" });
+                net.limit(needed.then_some(internet::SLOW_MBPS));
+                Event::Spare(needed)
             }
             Some(list) = lists.recv() => {
                 if (list.parts, list.places, &list.model) != (first.parts, first.places, &first.model) {
@@ -343,6 +372,8 @@ pub async fn run(options: Options, stop: impl Future<Output = ()>) -> Result<()>
                 .collect();
             status.send_replace(Status {
                 questions: node.questions(),
+                idle: node.is_idle(),
+                slowed,
                 down,
                 routes,
                 delays,

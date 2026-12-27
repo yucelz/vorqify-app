@@ -39,6 +39,16 @@ pub struct Report {
     pub computer: Option<Computer>,
     /// Where other members can reach it, if it knows.
     pub addresses: Vec<SocketAddr>,
+    /// What the last order said, for a server that has just restarted.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub holds: Option<Holds>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Holds {
+    /// The fingerprint of the model's description.
+    pub model: String,
+    pub part: u16,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -200,6 +210,7 @@ mod tests {
             version: "1".into(),
             computer: None,
             addresses: Vec::new(),
+            holds: None,
         };
         let signed = report.sign(&me).unwrap();
         assert_eq!(Report::open(&signed, at(NOW + 60)).unwrap(), report);

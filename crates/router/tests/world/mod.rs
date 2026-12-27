@@ -130,6 +130,8 @@ pub enum Trouble {
     KillEngine(usize),
     Freeze(usize),
     BreakLinks(usize),
+    /// It wants to finish its questions, and then stop.
+    Leave(usize),
     /// The server takes it off the list of members.
     Remove(usize),
     /// Everything works again, and it is back on the list.
@@ -326,6 +328,15 @@ impl World {
             }
         }
         Ok(())
+    }
+
+    pub fn is_idle(&self, computer: usize) -> bool {
+        self.computers[computer].node.is_idle()
+    }
+
+    /// How many questions this computer works on.
+    pub fn questions(&self, computer: usize) -> usize {
+        self.computers[computer].node.questions().len()
     }
 
     /// The path of the first running question, seen by its leader.
@@ -573,6 +584,7 @@ impl World {
                     self.later(wait, i, What::Probe);
                 }
             }
+            Trouble::Leave(i) => self.later(0, i, What::Node(Event::Leave)),
             Trouble::Freeze(i) => self.computers[i].frozen = true,
             Trouble::BreakLinks(i) => {
                 self.break_links(i, None, true);

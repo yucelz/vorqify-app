@@ -212,6 +212,75 @@ fn a_removed_member_is_replaced() {
     }
 }
 
+/// Nobody notices when a computer leaves politely.
+#[test]
+fn a_leaving_member_finishes_its_questions() {
+    for part in 1..PARTS {
+        let mut world = World::new(5, PARTS, COPIES, |_| {});
+        for q in 0..3 {
+            world.ask(script(q, 60));
+        }
+        world.run_until(READY + 3 * SECOND);
+        let leaving = world.path(0)[part];
+        now(&mut world, Trouble::Leave(leaving));
+        for q in 0..6 {
+            let start = world.now + SECOND + q * 200 * MS;
+            world.ask(Script {
+                start,
+                ..script(q as usize % COPIES, 60)
+            });
+        }
+        world.run_until(world.now + SECOND / 2);
+        let before = world.questions(leaving);
+        assert!(before > 0);
+        while !world.is_idle(leaving) {
+            assert!(world.questions(leaving) <= before, "it took a new one");
+            assert!(world.now < 60 * SECOND);
+            world.run_until(world.now + 50 * MS);
+        }
+        now(&mut world, Trouble::Kill(leaving));
+        world.run_until(300 * SECOND);
+        for q in 0..9 {
+            world.check_answer(q).unwrap();
+        }
+        let lost = |(_, _, note): &&(u64, usize, Note)| matches!(note, Note::Lost { .. });
+        assert_eq!(world.notes.iter().find(lost), None, "part {part}");
+        world.check_idle().unwrap();
+    }
+}
+
+/// The owner needs the internet: new questions take the other copies.
+#[test]
+fn a_spare_member_helps_only_if_nobody_else_can() {
+    for (spare, alone) in [(false, false), (true, false), (true, true)] {
+        let mut world = World::new(5, PARTS, COPIES, |_| {});
+        world.set_all_delays(20 * MS);
+        world.run_until(READY);
+        let member = 2 * COPIES;
+        if spare {
+            world.inject(member, Event::Spare(true));
+        }
+        if alone {
+            now(&mut world, Trouble::Kill(member + 1));
+            now(&mut world, Trouble::Kill(member + 2));
+        }
+        for q in 0..COPIES as u64 {
+            let start = READY + (q + 1) * SECOND;
+            world.ask(Script {
+                start,
+                ..script(q as usize, 100)
+            });
+        }
+        world.run_until(READY + (COPIES as u64 + 1) * SECOND);
+        let used = world.paths().iter().any(|path| path.contains(&member));
+        assert_eq!(used, !spare || alone);
+        world.run_until_idle(300 * SECOND);
+        for q in 0..COPIES {
+            world.check_answer(q).unwrap();
+        }
+    }
+}
+
 #[test]
 fn a_new_member_helps() {
     check(3, |w| {
@@ -426,12 +495,13 @@ fn random_group(seed: u64) -> (u64, Result<(), String>) {
         // the first part has its own test
         let victim = random.usize(copies..parts * copies);
         let at = READY + random.u64(0..20 * SECOND);
-        let trouble = match random.u8(0..6) {
+        let trouble = match random.u8(0..7) {
             0 => Trouble::Kill(victim),
             1 => Trouble::PowerLoss(victim),
             2 => Trouble::KillEngine(victim),
             3 => Trouble::Freeze(victim),
             4 => Trouble::Remove(victim),
+            5 => Trouble::Leave(victim),
             _ => Trouble::BreakLinks(random.usize(..parts * copies)),
         };
         lost += u64::from(!matches!(trouble, Trouble::BreakLinks(_)));
@@ -445,10 +515,12 @@ fn random_group(seed: u64) -> (u64, Result<(), String>) {
         } else {
             100 * MS
         };
-        world.trouble(
-            at + random.u64(shortest..10 * SECOND),
-            Trouble::Repair(victim),
-        );
+        let repaired = at + random.u64(shortest..10 * SECOND);
+        if matches!(trouble, Trouble::Leave(_)) {
+            // sometimes before its questions are finished
+            world.trouble(random.u64(at..repaired), Trouble::Kill(victim));
+        }
+        world.trouble(repaired, Trouble::Repair(victim));
     }
     world.run_until(READY + 31 * SECOND); // all trouble is over
     world.run_until_idle(400 * SECOND);
