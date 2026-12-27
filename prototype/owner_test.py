@@ -134,6 +134,11 @@ def main(report, model):
     check("the choice is remembered", status("a")["mode"] == "always")
     tell("idle")
     stops("back to Idle, while the owner works", "in_use")
+    (programs.parent / "broken").touch()   # the engine quietly takes the processor
+    tell("always")
+    cluster.wait_until(lambda: status("a")["state"] == "problem", "a problem", 90)
+    check("it says so if the engine does not use the card",
+          "graphics card" in status("a")["message"])
 
 
 def tell(command):

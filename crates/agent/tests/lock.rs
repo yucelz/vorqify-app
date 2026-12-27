@@ -26,8 +26,10 @@ attempt("model", lambda: open(f"{folder}/engine/model").read())
 attempt("home", lambda: open(f"{folder}/home/new", "w").write("x"))
 attempt("card", lambda: open("/dev/null", "w").write("x"))
 attempt("router", lambda: socket.create_connection(("127.0.0.1", port)))
+attempt("thread_name", lambda: open("/proc/self/task/%d/comm" % os.getpid(), "w").write("x"))
 attempt("personal", lambda: open(f"{folder}/personal").read())
 attempt("other_program", lambda: os.listdir(f"/proc/{owner}/cwd"))
+attempt("disturb", lambda: open(f"/proc/{owner}/oom_score_adj", "w"))
 attempt("list", lambda: os.listdir(folder))
 attempt("write", lambda: open(f"{folder}/new", "w"))
 attempt("change_model", lambda: open(f"{folder}/engine/model", "a"))
@@ -81,8 +83,8 @@ fn the_engine_reaches_only_what_it_needs() {
     let ports = [&router, &other].map(|l| l.local_addr().unwrap().port());
 
     let locked = attempts(true, &folder, ports[0], ports[1]);
-    let expected = "model works\nhome works\ncard works\nrouter works\n\
-        personal refused\nother_program refused\nlist refused\nwrite refused\nchange_model refused\n\
+    let expected = "model works\nhome works\ncard works\nrouter works\nthread_name works\n\
+        personal refused\nother_program refused\ndisturb refused\nlist refused\nwrite refused\nchange_model refused\n\
         delete refused\nprogram refused\nconnect refused\nlisten refused\n\
         packet refused\ndesktop refused\n";
     assert_eq!(locked, expected);
