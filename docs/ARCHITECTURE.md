@@ -738,11 +738,13 @@ On 27 December 2026 yucelz ran the [home test](../tests/home/README.md) with an 
 | Phone hotspot | direct | 22 ms | 38.5 | 91.0 |
 
 - **The MacBook took part in every one of these answers.** No other copy of its part was running. In a rehearsal without the MacBook and without the spare copy, no answer came at all.
-- **When the MacBook's Wi-Fi went off during an answer, the answer continued** after a pause of 1.0 s, with the same text. A spare copy on Ubuntu took over.
+- **When the MacBook's Wi-Fi went off during an answer, the answer continued** after a pause of 1.0 s, with the same text. A spare copy on Ubuntu took over. The MacBook then joined the phone hotspot by itself, and the routers found each other again.
 - **The engine runs on an Intel Mac** with Docker, on its processor.
 - **Do not compare the two speeds for one question.** Each is a single answer of 60 tokens, and the round trip was measured once, before it. At 24.2 tokens a second each token took 41 ms, so something other than the 4 ms trip slowed it down. We do not know what. Wi-Fi delay that goes up and down is our guess.
 
-Not covered: we have not confirmed that the hotspot used mobile data and not the home Wi-Fi. Relays, slow uploads, and real GPUs in two homes are also open.
+The hotspot was an iPhone, which shares its mobile data. So that connection crossed the internet, and it was still direct. We did not check this on the phone itself.
+
+Not covered: relays, slow uploads, and real GPUs in two homes.
 
 ### The 80B on three real GPUs
 
