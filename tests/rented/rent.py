@@ -303,9 +303,8 @@ def rent_server(descriptions):
 def rent_cards(count):
     state = load() or sys.exit("Rent the server first")
     server = ours(state).get("server") or sys.exit("The server is gone")
-    ports = (server.get("ports") or {}).get(f"{PORT}/tcp") or [
-        dict(HostPort=p[0]["HostPort"]) for name, p in (server.get("ports") or {}).items()
-        if name.endswith("/tcp") and int(name.split("/")[0]) >= PORT]
+    # Vast.ai chooses the number, and it is the only port of this machine.
+    ports = [to[0] for name, to in (server.get("ports") or {}).items() if name.endswith("/tcp")]
     if not ports:
         raise SystemExit("The server has not started yet")
     site = f"https://{certificates.NAME}:{ports[0]['HostPort']}"
