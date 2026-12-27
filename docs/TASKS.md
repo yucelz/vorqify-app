@@ -2,7 +2,7 @@
 
 Last updated: 27 December 2026. The details of each step are in the [architecture](ARCHITECTURE.md), section 12.
 
-**Now:** yucelz tries the [clickable screens](../prototype/screens/README.md) (A6).
+**Now:** yucelz approved the [clickable screens](../prototype/screens/README.md) (A6).
 
 **Next:** yucelz reads the architecture (A4). After that, coding can start with B1.
 
@@ -13,8 +13,8 @@ Last updated: 27 December 2026. The details of each step are in the [architectur
 | 3 | A2 | Full architecture, with one install through VS Code | A3 | `docs/ARCHITECTURE.md` | Free | Version 1.7 is on `dev` | ✅ Done |
 | 4 | None | **yucelz:** read the architecture, then ask for changes or say "start" | A4 | `docs/ARCHITECTURE.md` | Free | yucelz says "start" | 👤 Waiting for yucelz |
 | 5 | None | Clickable screens with made-up data: side panel, sharing view and tray icon | A5 | `prototype/screens/` | 1 to 2 hours, free | Every screen can be clicked through in a browser | ✅ Done, sixth version after yucelz's comments |
-| 6 | A5 | **yucelz:** try the screens, then ask for changes or approve them | A6 | `prototype/screens/` | About 15 minutes, free | yucelz says the screens are right | 👤 Waiting for yucelz |
-| 7 | A6 | Mock-up of the public dashboard: live GPU power and how it is used, the model being built with its progress and test scores, the roadmap, and a member's own part. A small meter in the VS Code panel | A7 | `prototype/screens/` | 1 to 2 hours, free | yucelz can click through it with made-up data and says it is right. The real one will be in `vorqify-website` | ⛔ Blocked |
+| 6 | A5 | **yucelz:** try the screens, then ask for changes or approve them | A6 | `prototype/screens/` | About 15 minutes, free | yucelz says the screens are right | ✅ Done |
+| 7 | A6 | Mock-up of the public dashboard: live GPU power and how it is used, the model being built with its progress and test scores, the roadmap, and a member's own part. A small meter in the VS Code panel | A7 | `prototype/screens/` | 1 to 2 hours, free | yucelz can click through it with made-up data and says it is right. The real one will be in `vorqify-website` | 🟢 Ready to start |
 | 8 | A4 | Try the current engine with the test router on Ubuntu | B1 | `prototype/` | 1 to 2 hours, free | We know which engine version to use | ⛔ Blocked |
 | 9 | B1 | Try the split engine on GitHub's Windows, without a GPU | B2 | `.github/workflows/` | 1 to 3 hours, inside GitHub's free amount | A tiny model in 8 parts answers on Windows | ⛔ Blocked |
 | 10 | A4 | Check that a program keeps running after VS Code closes | B3 | `prototype/` | About 1 hour, free | It works on Windows and Ubuntu | ⛔ Blocked |
@@ -33,7 +33,7 @@ Last updated: 27 December 2026. The details of each step are in the [architectur
 | 23 | A4, A6 | Code chat in the VS Code extension: ask, see the change, accept or reject | G4 | `extension/` | Not estimated | A question about a real file gives a change that can be accepted | ⛔ Blocked |
 | 24 | G1 | Find a real Windows computer with an NVIDIA card | G2 | A first member, or rented | Free, or a price to approve | We can use one for a few hours | ⛔ Blocked |
 | 25 | B2, E3, G2, G4 | Test everything on that Windows computer | G3 | Real Windows computer | 2 to 4 hours | One install works, and the GPU is freed when a game starts. We know if it can be locked away from personal files | ⛔ Blocked |
-| 26 | A6 | Website with *Register*, *Log in* and the way back to VS Code | W1 | `vorqify-website`, not created yet | Not estimated | A new member registers and returns to VS Code, logged in | ⛔ Blocked |
+| 26 | A4 | Website with *Register*, *Log in* and the way back to VS Code | W1 | `vorqify-website`, not created yet | Not estimated | A new member registers and returns to VS Code, logged in | ⛔ Blocked |
 | 27 | F2, G3, W1 | Connect to the real server | H1 | `vorqify-server`, `crates/agent/` | Not estimated, the server is not started | Members register or log in on the website, return to VS Code, and get work from it | ⛔ Blocked |
 | 28 | None | **yucelz:** have a lawyer write or check the user agreement and the privacy notice | H3 | Outside the project | Price comes from the lawyer | Both texts are ready to accept | 🟢 Ready to start |
 | 29 | H1, H3 | First members | H2 | Members' homes | 2 weeks | About 10 members run it for two weeks | ⛔ Blocked |
