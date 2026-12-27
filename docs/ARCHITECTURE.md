@@ -1,6 +1,6 @@
 # vorqify-app architecture
 
-Version 1.11, 27 December 2026. New in 1.11: connections between computers are encrypted, and each computer has its own key (sections 6.2, 7 and 14). New in 1.10: the router exists in Rust and passed its tests (sections 5, 12 and 14), and the Mac has an Intel processor (sections 2 and 11). New in 1.9: results of losing parts on a real GPU (section 14). New in 1.8: the engine version is chosen, and Windows checks move to step 6 (sections 4, 11, 12 and 14). New in 1.7: the extension's code is in this project, and the website gets its own project (section 12). New in 1.6: two simple sharing choices instead of a power limit and hours, a minimum for sharing, and credits only for work done (section 8.5). New in 1.5: internet addresses are never shown, members and computers have random IDs (section 6.4), and members who do not share have a free daily limit (section 8.1). New in 1.4: members register and log in on the vorqify website, with no invitations (section 8.2). New in 1.3: a plan to lock the sharing program away from personal files (section 6.4). New in 1.2, after yucelz tried the [clickable screens](../prototype/screens/README.md): the extension asks about sharing right after sign-in, the warning before coding is one line, and there is no internet limit (sections 6 and 8). New in 1.1: members install only the VS Code extension. This version is for reading and approval before any app code is written.
+Version 1.12, 27 December 2026. New in 1.12: a model answered across two real computers (section 14). New in 1.11: connections between computers are encrypted, and each computer has its own key (sections 6.2, 7 and 14). New in 1.10: the router exists in Rust and passed its tests (sections 5, 12 and 14), and the Mac has an Intel processor (sections 2 and 11). New in 1.9: results of losing parts on a real GPU (section 14). New in 1.8: the engine version is chosen, and Windows checks move to step 6 (sections 4, 11, 12 and 14). New in 1.7: the extension's code is in this project, and the website gets its own project (section 12). New in 1.6: two simple sharing choices instead of a power limit and hours, a minimum for sharing, and credits only for work done (section 8.5). New in 1.5: internet addresses are never shown, members and computers have random IDs (section 6.4), and members who do not share have a free daily limit (section 8.1). New in 1.4: members register and log in on the vorqify website, with no invitations (section 8.2). New in 1.3: a plan to lock the sharing program away from personal files (section 6.4). New in 1.2, after yucelz tried the [clickable screens](../prototype/screens/README.md): the extension asks about sharing right after sign-in, the warning before coding is one line, and there is no internet limit (sections 6 and 8). New in 1.1: members install only the VS Code extension. This version is for reading and approval before any app code is written.
 
 - **Decided** means yucelz chose it.
 - **Measured** means we tested it ourselves.
@@ -728,7 +728,21 @@ On 27 December 2026 the routers got encrypted connections. All of this was still
 
 **A closed computer now takes about 1.3 s longer to notice, like a frozen one.** Before, the system reported a closed program at once. Encrypted connections do not, and neither does a real computer that loses its power or internet. When the app is closed normally, it says goodbye first.
 
-Not covered: two real computers. The [home test](../tests/home/README.md) is ready for that. We rehearsed it with a Linux container in the place of the MacBook.
+### Two real computers
+
+On 27 December 2026 yucelz ran the [home test](../tests/home/README.md) with an Ubuntu computer and an Intel MacBook. The tiny model had 3 parts, all on processors. The first and last part were on Ubuntu, and the middle part was on the MacBook, in Docker.
+
+| | Connection | Round trip | One question | Six at once, total |
+|---|---|---|---|---|
+| Home Wi-Fi | direct | 4 ms | 24.2 tokens a second | 91.4 |
+| Phone hotspot | direct | 22 ms | 38.5 | 91.0 |
+
+- **The MacBook took part in every one of these answers.** No other copy of its part was running. In a rehearsal without the MacBook and without the spare copy, no answer came at all.
+- **When the MacBook's Wi-Fi went off during an answer, the answer continued** after a pause of 1.0 s, with the same text. A spare copy on Ubuntu took over.
+- **The engine runs on an Intel Mac** with Docker, on its processor.
+- **Do not compare the two speeds for one question.** Each is a single answer of 60 tokens, and the round trip was measured once, before it. At 24.2 tokens a second each token took 41 ms, so something other than the 4 ms trip slowed it down. We do not know what. Wi-Fi delay that goes up and down is our guess.
+
+Not covered: we have not confirmed that the hotspot used mobile data and not the home Wi-Fi. Relays, slow uploads, and real GPUs in two homes are also open.
 
 ### The 80B on three real GPUs
 
@@ -751,7 +765,7 @@ The network wait sets the speed, not the GPUs. More than six questions at once n
 
 ### Not tested yet
 
-Any real home connection or router, more than six questions at once on the 80B, and losing a computer in a split between several real GPUs.
+Connections between two different homes, more than six questions at once on the 80B, and losing a computer in a split between several real GPUs.
 
 ## 15. Validation steps
 

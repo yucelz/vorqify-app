@@ -21,7 +21,7 @@ After that, the Ubuntu computer tells you what to do. Twice you only change the 
 
 If the engine does not run on the MacBook, the test still checks the encrypted connection, at home and on the hotspot. The test itself uses less than 10 MB of phone data. Other programs on the MacBook can use more.
 
-The results are also in `prototype/run/home_test.txt`. To stop early, press Ctrl+C on both computers.
+The results are also in `prototype/run/home_test.txt`. To see which computers answered each question, run `python3 tests/home/paths.py` on Ubuntu. To stop early, press Ctrl+C on both computers.
 
 ## Good to know
 
