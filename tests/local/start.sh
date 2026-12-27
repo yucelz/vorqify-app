@@ -23,6 +23,18 @@ for need in "cc:sudo apt install -y build-essential" "curl:sudo apt install -y c
   fi
 done
 
+# vorqify-server runs in Docker, and reaches this computer through this address
+VORQIFY_ADDRESS=$(ip -4 -o addr show docker0 2>/dev/null | awk '{sub("/.*", "", $4); print $4; exit}' || true)
+export VORQIFY_ADDRESS
+if [ -z "$VORQIFY_ADDRESS" ]; then
+  say "Docker is not running. Start vorqify-server first (step 1), then start this again"
+  exit 1
+fi
+if grep -qs '^ENABLED=yes' /etc/ufw/ufw.conf; then
+  say "This computer's firewall is on. If VS Code says that no computer can answer, run this once:"
+  echo "    sudo ufw allow in proto tcp from 172.16.0.0/12 to $VORQIFY_ADDRESS port 9200"
+fi
+
 # VORQIFY_GPU=0 or 1 before the command chooses by hand
 if [ -z "${VORQIFY_GPU:-}" ]; then
   FREE=$(nvidia-smi --query-gpu=memory.free --format=csv,noheader,nounits 2>/dev/null | head -n 1 || true)

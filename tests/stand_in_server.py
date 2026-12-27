@@ -1,14 +1,15 @@
-"""A stand-in for vorqify-server, for tests on one computer.
+"""A stand-in for the part of vorqify-server that knows the members' computers.
 
-The user talks only to this server. It gives each question to a computer that
-holds the first part. When that computer leaves in the middle of an answer, the
-server gives the question and the answer so far to another one, and the user only
-sees a pause. The wording can change after that point.
+In the tests, the user talks only to this server. For the VS Code extension, the real
+vorqify-server stands in front: it checks who asks and counts the questions. This one
+gives each question to a computer that holds the first part. When that computer leaves
+in the middle of an answer, it gives the question and the answer so far to another one,
+and the user only sees a pause. The wording can change after that point.
 
 It answers like the OpenAI API, always with a stream:
 
     POST /v1/completions        a text to continue, for the tests
-    POST /v1/chat/completions   messages, for the VS Code extension
+    POST /v1/chat/completions   messages, from vorqify-server
     GET  /v1/models             the model's name and how much it can read at once
 """
 import http.client
@@ -25,7 +26,11 @@ GONE = (OSError, http.client.HTTPException, ValueError)
 
 
 class Refused(Exception):
-    """The question is wrong, so another computer would refuse it too."""
+    """There will be no answer. The code tells vorqify-server why."""
+
+    def __init__(self, code, message):
+        super().__init__(message)
+        self.code = code
 
 
 class UserLeft(Exception):
@@ -98,7 +103,7 @@ class Handler(BaseHTTPRequestHandler):
         try:
             self.answer(question)
         except Refused as error:
-            self.say(json.dumps(dict(error=dict(message=str(error)))))
+            self.say(json.dumps(dict(error=dict(code=error.code, message=str(error)))))
         except UserLeft:
             pass
 
@@ -107,7 +112,7 @@ class Handler(BaseHTTPRequestHandler):
         tried, moved = {}, time.monotonic()
         while words < wanted:
             if time.monotonic() - moved > GIVE_UP_AFTER:
-                raise Refused("No computer can answer now.")
+                raise Refused("model_offline", "No computer can answer now.")
             leader = self.server.choose(tried)
             if leader is None:
                 time.sleep(0.1)
@@ -150,7 +155,8 @@ class Handler(BaseHTTPRequestHandler):
                                {"Content-Type": "application/json"})
             answer = connection.getresponse()
             if answer.status in (400, 413, 422):
-                raise Refused(f"The model refused this question: {answer.read()[:300]}")
+                raise Refused("question_refused",
+                              f"The model refused this question: {answer.read()[:300]}")
             if answer.status != 200:
                 raise ValueError(answer.read()[:200])
             for line in answer:
@@ -173,9 +179,9 @@ class Handler(BaseHTTPRequestHandler):
 class StandInServer(ThreadingHTTPServer):
     daemon_threads = True
 
-    def __init__(self, port, leaders, model=None):
+    def __init__(self, port, leaders, model=None, address="127.0.0.1"):
         """`leaders` are (port, status port) of each first part. `model` is shown to users."""
-        super().__init__(("127.0.0.1", port), Handler)
+        super().__init__((address, port), Handler)
         self.leaders = [Leader(*ports) for ports in leaders]
         self.model = model or dict(id="test-model")
         self.moves = 0   # how often a question went to another computer

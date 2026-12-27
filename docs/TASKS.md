@@ -2,7 +2,7 @@
 
 Last updated: 27 December 2026. The details of each step are in the [architecture](ARCHITECTURE.md), section 12.
 
-**Now:** the first test version of the VS Code extension works, also on yucelz's Ubuntu computer: register or log in on the website, ask about a file, accept or reject the change. A small model answers through our router. Sharing is not in it yet.
+**Now:** the first test version of the VS Code extension works, also on yucelz's Ubuntu computer: register or log in on the website, ask about a file, accept or reject the change. Questions now go through vorqify-server, which counts them for a daily limit. A small model answers through our router. Sharing is not in it yet.
 
 **Next:** the agent (E1), which downloads one part, starts the engine and joins a group. B3 is also ready. Windows checks wait until the extension works on Ubuntu.
 
@@ -35,12 +35,14 @@ Last updated: 27 December 2026. The details of each step are in the [architectur
 | 25 | G1 | Try the split engine on GitHub's Windows, without a GPU | B2 | `.github/workflows/` | 1 to 3 hours, inside GitHub's free amount | A tiny model in 8 parts answers on Windows | ⛔ Blocked |
 | 26 | A4, A6 | Code chat in the VS Code extension: ask, see the change, accept or reject | G4 | `extension/` | Free | A question about a real file gives a change that can be accepted | ✅ Done in a test version. A small model on this computer answers |
 | 27 | G4 | **yucelz:** try the extension on the Ubuntu computer: log in, ask, accept a change | G5 | `tests/local/` | About 20 minutes, free | yucelz says it is right, or what to change | ✅ Tried on 27 December: login, questions and an accepted change worked. No comments yet on speed or the screens |
-| 28 | G1 | Find a real Windows computer with an NVIDIA card | G2 | A first member, or rented | Free, or a price to approve | We can use one for a few hours | ⛔ Blocked |
-| 29 | B2, E3, G2, G4 | Test everything on that Windows computer | G3 | Real Windows computer | 2 to 4 hours | One install works, and the GPU is freed when a game starts. We know if it can be locked away from personal files | ⛔ Blocked |
-| 30 | A4 | Website with *Register*, *Log in* and the way back to VS Code | W1 | `vorqify-website`, rows W5, W7 and W8 there | Free | A new member registers and returns to VS Code, logged in | ✅ Done, on your own computer |
-| 31 | E3, F2, G1, G4, W1 | Connect to the real server | H1 | `vorqify-server`, `crates/agent/` | Not estimated, the server is not started | Members register or log in on the website, return to VS Code, and get work from it | ⛔ Blocked |
-| 32 | None | **yucelz:** have a lawyer write or check the user agreement and the privacy notice | H3 | Outside the project | Price comes from the lawyer | Both texts are ready to accept | 🟢 Ready to start |
-| 33 | C3, H1, H3 | First members | H2 | Members' homes | 2 weeks | About 10 members run it for two weeks | ⛔ Blocked |
+| 28 | G5 | Send the extension's questions through vorqify-server, and show the free questions left today. The same task as S13 in `vorqify-server` | G6 | `extension/`, `tests/local/` | Free | A question is answered through the server, and the daily limit stops one too many | ✅ Done, on one computer. 20 a day is an example |
+| 29 | G6 | **yucelz:** try it on the Ubuntu computer | G7 | `tests/local/README.md` | About 10 minutes, free | yucelz says it is right, or what to change | 👤 Waiting for yucelz |
+| 30 | G1 | Find a real Windows computer with an NVIDIA card | G2 | A first member, or rented | Free, or a price to approve | We can use one for a few hours | ⛔ Blocked |
+| 31 | B2, E3, G2, G4 | Test everything on that Windows computer | G3 | Real Windows computer | 2 to 4 hours | One install works, and the GPU is freed when a game starts. We know if it can be locked away from personal files | ⛔ Blocked |
+| 32 | A4 | Website with *Register*, *Log in* and the way back to VS Code | W1 | `vorqify-website`, rows W5, W7 and W8 there | Free | A new member registers and returns to VS Code, logged in | ✅ Done, on your own computer |
+| 33 | E3, F2, G1, G4, W1 | Connect members' computers to the real server. Login and questions already work (G6) | H1 | `vorqify-server` row S9, `crates/agent/` | Not estimated | Members register or log in on the website, return to VS Code, and get work from it | ⛔ Blocked |
+| 34 | None | **yucelz:** have a lawyer write or check the user agreement and the privacy notice | H3 | Outside the project | Price comes from the lawyer | Both texts are ready to accept | 🟢 Ready to start |
+| 35 | C3, H1, H3 | First members | H2 | Members' homes | 2 weeks | About 10 members run it for two weeks | ⛔ Blocked |
 
 ## How to read it
 

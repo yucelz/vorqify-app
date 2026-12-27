@@ -38,6 +38,8 @@ export interface PanelState {
   busy: boolean;
   /** The file that goes with the next question. */
   file: { name: string; lines: string; sent: boolean; blocked: string } | null;
+  /** Free questions left today. Null when we don't know. */
+  left: { questions: number; limit: number; resetsAt: string } | null;
 }
 
 export type ToPanel = { type: 'state'; state: PanelState } | { type: 'draft'; text: string };

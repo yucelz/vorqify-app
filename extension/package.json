@@ -61,13 +61,7 @@
           "type": "string",
           "default": "http://localhost:8080",
           "scope": "application",
-          "description": "vorqify-server, which checks your login. Test version: on this computer."
-        },
-        "vorqify.modelUrl": {
-          "type": "string",
-          "default": "http://127.0.0.1:9200",
-          "scope": "application",
-          "description": "The test model that answers your questions, on this computer. Later, vorqify-server passes them to other members' computers."
+          "description": "vorqify-server, which checks your login and passes your questions on. Test version: on this computer."
         }
       }
     }

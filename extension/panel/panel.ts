@@ -34,7 +34,8 @@ question.placeholder = 'Ask vorqify to write or change code';
 question.setAttribute('aria-label', 'Your question');
 const action = el('div', { class: 'row' });
 const composer = el('div', { class: 'ask' }, chip, question, action);
-document.body.append(tabs, body, notice, composer);
+const limit = el('p', { class: 'limit dim small', role: 'status' });
+document.body.append(tabs, body, notice, limit, composer);
 
 let state: PanelState | undefined;
 
@@ -138,7 +139,10 @@ function main(state: PanelState): Child[] {
   ];
 }
 
-function drawComposer({ file, busy, messages }: PanelState) {
+function drawComposer({ file, busy, messages, left }: PanelState) {
+  const again = left && new Date(left.resetsAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  const count = !left ? '' : left.questions ? `Free today: ${left.questions} of ${left.limit} questions left` : `Free limit used for today. New questions from ${again}.`;
+  if (limit.textContent !== count) limit.textContent = count;
   const name = file && [file.name, file.lines].filter(Boolean).join(', ');
   if (!file) chip.replaceChildren(el('span', { class: 'dim' }, 'No file is open'));
   else if (file.blocked) chip.replaceChildren(el('span', { class: 'dim' }, `${file.name} ${file.blocked}`));
@@ -167,6 +171,7 @@ function draw(next: PanelState) {
   notice.textContent = next.notice;
   notice.hidden = !next.notice;
   composer.hidden = !asking;
+  limit.hidden = !asking || !next.left;
   if (asking) drawComposer(next);
 
   const relevant = ({ view, tab, loggingIn, messages, file }: PanelState) => JSON.stringify([view, tab, loggingIn, messages, messages.length ? 0 : file?.sent]);

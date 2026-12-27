@@ -1,57 +1,51 @@
-/** Asks the model. For now it runs on this computer. Later, vorqify-server answers in the same way. */
+/** Asks the model, through vorqify-server. The server checks our key and counts the question. */
 import type { Prepared } from './question.ts';
+import { getModels, send, ServerError } from './server.ts';
 
-/** The message can be shown to people. */
-export class ModelError extends Error {}
+/** Where to ask, and as whom. */
+export interface Connection {
+  server: string;
+  key: string;
+}
 
 export interface Model {
   name: string;
   context: number;
 }
 
-const NOT_RUNNING = 'The test model isn’t running. In your vorqify-app folder, run: bash tests/local/start.sh';
-
-async function reach(url: string, options: RequestInit): Promise<Response> {
-  try {
-    return await fetch(url, options);
-  } catch (error) {
-    if (options.signal?.aborted) throw error;
-    throw new ModelError(NOT_RUNNING);
-  }
-}
-
-export async function findModel(url: string, signal: AbortSignal): Promise<Model> {
-  const response = await reach(`${url}/v1/models`, { signal });
-  const answer = (await response.json().catch(() => null)) as { data?: { id: string; name?: string; context_window_tokens?: number }[] } | null;
-  const model = answer?.data?.[0];
-  if (!model) throw new ModelError(response.ok ? 'The test model is still loading. Try again in a moment.' : NOT_RUNNING);
+export async function findModel({ server, key }: Connection, signal: AbortSignal): Promise<Model> {
+  const model = (await getModels(server, key, signal)).data[0];
+  if (!model) throw new ServerError('model_offline', 'No computer can answer at the moment. Try again later.');
   return { name: model.name ?? model.id, context: model.context_window_tokens ?? 4096 };
 }
 
 interface Piece {
-  error?: { message?: string } | string;
+  error?: { code: string; message: string };
   choices?: { delta?: { content?: string }; finish_reason?: string | null }[];
 }
 
+const cutOff = () => new ServerError('answer_failed', 'The connection to vorqify ended in the middle of the answer. Try again.');
+
 /** Calls `onText` for every piece. Returns whether the answer is complete, and not cut off by its limit. */
-export async function answer(url: string, question: Prepared, signal: AbortSignal, onText: (text: string) => void): Promise<boolean> {
-  const response = await reach(`${url}/v1/chat/completions`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ messages: question.messages, max_tokens: question.maxTokens, temperature: 0, stream: true }),
-    signal,
-  });
-  if (!response.ok || !response.body) throw new ModelError(`The model could not answer (error ${response.status}). Try again.`);
+export async function answer({ server, key }: Connection, question: Prepared, signal: AbortSignal, onText: (text: string) => void): Promise<boolean> {
+  const body = { messages: question.messages, max_tokens: question.maxTokens, temperature: 0, stream: true };
+  const response = await send(server, '/v1/chat/completions', { key, body, signal });
+  if (!response.body) throw cutOff();
   let complete = false;
-  for await (const data of events(response.body)) {
-    if (data === '[DONE]') return complete;
-    const piece = JSON.parse(data) as Piece;
-    if (piece.error) throw new ModelError((typeof piece.error === 'string' ? piece.error : piece.error.message) || 'The model could not answer. Try again.');
-    const choice = piece.choices?.[0];
-    if (choice?.delta?.content) onText(choice.delta.content);
-    if (choice?.finish_reason) complete = choice.finish_reason === 'stop';
+  try {
+    for await (const data of events(response.body)) {
+      if (data === '[DONE]') return complete;
+      const piece = JSON.parse(data) as Piece;
+      if (piece.error) throw new ServerError(piece.error.code, piece.error.message);
+      const choice = piece.choices?.[0];
+      if (choice?.delta?.content) onText(choice.delta.content);
+      if (choice?.finish_reason) complete = choice.finish_reason === 'stop';
+    }
+  } catch (error) {
+    // A lost connection has its own kind of error.
+    if (signal.aborted || error instanceof ServerError) throw error;
   }
-  throw new ModelError('The connection to the model ended in the middle of the answer. Try again.');
+  throw cutOff();
 }
 
 /** The data of server-sent events. */
