@@ -35,7 +35,9 @@ export class Review implements vscode.Disposable {
 
   async show(change: Change) {
     this.changes.set(change.id, change);
-    const side = (authority: string) => vscode.Uri.from({ scheme: SCHEME, authority, path: change.file.path, query: String(change.id) });
+    // The path of a file that was never saved, such as Untitled-1, has no slash. An address needs one.
+    const path = change.file.path.replace(/^\/*/, '/');
+    const side = (authority: string) => vscode.Uri.from({ scheme: SCHEME, authority, path, query: String(change.id) });
     const name = change.file.path.split('/').pop();
     await vscode.commands.executeCommand('vscode.diff', side('before'), side('after'), `${name}: change from vorqify`, {
       preview: true,
