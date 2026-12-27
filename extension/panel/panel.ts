@@ -110,6 +110,7 @@ const STATES: Record<Exclude<ShownSharing['state'], 'off'>, [title: string, text
 const PAUSES: Record<NonNullable<ShownSharing['pause']>, [title: string, text: string]> = {
   asked: ['Paused', 'You paused sharing. The memory of your card is free.'],
   card_in_use: ['Paused', 'Another program is using the card. Sharing starts again when the card has been free for 5 minutes.'],
+  hot: ['Paused', 'The graphics card is too hot. Sharing starts again when it has cooled down.'],
   battery: ['Paused', 'The laptop is on battery. Sharing starts again when it is plugged in.'],
   in_use: ['Waiting until you are away', 'Sharing starts when you have not used the computer for 5 minutes. Until then, your card is free.'],
   unknown: ['Paused', 'This desktop doesn’t tell vorqify whether you are using the computer. To share, choose Always.'],

@@ -471,9 +471,10 @@ We publish only a small description of the model: which pieces each part needs, 
 **Built so far, on Linux:** *Stop*, *Pause*, both sharing choices, and stopping for other programs on the card and on battery. The code is in `crates/agent/src/owner.rs`.
 
 - **Is somebody there?** The agent asks the desktop twice a second how long nobody has touched keyboard or mouse. This works with GNOME, the normal desktop of Ubuntu. On other desktops it cannot see this, so it shares only with *Always*, and says why.
-- **Is the card needed?** The NVIDIA driver tells every second how much each program uses the card. If others use more than 25% for 2 seconds, the agent leaves the card, and comes back 5 minutes after they have stopped (both numbers are proposed).
+- **Is the card needed?** The NVIDIA driver tells every second how much each program uses the card. If others use more than 25% of its full speed for 2 seconds, the agent leaves the card, and comes back 5 minutes after they have stopped (both numbers are proposed). Programs that only draw the desktop do not count. On yucelz's computer an empty desktop used 35% of the time, but of a card that ran slowly to save power (measured). The log on this computer says which program it was.
 - **While the owner is there,** it still downloads the engine and its part, and runs the short speed test, so that it can start as soon as they leave.
-- **Not built yet:** leaving politely, slowing down when the internet is busy, noticing a hot card, and Windows.
+- **Is the card too hot?** From 85 °C for 10 seconds the agent leaves the card, and comes back when it has cooled down to 70 °C (both numbers are proposed).
+- **Not built yet:** leaving politely, slowing down when the internet is busy, and Windows.
 
 **Still the plan:**
 

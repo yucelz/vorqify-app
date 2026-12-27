@@ -83,6 +83,8 @@ def made_up_card(name, free_mb):
     program.parent.mkdir(parents=True)
     programs = program.parent / "programs"
     programs.touch()
+    (program.parent / "heat").write_text("60")
+    (program.parent / "clock").write_text("1800")
     # The agent starts it inside its own lock, so it can also try to open other files.
     (FOLDER / "personal").write_text("secret")
     program.write_text(f"""#!/bin/sh
@@ -90,6 +92,11 @@ cat {FOLDER}/personal > {program.parent}/personal 2> {program.parent}/refused
 if [ "$1" = pmon ]; then
   echo "# gpu         pid   type     sm    mem    command"
   while cat {programs}; do sleep 1; done
+elif [ "$1" = dmon ]; then
+  echo "# gpu    pwr  gtemp  mtemp   mclk   pclk"
+  while echo "    0     90     $(cat {program.parent}/heat)      -   6000   $(cat {program.parent}/clock)"; do sleep 1; done
+elif [ "$1" = --query-gpu=clocks.max.sm ]; then
+  echo 2100
 else
   echo 'GPU-0, {free_mb}, Made-up card'
 fi
@@ -106,7 +113,7 @@ def share(name, *options, remember=True, card=False, env=None):
             "--server-key", cluster.public_key(cluster.SERVER_KEY),
             "--maker-key", cluster.public_key(FOLDER / "maker-key"),
             "--data", FOLDER / name, "--listen", "127.0.0.1:0",
-            "--events", cluster.EVENTS,
+            "--events", cluster.EVENTS, "--idle-after", "5",
             *([] if card else ["--processor", "yes"]), *(options or ["--mode", "always"])], stdout=log, stderr=log, env=env)
     if remember:
         agents[name] = process
@@ -207,6 +214,7 @@ def test(report, model, small):
     share("c")
     for name in "bc":
         wait_for_computer(name)
+    wait_for_computer("a")   # it may have made room for another program on the card
     parts = {status(name)["model"]["part"] - 1: name for name in "abc"}
     check("three new computers take three different parts", len(parts) == 3)
 
