@@ -80,6 +80,42 @@ def publish(model, name):
         range_server.start(WEB, WEB_PORT, address)
 
 
+def users_of(port):
+    """The programs that listen on this port, or None if there are none. Those of other users are left out."""
+    lines = [line.split() for line in Path("/proc/net/tcp").read_text().splitlines()[1:]]
+    sockets = {f"socket:[{line[9]}]" for line in lines
+               if line[3] == "0A" and int(line[1].split(":")[1], 16) == port}
+    if not sockets:
+        return None
+    found = {}
+    for process in Path("/proc").glob("[0-9]*"):
+        try:
+            if any(os.readlink(file) in sockets for file in (process / "fd").iterdir()):
+                found[int(process.name)] = (process / "cmdline").read_text(errors="replace").split("\0")
+        except OSError:
+            pass  # it has ended, or belongs to another user
+    return found
+
+
+def free_port():
+    """An earlier start.sh ends, also one that was put aside with Ctrl+Z."""
+    found = users_of(WEB_PORT)
+    if found is None:
+        return
+    for number, command in found.items():
+        if any(part.endswith("tests/local/model.py") for part in command[:4]):
+            say("An earlier start.sh is still running. It ends now, and this one takes over")
+            os.kill(number, signal.SIGTERM)
+            os.kill(number, signal.SIGCONT)
+            cluster.wait_until(lambda: not Path(f"/proc/{number}").exists(),
+                               f"the end of the earlier start.sh (process {number})", 45)
+            return
+    names = ", ".join(f"{' '.join(command).strip()} (process {number})"
+                      for number, command in found.items()) or "a program of another user"
+    raise RuntimeError(f"Port {WEB_PORT} is needed here, but this uses it: {names}\n"
+                       f"End that program, and start again. To see it: sudo ss -ltnp 'sport = :{WEB_PORT}'")
+
+
 def ask_server():
     """The key that signs its orders, and which model it has."""
     try:
@@ -180,6 +216,7 @@ def stop():
 
 
 def main(model, name):
+    free_port()
     key, _ = ask_server()
     cluster.plan(model, quiet=True)
     publish(Path(model).resolve(), name)

@@ -117,8 +117,15 @@ const PAUSES: Record<NonNullable<ShownSharing['pause']>, [title: string, text: s
   unknown: ['On, but not sharing', 'This desktop doesn’t tell vorqify whether you are using the computer. To share, choose Always.'],
 };
 
+/** One part alone can't answer. */
+const isAlone = ({ state, model, connected }: ShownSharing) => state === 'ready' && !connected && !!model && model.parts > 1;
+
+const ALONE: [title: string, text: string] = ['Ready, waiting for other computers', 'Your card has its part of the model, but no other computer of the group is connected. Questions come when the other parts are online.'];
+
 /** The color of the dot. The title says the same in words. */
-function light({ state, pause }: ShownSharing): string {
+function light(shown: ShownSharing): string {
+  const { state, pause } = shown;
+  if (isAlone(shown)) return 'blue';
   if (state === 'ready') return 'green';
   if (state === 'problem') return 'red';
   return pause === 'asked' ? 'yellow' : 'blue';
@@ -145,11 +152,11 @@ function sharing(shown: ShownSharing): Child[] {
     return [p('This computer can’t share yet. Sharing needs Linux and an NVIDIA card with its driver. You can still ask for code.')];
   }
   const paused = state === 'paused' && pause ? PAUSES[pause] : null;
-  const [title, text] = questions ? ['Working', 'Helping to answer a question.'] : paused ?? STATES[state];
+  const [title, text] = questions ? ['Working', 'Helping to answer a question.'] : paused ?? (isAlone(shown) ? ALONE : STATES[state]);
   const canChange = state !== 'stopping' && state !== 'starting';
   const facts = [
     model && `Part ${model.part} of ${model.parts} of ${model.name}`,
-    state === 'ready' && `Connected to ${connected} other ${connected === 1 ? 'computer' : 'computers'}`,
+    state === 'ready' && !isAlone(shown) && `Connected to ${connected} other ${connected === 1 ? 'computer' : 'computers'}`,
     locked && 'Your files are locked: the sharing program can’t open them.',
   ];
   const bar = document.createElement('progress');
