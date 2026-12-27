@@ -92,7 +92,18 @@ export class Sharing implements vscode.Disposable {
     if (this.disposed) return;
     this.changed.fire();
     this.watch();
+    await this.finishStop();
     await this.resume();
+  }
+
+  /** The member stopped sharing, but VS Code closed before the program had ended. */
+  private async finishStop() {
+    for (let look = 0; look < 2; look++) {
+      if ((await this.agent.wantedBy()) !== null || !(await this.agent.isRunning())) return;
+      // Another window may start it at this moment.
+      if (!look) await new Promise((done) => setTimeout(done, LOOK_EVERY));
+    }
+    await this.stop();
   }
 
   /** After a restart of the computer, sharing goes on when VS Code opens. After an update, the new program takes over. */

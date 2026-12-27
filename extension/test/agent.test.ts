@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
 import { chmod, mkdtemp, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { createServer, type Server } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -80,5 +81,20 @@ test('every state arrives, and stopping waits for the end', async () => {
   assert.deepEqual(heard, ['{"do":"mode","mode":"always"}\n', '{"do":"stop"}\n']);
   await agent.want(null);
   assert.equal(await agent.wantedBy(), null);
+  await rm(base, { recursive: true });
+});
+
+test('a program that hangs is killed, and no other one', async () => {
+  // It opens the socket, and hears nothing.
+  const { base, agent } = await setUp(`#!${process.execPath}
+if (process.argv[2] === 'share') require('node:net').createServer((socket) => socket.on('error', () => {})).listen('agent.sock');
+`);
+  const other = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 60000)', join(base, 'vorqify-agent-1'), 'share']);
+  await agent.start({ member: 'ada', server: 'http://localhost:8080', serverKey: 's', makerKey: 'm' });
+  assert.equal(await agent.isRunning(), true);
+  await agent.stop(0.2);
+  assert.equal(await agent.isRunning(), false);
+  assert.equal(other.exitCode ?? other.signalCode, null);
+  other.kill();
   await rm(base, { recursive: true });
 });

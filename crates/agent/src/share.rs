@@ -43,6 +43,11 @@ const REPORT_PAUSE: Duration = Duration::from_millis(500);
 const CHECK_AGAIN: Duration = Duration::from_secs(60);
 /// Say goodbye to the server, but do not let the owner wait for it.
 const GOODBYE: Duration = Duration::from_secs(1);
+/// How long the server may take until it has put us on the list of members.
+const LISTED: Duration = Duration::from_secs(45);
+/// After a stop, this program ends at the latest after so long. The engine ends with it,
+/// because its guard notices.
+const END: Duration = Duration::from_secs(12);
 
 pub struct Sharing {
     /// The address of vorqify-server.
@@ -152,7 +157,7 @@ pub async fn run(sharing: Sharing) -> Result<()> {
     }
     let key_file = sharing.key.clone().unwrap_or_else(|| folder.join("key"));
 
-    let (stop, stopped) = watch::channel(false);
+    let (stop, mut stopped) = watch::channel(false);
     let (shown, watching) = watch::channel(Shown {
         version: env!("CARGO_PKG_VERSION"),
         locked: sharing.locked,
@@ -203,8 +208,12 @@ pub async fn run(sharing: Sharing) -> Result<()> {
     };
     tokio::select! {
         () = agent.report(orders_in) => {}
-        () = agent.work(stopped) => {}
+        () = agent.work(stopped.clone()) => {}
         () = agent.show_mode() => {}
+        // Never keep the owner waiting, whatever the reason.
+        () = async { is_true(&mut stopped).await; sleep(END).await } => {
+            eprintln!("Something did not end in time, so everything ends now");
+        }
     }
     agent.show(|s| {
         s.state = State::Off;
@@ -649,7 +658,13 @@ impl Agent {
         let folder = &self.sharing.folder;
         let engine = async {
             // It must be there before the engine asks for it.
-            watched.wait_for(|s| s.list > 0).await?;
+            let listed = timeout(LISTED, watched.wait_for(|s| s.list > 0));
+            tokio::select! {
+                result = listed => {
+                    result.context("vorqify-server does not put this computer in the group")??;
+                }
+                () = is_true(&mut over) => return Ok(()),
+            }
             let mut engine = Engine::start_part(
                 &place.program,
                 &place.file,

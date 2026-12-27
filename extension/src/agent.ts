@@ -11,6 +11,8 @@ import type { AgentState, SharingMode } from './protocol.ts';
 const run = promisify(execFile);
 
 const START_SECONDS = 10;
+/** The program itself gives up after about 13 seconds. */
+const STOP_SECONDS = 16;
 
 /** The name of the NVIDIA card, or null if there is none that we can use. */
 export async function findCard(): Promise<string | null> {
@@ -118,15 +120,33 @@ export class Agent {
     };
   }
 
-  /** Ends when the memory of the card is free. */
-  stop = () =>
+  /** Ends when the memory of the card is free. A program that hangs is killed, and its engine ends with it. */
+  stop = (patience = STOP_SECONDS) =>
     new Promise<void>((done) => {
       const socket = this.connect();
+      const late = setTimeout(() => void this.kill(), patience * 1000);
       socket.on('error', () => {});
-      socket.once('close', () => done());
+      socket.once('close', () => (clearTimeout(late), done()));
       socket.resume();
       socket.write('{"do":"stop"}\n');
     });
+
+  /** Only the program that this extension started, in any version, and no other one of vorqify. */
+  private async kill() {
+    const ours = join(this.folder, 'bin', 'vorqify-agent-');
+    for (const id of await readdir('/proc').catch(() => [])) {
+      if (!/^\d+$/.test(id)) continue;
+      const words = await readFile(`/proc/${id}/cmdline`, 'utf8').then((text) => text.split('\0'), () => []);
+      const at = words.findIndex((word) => word.startsWith(ours));
+      // Scripts, as in our test, have their interpreter in front.
+      if (at < 0 || at > 1 || words[at + 1] !== 'share') continue;
+      try {
+        process.kill(Number(id), 'SIGKILL');
+      } catch {
+        // it has just ended
+      }
+    }
+  }
 
   /** The new state comes to everybody who watches. */
   wish(wish: { do: 'pause' | 'resume' } | { do: 'mode'; mode: SharingMode }) {
