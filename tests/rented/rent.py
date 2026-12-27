@@ -1,0 +1,376 @@
+#!/usr/bin/env python3
+"""Rents the machines for the test with 6 cards on Vast.ai, and deletes them.
+
+    python3 rent.py offers                  the cards we would take now, and the price. Free
+    python3 rent.py server FOLDER           rents the small machine. COSTS MONEY
+    python3 rent.py cards COUNT             rents cards, one first and then the others. COSTS MONEY
+    python3 rent.py list                    our machines, and what is spent
+    python3 rent.py logs NAME [LINES]
+    python3 rent.py watch                   deletes what does not start, and stops at the limit
+    python3 rent.py delete NAME... | all
+
+FOLDER has the descriptions made with describe.sh. `offers` needs no key. The others use a
+Vast.ai key without billing rights: as a network secret for console.vast.ai, or in the
+environment variable VAST_API_KEY. Never write it in a file.
+
+**The limit.** Before it rents, it adds up the most that all machines can cost until they
+delete themselves, with everything already spent. Above LIMIT it refuses. Each machine
+starts a timer before anything else, and deletes itself when the time is over, also when
+nobody is watching. What the timer can't cover is a machine that never starts: `watch`
+deletes those. Keep automatic top-up off, so Vast.ai can never take more than the credit.
+"""
+import base64
+import io
+import json
+import lzma
+import os
+import secrets
+import sys
+import tarfile
+import time
+import urllib.error
+import urllib.request
+from pathlib import Path
+
+import certificates
+
+LIMIT = 7.00             # dollars, for everything together
+CARD_PRICE = 0.30        # an hour, without the disk
+SERVER_PRICE = 0.10
+TRAFFIC_PRICE = 10.0     # for 1 TB
+MOST_CARDS = 6
+CARD_HOURS = 3.0         # then a machine deletes itself
+SERVER_HOURS = 3.25
+STARTING_HOURS = 0.25    # until the timer runs. Counted, although Vast.ai charges less then
+CARD_DISK, SERVER_DISK = 50, 30                     # GB
+CARD_DOWN, SERVER_DOWN, UP = 21, 6, 8               # GB
+COUNTRIES = "BG CZ ES FR DE PL NL RO HU SK GR IT AT SE FI NO GB BE DK PT CH LT LV EE SI HR IE".split()
+MOST_IN_ONE_COUNTRY = 2
+IMAGE = "nvidia/cuda:12.8.2-runtime-ubuntu24.04"
+SERVER_IMAGE = "ubuntu:24.04"        # the same system as the cards, because it builds their program
+RELAY = "https://euc1-1.relay.n0.iroh.link"         # a free public one, for tests
+PORT = 70000             # Vast.ai gives a free port above this, the same inside and outside
+PIECE = 96 * 1024        # Linux allows 128 KB for one variable
+HERE = Path(__file__).resolve().parent
+APP = HERE.parent.parent
+SERVER_CODE = Path(os.environ.get("VORQIFY_SERVER_CODE", APP.parent / "vorqify-server"))
+STATE = Path.home() / ".vorqify-rented.json"        # secret: it can steer the test
+
+# The timer comes first, so that it works even if everything after it fails.
+TIMER = """( sleep $VQ_TIMER; while true; do curl -s -X DELETE \
+-H "Authorization: Bearer $CONTAINER_API_KEY" \
+https://console.vast.ai/api/v0/instances/$CONTAINER_ID/; sleep 20; done ) &
+"""
+UNPACK = """
+export DEBIAN_FRONTEND=noninteractive SKIPPY_ANALYTICS=0
+apt-get update -qq; apt-get install -y -qq curl python3 ca-certificates xz-utils >/dev/null
+mkdir -p /vorqify/files /vorqify/build && cd /vorqify
+python3 -c 'import os,sys,base64; sys.stdout.buffer.write(base64.b64decode("".join(os.environ[f"VQ_FILES_{n}"] for n in range(int(os.environ["VQ_FILES"])))))' | tar xJ
+for n in $(seq 0 $((VQ_FILES - 1))); do unset VQ_FILES_$n; done
+cat /etc/ssl/certs/ca-certificates.crt ca.pem > trust.pem
+export SSL_CERT_FILE=/vorqify/trust.pem VQ_FOLDER=/vorqify
+"""
+CARD = TIMER + UNPACK + """
+apt-get install -y -qq libgomp1 >/dev/null    # the engine needs it, and small systems lack it
+echo "$VQ_ADDRESS vorqify.test" >> /etc/hosts
+python3 -u card.py
+echo "VQ card has ended"; kill %1; VQ_TIMER=5
+""" + TIMER + "wait"
+SERVER = TIMER + UNPACK + """
+export VQ_SITE=https://vorqify.test:$VAST_TCP_PORT_70000
+echo "127.0.0.1 vorqify.test" >> /etc/hosts
+apt-get install -y -qq nginx-light postgresql gcc rustc-1.97 cargo-1.97 >/dev/null && echo "VQ installed"
+service postgresql start
+su postgres -c "psql -qc \\"CREATE USER vorqify PASSWORD 'vorqify'\\" -c 'CREATE DATABASE vorqify OWNER vorqify'"
+export PATH=/usr/lib/rust-1.97/bin:$PATH
+( cd build/vorqify-app && cargo build --release --locked -q -p vorqify-agent ) 2>&1 | tail -5 | sed 's/^/VQ build /'
+( cd build/vorqify-server && cargo build --release --locked -q ) 2>&1 | tail -5 | sed 's/^/VQ build /'
+echo "VQ built"
+python3 -u server.py
+sleep infinity"""
+
+
+# ---- Vast.ai
+
+def call(method, path, body=None, host="console.vast.ai"):
+    headers = {"Content-Type": "application/json"}
+    if host == "console.vast.ai":   # a network secret replaces the zeros on the way
+        headers["Authorization"] = f"Bearer {os.environ.get('VAST_API_KEY', '0' * 64)}"
+    request = urllib.request.Request(
+        f"https://{host}/api/{path}", None if body is None else json.dumps(body).encode(),
+        headers, method=method)
+    try:
+        with urllib.request.urlopen(request, timeout=60) as answer:
+            return json.load(answer)
+    except urllib.error.HTTPError as error:
+        raise SystemExit(f"Vast.ai refuses {method} {path}: {error.code} {error.read()[:400]!r}")
+
+
+def search(**wishes):
+    """Real offers. This needs no key."""
+    query = dict(num_gpus={"eq": 1}, rentable={"eq": True}, verified={"eq": True},
+                 reliability2={"gte": 0.98}, direct_port_count={"gte": 4},
+                 geolocation={"in": COUNTRIES}, inet_down={"gte": 300}, inet_up={"gte": 200},
+                 type="ondemand", limit=300, **wishes)
+    offers = call("POST", "v0/bundles/", query, "cloud.vast.ai")["offers"]
+    return [o for o in offers if max(o["inet_down_cost"], o["inet_up_cost"]) * 1000 <= TRAFFIC_PRICE]
+
+
+def most(offer, disk, hours, down):
+    """What this machine costs if it stays until its timer ends."""
+    an_hour = offer["dph_base"] + disk * offer["storage_cost"] / 730
+    return (an_hour * (hours + STARTING_HOURS)
+            + down * offer["inet_down_cost"] + UP * offer["inet_up_cost"])
+
+
+def card_offers(taken=()):
+    """The cheapest cards: at most two in one country, and never the same machine twice."""
+    found = [o for o in search(gpu_name={"in": ["RTX 3090", "RTX 3090 Ti"]},
+                               disk_space={"gte": CARD_DISK}, cuda_max_good={"gte": 12.8},
+                               gpu_ram={"gte": 24000})
+             if o["dph_base"] <= CARD_PRICE]
+    found.sort(key=lambda o: most(o, CARD_DISK, CARD_HOURS, CARD_DOWN))
+    chosen, places, machines = [], [c for _, c in taken], {m for m, _ in taken}
+    for offer in found:
+        country = offer["geolocation"].split(",")[-1].strip()
+        if offer["machine_id"] in machines or places.count(country) >= MOST_IN_ONE_COUNTRY:
+            continue
+        machines.add(offer["machine_id"])
+        places.append(country)
+        chosen.append(offer)
+    return chosen
+
+
+def server_offers():
+    found = [o for o in search(disk_space={"gte": SERVER_DISK}, cpu_ram={"gte": 7000},
+                               cpu_cores_effective={"gte": 4}) if o["dph_base"] <= SERVER_PRICE]
+    return sorted(found, key=lambda o: most(o, SERVER_DISK, SERVER_HOURS, SERVER_DOWN))
+
+
+# ---- our machines
+
+def load():
+    return json.loads(STATE.read_text()) if STATE.exists() else None
+
+
+def save(state):
+    STATE.touch(mode=0o600)
+    STATE.write_text(json.dumps(state))
+
+
+def credit():
+    return call("GET", "v0/users/current/")["credit"]
+
+
+def ours(state):
+    """Those of this test which still exist, by name."""
+    there = {m["id"]: m for m in call("GET", "v1/instances/")["instances"]}
+    return {name: there[m["id"]] for name, m in state["machines"].items() if m["id"] in there}
+
+
+def check_limit(state, more):
+    """Everything already spent, and the most that running and new machines can still cost."""
+    now = credit()
+    running = ours(state)
+    can_cost = sum(m["most"] for name, m in state["machines"].items() if name in running) + more
+    # The cost of running machines so far is in both numbers, so this is on the safe side.
+    total = state["credit"] - now + can_cost
+    print(f"Spent ${state['credit'] - now:.2f}. With the new machines at most ${total:.2f} of ${LIMIT:.2f}")
+    if total > LIMIT:
+        raise SystemExit("That is over the limit, so nothing is rented")
+    if can_cost > now:
+        raise SystemExit(f"The credit is only ${now:.2f}, so nothing is rented")
+
+
+def variables(files, **values):
+    packed = base64.b64encode(files).decode()
+    pieces = [packed[at:at + PIECE] for at in range(0, len(packed), PIECE)]
+    return dict(values, VQ_FILES=str(len(pieces)),
+                **{f"VQ_FILES_{n}": piece for n, piece in enumerate(pieces)})
+
+
+def pack(files, folders=()):
+    """`files` is name -> text or bytes, `folders` is name -> a folder with code."""
+    out = io.BytesIO()
+    with tarfile.open(fileobj=out, mode="w") as archive:
+        for name, content in files.items():
+            content = content.encode() if isinstance(content, str) else content
+            entry = tarfile.TarInfo(name)
+            entry.size = len(content)
+            entry.mode = 0o644 if name.startswith("files/") else 0o600   # nginx reads these
+            archive.addfile(entry, io.BytesIO(content))
+        for name, folder in folders:
+            archive.add(folder, name)
+    return lzma.compress(out.getvalue(), preset=9 | lzma.PRESET_EXTREME)
+
+
+def rent(state, name, offer, disk, hours, down, script, env, image=IMAGE, ports=()):
+    cost = most(offer, disk, hours, down)
+    check_limit(state, cost)
+    env = dict(env, VQ_TIMER=str(int(hours * 3600)), **{f"-p {port}": "1" for port in ports})
+    answer = call("PUT", f"v0/asks/{offer['id']}/", dict(
+        client_id="me", image=image, env=env, disk=disk, label=f"vorqify-{name}", runtype="args",
+        args=["bash", "-c", script], cancel_unavail=True))
+    if not answer.get("success"):
+        raise SystemExit(f"Vast.ai did not rent it: {answer}")
+    state["machines"][name] = dict(
+        id=answer["new_contract"], most=cost, rented=time.time(), machine=offer["machine_id"],
+        country=offer["geolocation"].split(",")[-1].strip())
+    save(state)
+    print(f"Rented {name}: {offer['gpu_name']} in {offer['geolocation']}, "
+          f"${offer['dph_base']:.3f} an hour, at most ${cost:.2f}", flush=True)
+
+
+def server_files(descriptions, made):
+    files = {"ca.pem": made["ca"], "site.pem": made["site"], "site.key": made["key"],
+             "server.py": (HERE / "server.py").read_text()}
+    for file in descriptions.glob("model-*.json"):
+        files[f"files/{file.name}"] = file.read_bytes()
+    # Only what is needed to build. The documents of vorqify-server hold private plans.
+    code = [(f"build/{project.name}/{part}", project / part)
+            for project, parts in ((APP, ("Cargo.toml", "Cargo.lock", "crates")),
+                                   (SERVER_CODE, ("Cargo.toml", "Cargo.lock", "src", "migrations")))
+            for part in parts]
+    code = [(name.replace(SERVER_CODE.name, "vorqify-server", 1), path) for name, path in code]
+    return pack(files, code)
+
+
+def rent_server(descriptions):
+    if load():
+        raise SystemExit(f"There is a test already. Delete it first, then remove {STATE}")
+    made = certificates.make()
+    maker = (descriptions / "maker.pub").read_text().strip()
+    places = sorted(int(f.stem.split("-")[1]) for f in descriptions.glob("model-*.json"))
+    state = dict(credit=credit(), secret=secrets.token_hex(16), ca=made["ca"], machines={})
+    env = variables(server_files(descriptions, made), VQ_SECRET=state["secret"],
+                    VQ_MAKER_KEY=maker, VQ_CARDS=str(MOST_CARDS), VQ_RELAYS=RELAY,
+                    VQ_PLACES=",".join(map(str, places)))
+    offers = server_offers()
+    if not offers:
+        raise SystemExit("No small machine is cheap enough now")
+    rent(state, "server", offers[0], SERVER_DISK, SERVER_HOURS, SERVER_DOWN, SERVER, env,
+         SERVER_IMAGE, [f"{PORT}:{PORT}"])
+
+
+def rent_cards(count):
+    state = load() or sys.exit("Rent the server first")
+    server = ours(state).get("server") or sys.exit("The server is gone")
+    ports = (server.get("ports") or {}).get(f"{PORT}/tcp") or [
+        dict(HostPort=p[0]["HostPort"]) for name, p in (server.get("ports") or {}).items()
+        if name.endswith("/tcp") and int(name.split("/")[0]) >= PORT]
+    if not ports:
+        raise SystemExit("The server has not started yet")
+    site = f"https://{certificates.NAME}:{ports[0]['HostPort']}"
+    have = sum(name.startswith("card-") for name in state["machines"])
+    if have + count > MOST_CARDS:
+        raise SystemExit(f"At most {MOST_CARDS} cards")
+    taken = [(m["machine"], m["country"]) for m in state["machines"].values()]
+    offers = card_offers(taken)
+    if len(offers) < count:
+        raise SystemExit(f"Only {len(offers)} cards are good and cheap enough now")
+    # All together must stay under the limit, before the first one is rented.
+    check_limit(state, sum(most(o, CARD_DISK, CARD_HOURS, CARD_DOWN) for o in offers[:count]))
+    files = pack({"ca.pem": state["ca"], "card.py": (HERE / "card.py").read_text()})
+    for number, offer in enumerate(offers[:count], have + 1):
+        env = variables(files, VQ_NAME=f"card-{number}", VQ_SITE=site, VQ_SECRET=state["secret"],
+                        VQ_ADDRESS=server["public_ipaddr"].strip())
+        rent(state, f"card-{number}", offer, CARD_DISK, CARD_HOURS, CARD_DOWN, CARD, env)
+
+
+def show():
+    state = load() or sys.exit("No test is running")
+    there = ours(state)
+    for name, m in there.items():
+        print(f"{name:8} {m['id']} {m.get('actual_status')} {m.get('gpu_name')} "
+              f"{m.get('geolocation')} ${m.get('dph_total') or 0:.3f}/h {(m.get('status_msg') or '')[:100]}")
+    print(f"{len(there)} machines. Spent ${state['credit'] - credit():.2f} of ${LIMIT:.2f}")
+    others = [m["id"] for m in call("GET", "v1/instances/")["instances"]
+              if m["id"] not in {t["id"] for t in there.values()}]
+    if others:
+        print("Not from this test:", *others)
+
+
+def logs(name, lines="60"):
+    state = load() or sys.exit("No test is running")
+    url = call("PUT", f"v0/instances/request_logs/{state['machines'][name]['id']}/",
+               dict(tail="4000", filter="VQ")).get("result_url")
+    for _ in range(20):
+        time.sleep(1)
+        try:
+            with urllib.request.urlopen(url, timeout=30) as answer:
+                print("\n".join(answer.read().decode(errors="replace").splitlines()[-int(lines):]))
+                return
+        except urllib.error.HTTPError:
+            pass
+    print("No log yet")
+
+
+def delete(names):
+    state = load() or sys.exit("No test is running")
+    names = list(state["machines"]) if names == ["all"] else names
+    for _ in range(5):
+        there = ours(state)
+        left = [name for name in names if name in there]
+        if not left:
+            print("Deleted:", *names)
+            return
+        for name in left:
+            call("DELETE", f"v0/instances/{there[name]['id']}/", {})
+        time.sleep(5)
+    raise SystemExit(f"STILL THERE: {left}. Delete them on https://cloud.vast.ai/instances/")
+
+
+def watch():
+    """Until no machine is left."""
+    while True:
+        state = load()
+        there = ours(state)
+        spent = state["credit"] - credit()
+        print(time.strftime("%H:%M:%S"), f"{len(there)} machines, ${spent:.2f} spent", flush=True)
+        if not there:
+            return
+        if spent > LIMIT - 0.25:
+            print("Close to the limit, so everything is deleted")
+            delete(["all"])
+        for name, m in there.items():
+            waited = time.time() - state["machines"][name]["rented"]
+            if m.get("actual_status") != "running" and waited > STARTING_HOURS * 3600:
+                print(name, "does not start, so it is deleted")
+                delete([name])
+        time.sleep(60)
+
+
+def offers():
+    cards = card_offers()[:MOST_CARDS]
+    small = server_offers()[:1]
+    total = [0, 0]
+    for offer, disk, hours, down in ([(o, CARD_DISK, CARD_HOURS, CARD_DOWN) for o in cards]
+                                     + [(o, SERVER_DISK, SERVER_HOURS, SERVER_DOWN) for o in small]):
+        cost = most(offer, disk, hours, down)
+        likely = most(offer, disk, 2, down)   # 2.25 hours
+        total = [total[0] + likely, total[1] + cost]
+        print(f"{offer['gpu_name']:12} {offer['geolocation']:20} ${offer['dph_base']:.3f} an hour, "
+              f"likely ${likely:.2f}, at most ${cost:.2f}, "
+              f"{offer['inet_down']:.0f}/{offer['inet_up']:.0f} Mbit/s")
+    print(f"{len(cards)} cards and {len(small)} server: likely ${total[0]:.2f}, "
+          f"at most ${total[1]:.2f}. The limit is ${LIMIT:.2f}")
+
+
+if __name__ == "__main__":
+    match sys.argv[1:]:
+        case ["offers"]:
+            offers()
+        case ["server", folder]:
+            rent_server(Path(folder).resolve())
+        case ["cards", count]:
+            rent_cards(int(count))
+        case ["list"]:
+            show()
+        case ["logs", name, *lines]:
+            logs(name, *lines)
+        case ["watch"]:
+            watch()
+        case ["delete", *names] if names:
+            delete(names)
+        case _:
+            sys.exit(__doc__)
