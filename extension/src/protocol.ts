@@ -111,6 +111,8 @@ export interface PanelState {
   /** What the member's computers have earned. Null when we don't know. */
   earned: Earned | null;
   sharing: ShownSharing;
+  /** The member allows us to improve the model with their questions and code. Null when we don't know. */
+  improveModel: boolean | null;
 }
 
 export type ToPanel = { type: 'state'; state: PanelState } | { type: 'draft'; text: string };
@@ -128,6 +130,7 @@ export type FromPanel =
   | { type: 'pauseSharing'; pause: boolean }
   | { type: 'sharingMode'; mode: SharingMode }
   | { type: 'agreed' }
+  | { type: 'improveModel'; allow: boolean }
   | { type: 'tab'; tab: 'ask' | 'share' }
   | { type: 'ask'; text: string }
   | { type: 'stop' }

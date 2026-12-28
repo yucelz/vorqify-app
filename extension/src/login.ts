@@ -36,8 +36,9 @@ export class Login implements vscode.Disposable {
     this.changed.dispose();
   }
 
-  /** Checks a login that we already have. Without a connection, the last known member stays logged in. */
-  async refresh() {
+  /** Checks a login that we already have. Without a connection, the last known member stays logged in.
+   * `quietly`: nobody asked for it, so a missing connection is not worth a word. */
+  async refresh(quietly = false) {
     const key = await this.secrets.get(KEY);
     if (!key) return this.set({ member: null });
     try {
@@ -48,7 +49,7 @@ export class Login implements vscode.Disposable {
       if (error instanceof server.ServerError && error.code === 'not_logged_in') {
         await this.forget();
         this.set({ member: null, notice: 'You were logged out. Log in again to continue.' });
-      } else {
+      } else if (!quietly) {
         this.set({ member: this.memory.get<server.Member>(MEMBER) ?? null, notice: String((error as Error).message) });
       }
     }
@@ -58,6 +59,21 @@ export class Login implements vscode.Disposable {
   async connection(): Promise<{ server: string; key: string } | null> {
     const key = await this.secrets.get(KEY);
     return key ? { server: setting('serverUrl'), key } : null;
+  }
+
+  /** Whether we may improve the model with this member's questions and code. Returns what went wrong. */
+  async improveModel(allow: boolean): Promise<string> {
+    const connection = await this.connection();
+    if (!connection || !this.member) return '';
+    try {
+      await server.improveModel(connection.server, connection.key, allow);
+    } catch (error) {
+      return `Your choice was not saved. ${(error as Error).message}`;
+    }
+    const member = { ...this.member, improve_model: allow };
+    await this.memory.update(MEMBER, member);
+    this.set({ member });
+    return '';
   }
 
   async open(page: 'register' | 'login') {
