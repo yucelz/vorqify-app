@@ -12,6 +12,7 @@ import { ServerError } from './server.ts';
 export const MOST_TRIES = 5;
 /** A model that repeats itself must be able to say something else. So it is also not reminded of what it said. */
 const TEMPERATURE_AFTER_A_MISS = 1;
+const MOST_MISSES = 2;
 
 export interface Helpers {
   review: Review;
@@ -52,7 +53,8 @@ export class Fix {
   private readonly helpers: Helpers;
   private running: AbortController | null = null;
   private tries = 0;
-  private missed = false;
+  /** Answers in a row that changed nothing. */
+  private missed = 0;
   /** What the model said about repairs that did not help. */
   private readonly said: string[] = [];
   private readonly touched = new Map<string, Touched>();
@@ -246,7 +248,13 @@ export class Fix {
       this.shown.note = this.tries ? '' : 'There is nothing to repair, and no question was used.';
       return;
     }
-    while (this.tries < MOST_TRIES) if (await this.ask(signal)) return;
+    this.missed = 0;
+    while (this.tries < MOST_TRIES) {
+      if (await this.ask(signal)) return;
+      if (this.missed >= MOST_MISSES && this.tries < MOST_TRIES) {
+        return this.end(`The model gave no new repair ${MOST_MISSES} times in a row, so vorqify stopped here and saves your questions. This may be too hard for this model.`);
+      }
+    }
     this.end(`Some tests still fail after ${MOST_TRIES} tries. This may be too hard for this model. You can keep the changes or undo them.`);
   }
 
@@ -281,6 +289,11 @@ export class Fix {
         // The code comes later, as a comparison.
         step.said = text.split(/^(?:```|[*#` ]*File:)/m)[0]!.trim();
         this.helpers.changed();
+      }, () => {
+        const thinking = `Try ${this.tries} of ${MOST_TRIES}: thinking`;
+        if (step.text === thinking) return;
+        step.text = thinking;
+        this.helpers.changed();
       });
     } finally {
       this.helpers.asked();
@@ -289,12 +302,12 @@ export class Fix {
     const after = repair && withChange(repair.file.text, repair.placed);
     step.text = `Try ${this.tries} of ${MOST_TRIES}`;
     if (!repair || after === repair.file.text) {
-      this.missed = true;
+      this.missed++;
       step.state = 'bad';
       step.text += repair ? ': the model gave back the same code' : ': the answer had no code that fits';
       return false;
     }
-    this.missed = false;
+    this.missed = 0;
     this.file = vscode.Uri.file(repair.file.path);
     // Someone may have typed in the meantime.
     const before = textOf(await vscode.workspace.openTextDocument(this.file));

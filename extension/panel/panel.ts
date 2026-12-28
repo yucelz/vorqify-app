@@ -215,7 +215,7 @@ function earned({ earned: work, sharing: { state } }: PanelState): Child {
   return el('div', { class: 'box' },
     el('h3', {}, `Credits: ${amount(work.pay ? work.left : work.credits)}`),
     p(`Your computers worked on ${answers(work.answers)} for other members.`),
-    work.waiting > 0 && p(`${amount(work.waiting)} more are being checked.`),
+    work.waiting > 0 && p(`${amount(work.waiting)} more credits are being checked.`),
     work.refused > 0 && p(`${amount(work.refused)} do not count, because the answers were often different from those of other computers.`, 'dim'),
     work.pay && p('After your free questions of the day, credits pay for more.', 'dim'),
     work.goes_first && p('When it is busy, your questions go first.'),
@@ -288,7 +288,7 @@ function fixing(id: number, { stage, command, folder, problem, unsaved, most, st
 }
 
 function message({ id, question, sent, answer, state, note, model, change, newCode, fix }: ShownMessage): HTMLElement {
-  const status = state === 'waiting' && p(sent ? `Reading ${sent}…` : 'Reading your question…', 'dim');
+  const status = state === 'thinking' ? p('Thinking…', 'dim') : state === 'waiting' && p(sent ? `Reading ${sent}…` : 'Reading your question…', 'dim');
   return el('article', {},
     el('div', { class: 'me' }, question),
     status,
