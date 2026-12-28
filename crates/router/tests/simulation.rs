@@ -301,6 +301,35 @@ fn equal_copies_take_turns() {
     assert!(paths.len() > 5, "{paths:?}");
 }
 
+/// Computers that reach each other only through a relay do not work next to each other.
+#[test]
+fn a_direct_way_is_better_than_a_relay() {
+    let mut world = World::new(5, PARTS, COPIES, |_| {});
+    world.set_all_delays(20 * MS);
+    world.run_until(READY);
+    // Between part 2 and 3, only copies with the same number reach each other directly.
+    let id = |part, copy| MemberId((part * COPIES + copy) as u128 + 1);
+    for copy in 0..COPIES {
+        for (part, other) in [(1, 2), (2, 1)] {
+            let relayed = (0..COPIES).filter(|c| *c != copy).map(|c| id(other, c));
+            world.inject(part * COPIES + copy, Event::Relayed(relayed.collect()));
+        }
+    }
+    world.run_until(world.now + 4 * SECOND); // until everybody has heard of it
+    for q in 0..10 {
+        world.run_until(world.now + SECOND);
+        world.ask(Script {
+            start: world.now,
+            ..script(0, 10)
+        });
+        world.run_until(world.now + 300 * MS);
+        let path = world.path(0);
+        assert_eq!(path[1] % COPIES, path[2] % COPIES, "{path:?}");
+        world.run_until_idle(300 * SECOND);
+        world.check_answer(q).unwrap();
+    }
+}
+
 /// The first part reaches nobody. Another copy of it can go on with the question.
 #[test]
 fn a_leader_that_is_alone_gives_up_soon() {

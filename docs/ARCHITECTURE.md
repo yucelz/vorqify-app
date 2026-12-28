@@ -164,7 +164,7 @@ Our test router was one central program. **The real one has no centre.** Every m
 ### 5.1 One question, step by step
 
 1. vorqify-server chooses a group and sends the question to a computer that holds **part 1**. That router is the *leader* for this question.
-2. The leader chooses the whole path. The routers tell each other twice a second how many questions they have, so full computers are left out. If one is full after all, it refuses, and the computer before it picks another copy. Among paths that are at most 15% slower than the best, the choice looks random, so the work spreads.
+2. The leader chooses the whole path. The routers tell each other twice a second how many questions they have, so full computers are left out. If one is full after all, it refuses, and the computer before it picks another copy. Each trip through a relay counts as 100 ms longer, so direct ways are preferred. Among paths that are at most 15% slower than the best, the choice looks random, so the work spreads.
 3. Each router opens a direct connection to the next one, and the last connects back to the leader.
 4. The question travels through the parts. The last part picks the next word and sends it to the leader.
 5. The leader sends the word to the server, which passes it to the user. Steps 4 and 5 repeat.
@@ -361,7 +361,7 @@ The agent and the engine give up access to everything except their own folder, t
 - iroh first connects through a relay, then tries to find a direct route. Members do not have to change their home router.
 - Its makers say about [9 in 10 situations](https://docs.iroh.computer/concepts/relays) allow a direct connection. A [study of another network](https://arxiv.org/pdf/2604.12484) measured about 70%. We must measure our own members.
 - The free public relays are limited and meant for testing. **The first release needs our own small relay.**
-- Two computers without a direct route are not placed next to each other. The relay helps to connect and is not meant to carry model data all day.
+- Two computers without a direct route work next to each other only if there is no better path. The relay helps to connect and is not meant to carry model data all day.
 - **Built so far:** each pair of computers has one encrypted connection. One of the two must be reachable at a known address, or both use a relay. The server puts the addresses of our relays into the signed list of members (`relays`), and the agent then also learns its own public address there. We do not run a relay yet, so this list is empty, and only computers in one network can meet with *Share my GPU*.
 
 **Internet use for the 80B.** Each token sends about 8 KB to the next computer, or 4 KB when compressed.
@@ -798,7 +798,7 @@ On 27 December 2026 the routers got encrypted connections. All of this was still
   | One strict, which uses a new port for each other side | Through the relay |
   | One that lets no UDP out | Through the relay's HTTPS port |
 
-  When the relay's UDP port was closed, everything went through its HTTPS port, and answers worked. When the relay ended, direct connections stayed. A running answer first paused for 30 seconds, because a computer that was cut off kept its question and took new ones. Now it takes none, and gives a question back after 3 seconds. The pause was 1.4 seconds in the next run. Real home routers can behave differently, and a strict router with a tiny model says nothing about the speed of the 80B through a relay.
+  When the relay's UDP port was closed, everything went through its HTTPS port, and answers worked. When the relay ended, direct connections stayed. A running answer first paused for 30 seconds, because a computer that was cut off kept its question and took new ones. Now it takes none, and gives a question back after 3 seconds. The pause was 5.1 seconds when that computer had the question, and 1.4 when only a later part was cut off. If all copies of a part need the relay, nobody can answer until it is back. Real home routers can behave differently, and a strict router with a tiny model says nothing about the speed of the 80B through a relay.
 - `join_test.py` also passed when the list held no addresses, only a relay (`VORQIFY_RELAY=1`). The relay ran on the same computer. Real home routers, and a relay of our own on the internet, are not tested with the agent yet.
 - **All failure tests with the real engine passed again,** with 24 routers. Each router used about 3% of a processor core and 17 MB of memory.
 
