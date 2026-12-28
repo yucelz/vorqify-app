@@ -27,6 +27,7 @@ pub fn prepare(
 ) -> Result<SplitModel> {
     let mut model = BufReader::new(File::open(file).context("cannot open the model")?);
     let size = model.get_ref().metadata()?.len();
+    let layout = layout(&mut model, size)?;
     let mut parts = Vec::new();
     let mut add = |settings| {
         parts.push(Part {
@@ -36,7 +37,6 @@ pub fn prepare(
         });
     };
     let ranges = if let Some(plan) = plan {
-        let layout = layout(&mut model, size)?;
         let settings = read_plan(plan, size)?;
         let needs: Vec<_> = settings.iter().map(needed_tensors).collect::<Result<_>>()?;
         let ranges = ranges(&layout, &needs)?;
@@ -59,6 +59,7 @@ pub fn prepare(
     }
     Ok(SplitModel {
         name: name.into(),
+        architecture: layout.architecture,
         file: Published { url, size, pieces },
         parts,
         engine,

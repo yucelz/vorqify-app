@@ -7,11 +7,13 @@ use std::ops::Range;
 use anyhow::{Context, Result, bail};
 
 const ALIGNMENT: &[u8] = b"general.alignment";
+const ARCHITECTURE: &[u8] = b"general.architecture";
 const MAX_TEXT: u64 = 64 * 1024 * 1024;
 const TEXT: u32 = 8;
 const LIST: u32 = 9;
 
 pub struct Layout {
+    pub architecture: Option<String>,
     /// The description of the model, before the first tensor.
     pub header: Range<u64>,
     /// Without a gap between them.
@@ -29,11 +31,14 @@ pub fn layout(file: impl Read + Seek, size: u64) -> Result<Layout> {
     }
     let (tensors, settings) = (file.u64()?, file.u64()?);
     let mut alignment = 32;
+    let mut architecture = None;
     for _ in 0..settings {
         let name = file.text()?;
         let kind = file.u32()?;
         if name == ALIGNMENT && kind == 4 {
             alignment = u64::from(file.u32()?);
+        } else if name == ARCHITECTURE && kind == TEXT {
+            architecture = Some(String::from_utf8(file.text()?)?);
         } else {
             file.skip(kind)?;
         }
@@ -58,6 +63,7 @@ pub fn layout(file: impl Read + Seek, size: u64) -> Result<Layout> {
         found.insert(name, data + start..data + end);
     }
     Ok(Layout {
+        architecture,
         header: 0..data,
         tensors: found,
     })

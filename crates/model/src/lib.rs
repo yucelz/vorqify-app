@@ -34,6 +34,10 @@ const MAX_PIECE: u32 = 8 * 1024 * 1024;
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct SplitModel {
     pub name: String,
+    /// The family of the model, like `qwen3` or `muse-glimmer`. vorqify-server uses it to write questions in the right
+    /// format. Older descriptions don't have it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub architecture: Option<String>,
     pub file: Published,
     pub parts: Vec<Part>,
     /// Everybody in a group must run the same engine, so it belongs to the model.
