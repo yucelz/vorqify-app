@@ -807,7 +807,16 @@ On 27 December 2026 the routers got encrypted connections. All of this was still
   - **Two relays work.** Tested later that day on one computer, with two made-up homes that let no UDP out, both relays stopped one after the other: the homes were connected again through the other relay after 2.3 seconds each time. Before, it was 6.5 seconds, because they waited until the silent connection was given up.
   - Without the relay's UDP port, all data took HTTPS, with the same speed.
   - The engine ran on all four cards inside the smaller lock of the security check.
-  - Still open: two real homes with our relay.
+- **The same day, yucelz's two computers used our own relay,** on a rented machine in the UK. The Ubuntu computer was at home, and the MacBook moved from the home Wi-Fi to a phone hotspot (`tests/home`).
+
+  | MacBook | Connection | Round trip | One question | Six questions together |
+  |---|---|---|---|---|
+  | Home Wi-Fi | direct | 6 ms | 38.5 tokens a second | not valid, it left the Wi-Fi during this |
+  | Phone hotspot | through our relay | 155 ms | 7.6 | 41.9 |
+
+  - All answers were complete, also while the MacBook changed its network. It was gone for 7 and 10 seconds.
+  - **On the hotspot there was no direct way this time.** On 27 December, with the free public relays, there was one (22 ms). Our relay does its part: `tests/home/check_relay.sh` shows that it tells a computer its public address. So the phone network is a likely reason. The other one: the MacBook was on the hotspot for less than a minute, and the engine runs there in a container, which does not notice at once that the network has changed. We did not find out which.
+  - Still open: two homes with ordinary home internet, and our relay.
 - `join_test.py` also passed when the list held no addresses, only a relay (`VORQIFY_RELAY=1`). The relay ran on the same computer. Real home routers, and a relay of our own on the internet, are not tested with the agent yet.
 - **All failure tests with the real engine passed again,** with 24 routers. Each router used about 3% of a processor core and 17 MB of memory.
 
