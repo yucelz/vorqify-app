@@ -480,6 +480,7 @@ def test():
 
 
 def set_up():
+    say("site:", SITE)
     start_web()
     end = time.monotonic() + 60
     while True:

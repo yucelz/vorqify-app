@@ -128,9 +128,18 @@ async fn answer_all(
 ) {
     let (mut retry, mut reported) = (FIRST_RETRY, false);
     let mut failing_since = None;
+    let mut group = paths.router.clone();
     loop {
+        // We take no question if we reach nobody for one of the parts.
+        if group.wait_for(|now| now.complete).await.is_err() {
+            return;
+        }
         let started = Instant::now();
-        match fetch(&server, &me).await {
+        let fetched = tokio::select! {
+            fetched = fetch(&server, &me) => fetched,
+            Ok(_) = group.wait_for(|now| !now.complete) => continue,
+        };
+        match fetched {
             Ok(question) => {
                 (retry, reported, failing_since) = (FIRST_RETRY, false, None);
                 if let Some(question) = question {

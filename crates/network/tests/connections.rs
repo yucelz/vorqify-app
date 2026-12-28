@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use tokio::sync::mpsc::{UnboundedReceiver, unbounded_channel};
 use tokio::time::{Instant, sleep, timeout};
-use vorqify_network::{Conditions, Network, Peer, RelayUrl, Relays, Route, SecretKey, Settings};
+use vorqify_network::{Conditions, Network, Peer, Relay, Relays, Route, SecretKey, Settings};
 use vorqify_router::{Control, Event, Frame, LinkId, LinkMessage, MemberId, Open, QuestionId};
 
 const ALICE: MemberId = MemberId(1);
@@ -349,7 +349,7 @@ async fn a_link_to_nobody_closes() {
     }
 }
 
-async fn relay() -> (iroh_relay::server::Server, RelayUrl) {
+async fn relay() -> (iroh_relay::server::Server, Relay) {
     let mut config = iroh_relay::server::ServerConfig::default();
     config.relay = Some(iroh_relay::server::RelayConfig::new(([127, 0, 0, 1], 0)));
     let relay = iroh_relay::server::Server::spawn(config).await.unwrap();
@@ -391,6 +391,27 @@ async fn members_find_each_other_through_a_relay() {
         matches!(bob.next().await, Event::LinkMessage { message, .. } if message == data(0, 1_000_000))
     );
     assert_ne!(alice.net.routes(), [(BOB, Route::None)]);
+}
+
+#[test]
+fn a_relay_can_tell_addresses_on_any_port() {
+    let read = |text: &str| text.parse::<Relay>();
+    let usual = read("https://relay.example.com").unwrap();
+    assert_eq!(usual.udp, None);
+    let other = read("https://relay.example.com:8443?udp=9000").unwrap();
+    assert_eq!(other.udp, Some(9000));
+    assert_eq!(
+        other.url,
+        read("https://relay.example.com:8443/").unwrap().url
+    );
+    for wrong in [
+        "?udp=1",
+        "https://a.example?udp=0",
+        "https://a.example?udp=70000",
+        "https://a.example?tcp=1",
+    ] {
+        assert!(read(wrong).is_err(), "{wrong}");
+    }
 }
 
 #[test]

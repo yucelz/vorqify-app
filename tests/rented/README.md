@@ -53,6 +53,24 @@ The first model is a tiny one, `model-2.json`, signed with the same key. It show
 
 It was done on 28 December 2026 for $3.08. Results: [ARCHITECTURE.md](../../docs/ARCHITECTURE.md), section 14.
 
+## The short test of our own relay
+
+Computers at home find a direct way to each other only with a relay of our own (row D4). This test needs less than an hour, with a tiny model, one small machine and 4 cheap cards in 4 countries. The cards have no open ports, so they are behind a router like a computer at home. It measures:
+
+- Which cards reach each other directly, and how fast an answer is.
+- What happens when the relay ends during an answer.
+- The same when the relay's UDP port is closed. Then all data takes the relay's HTTPS port, as in a network that blocks UDP.
+
+The relay does not use the usual ports 443 and 7842, because Vast.ai gives random ones.
+
+**Rehearsal, free:** `homes.py` makes 6 homes on one Linux computer, each behind its own router. Four are usual ones, one is strict, and one blocks UDP. It needs root, iproute2, iptables, and `iroh-relay` 1.7.0 (`cargo install iroh-relay --version 1.7.0 --features server --locked`).
+
+    python3 rehearse.py small 2 relay
+
+If this computer cannot reach the download server, put the model and the packed engine into `small/files`, and describe them with the address `https://vorqify.test:8443/rehearsal/files`.
+
+**The real test:** the same commands as above, with the word `relay`: `python3 rent.py relay offers`, then `relay server FOLDER`, `relay watch`, `relay cards 4`, `relay logs server` and `relay delete all`. FOLDER needs `model-2.json` of a tiny model. The limit is **$1.50**, and every machine deletes itself after at most 1.25 hours. It needs yucelz's yes to the price, too.
+
 ## What it does not show
 
 Home internet, which is slower than these lines. Windows. Cards with less than 24 GB.

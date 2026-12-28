@@ -15,7 +15,7 @@ use tokio::sync::watch;
 use tokio::time::{MissedTickBehavior, timeout};
 use vorqify_engine::{Engine, Role};
 use vorqify_network::members::{LONGEST, ListedMember, MemberList, seconds};
-use vorqify_network::{Conditions, Network, Peer, PublicKey, RelayUrl, Relays, Route, Settings};
+use vorqify_network::{Conditions, Network, Peer, PublicKey, Relay, Relays, Route, Settings};
 use vorqify_router::{Action, Config, Event, Member, MemberId, Node, QuestionState};
 
 use crate::internet::{self, Internet};
@@ -90,6 +90,8 @@ pub struct Status {
     pub questions: Vec<QuestionState>,
     /// Not even the end of a question is still on its way.
     pub idle: bool,
+    /// We reach a computer for each other part of the model.
+    pub complete: bool,
     /// The owner needs the internet, so the router sends slowly.
     pub slowed: bool,
     pub down: Vec<String>,
@@ -410,6 +412,7 @@ pub async fn run(options: Options, stop: impl Future<Output = ()>) -> Result<()>
             status.send_replace(Status {
                 questions: node.questions(),
                 idle: node.is_idle(),
+                complete: node.is_complete(),
                 slowed,
                 down,
                 routes,
@@ -421,8 +424,12 @@ pub async fn run(options: Options, stop: impl Future<Output = ()>) -> Result<()>
     }
 }
 
-fn read_relays(addresses: &[String]) -> Result<Vec<RelayUrl>> {
-    let read = |address: &String| address.parse().context("a relay's address makes no sense");
+fn read_relays(addresses: &[String]) -> Result<Vec<Relay>> {
+    let read = |address: &String| {
+        address
+            .parse::<Relay>()
+            .context("a relay's address makes no sense")
+    };
     addresses.iter().map(read).collect()
 }
 

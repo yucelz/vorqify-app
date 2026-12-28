@@ -17,6 +17,7 @@ mod wire;
 
 use std::collections::BTreeMap;
 use std::net::SocketAddr;
+use std::str::FromStr;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, RwLock, RwLockReadGuard, RwLockWriteGuard};
 use std::time::{Duration, Instant};
@@ -26,7 +27,7 @@ use iroh::endpoint::{
     Connection, Incoming, PortmapperConfig, QuicTransportConfig, RecvStream, SendStream, presets,
 };
 use iroh::tls::CaTlsConfig;
-use iroh::{Endpoint, EndpointAddr, RelayMode};
+use iroh::{Endpoint, EndpointAddr, RelayConfig, RelayMode, RelayUrl};
 use serde::Serialize;
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 use tokio::time::{sleep, timeout};
@@ -34,7 +35,7 @@ use vorqify_router::{Control, Event, LinkId, LinkMessage, MemberId, Open};
 
 use wire::Pace;
 
-pub use iroh::{PublicKey, RelayUrl, SecretKey};
+pub use iroh::{PublicKey, SecretKey};
 pub use key::load_or_create as load_or_create_key;
 pub use vorqify_messages::{members, orders, questions, signature};
 
@@ -90,7 +91,43 @@ pub enum Relays {
     None,
     /// The free relays and the address book of iroh's makers. For tests only.
     Public,
-    Own(Vec<RelayUrl>),
+    Own(Vec<Relay>),
+}
+
+/// Where a relay is: `https://relay.example.com`, or `https://relay.example.com:8443?udp=9000`
+/// if it tells computers their public address on another UDP port than 7842.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Relay {
+    pub url: RelayUrl,
+    /// `None` means the usual port.
+    pub udp: Option<u16>,
+}
+
+impl FromStr for Relay {
+    type Err = anyhow::Error;
+
+    fn from_str(text: &str) -> Result<Self> {
+        let (url, udp) = match text.split_once('?') {
+            None => (text, None),
+            Some((url, setting)) => {
+                let port = setting.strip_prefix("udp=").and_then(|p| p.parse().ok());
+                let port = port.filter(|p| *p != 0);
+                (url, Some(port.context("after ? comes udp= and a port")?))
+            }
+        };
+        let url = url.parse().context("this is no web address")?;
+        Ok(Self { url, udp })
+    }
+}
+
+impl From<&Relay> for RelayConfig {
+    fn from(relay: &Relay) -> Self {
+        let mut config = Self::from(relay.url.clone());
+        if let (Some(port), Some(quic)) = (relay.udp, &mut config.quic) {
+            quic.port = port;
+        }
+        config
+    }
 }
 
 /// Made-up delay and speed, for tests on one computer.
@@ -220,9 +257,9 @@ impl Network {
         for ip in &peer.addresses {
             address = address.with_ip_addr(*ip);
         }
-        if let Relays::Own(urls) = &self.relays {
-            for url in urls {
-                address = address.with_relay_url(url.clone());
+        if let Relays::Own(relays) = &self.relays {
+            for relay in relays {
+                address = address.with_relay_url(relay.url.clone());
             }
         }
         address
@@ -230,19 +267,19 @@ impl Network {
 
     /// Use these relays from now on. Works only if it started with relays of our own.
     /// Call [`set_peers`](Self::set_peers) after it.
-    pub async fn set_relays(&mut self, new: Vec<RelayUrl>) -> Result<()> {
+    pub async fn set_relays(&mut self, new: Vec<Relay>) -> Result<()> {
         let Relays::Own(old) = &mut self.relays else {
             bail!("this network has no relays of its own");
         };
-        for url in &new {
-            if !old.contains(url) {
-                let config = Arc::new(url.clone().into());
-                self.endpoint.insert_relay(url.clone(), config).await;
+        for relay in &new {
+            if !old.contains(relay) {
+                let config = Arc::new(relay.into());
+                self.endpoint.insert_relay(relay.url.clone(), config).await;
             }
         }
-        for url in &*old {
-            if !new.contains(url) {
-                self.endpoint.remove_relay(url).await;
+        for relay in &*old {
+            if !new.iter().any(|r| r.url == relay.url) {
+                self.endpoint.remove_relay(&relay.url).await;
             }
         }
         *old = new;
@@ -420,8 +457,9 @@ async fn bind(key: SecretKey, listen: Option<SocketAddr>, relays: &Relays) -> Re
             .relay_mode(RelayMode::Disabled)
             .portmapper_config(PortmapperConfig::Disabled),
         Relays::Public => Endpoint::builder(presets::N0),
-        Relays::Own(urls) => {
-            Endpoint::builder(presets::Minimal).relay_mode(RelayMode::custom(urls.iter().cloned()))
+        Relays::Own(relays) => {
+            let relays = relays.iter().map(RelayConfig::from).collect();
+            Endpoint::builder(presets::Minimal).relay_mode(RelayMode::Custom(relays))
         }
     };
     builder = builder

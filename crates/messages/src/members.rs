@@ -37,7 +37,8 @@ pub struct MemberList {
     /// [`Description`](crate::orders::Description). Empty in tests without one.
     #[serde(default)]
     pub model: String,
-    /// The addresses of our relays, like `https://relay.example.com`. Members behind
+    /// The addresses of our relays, like `https://relay.example.com`, or with `?udp=9000`
+    /// if a relay does not use the usual UDP port 7842. Members behind
     /// home routers meet there, and then look for a direct way. Without a relay, one of
     /// two members must be reachable at an address in this list.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]

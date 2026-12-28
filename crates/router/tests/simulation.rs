@@ -281,6 +281,41 @@ fn a_spare_member_helps_only_if_nobody_else_can() {
     }
 }
 
+/// On a quiet network, all copies are about as good, so they take turns.
+#[test]
+fn equal_copies_take_turns() {
+    let mut world = World::new(5, PARTS, COPIES, |_| {});
+    world.set_all_delays(20 * MS);
+    let mut paths = std::collections::BTreeSet::new();
+    for q in 0..10 {
+        world.run_until(world.now.max(READY) + SECOND);
+        world.ask(Script {
+            start: world.now,
+            ..script(0, 10)
+        });
+        world.run_until(world.now + 300 * MS);
+        paths.extend(world.paths());
+        world.run_until_idle(300 * SECOND);
+        world.check_answer(q).unwrap();
+    }
+    assert!(paths.len() > 5, "{paths:?}");
+}
+
+/// The first part reaches nobody. Another copy of it can go on with the question.
+#[test]
+fn a_leader_that_is_alone_gives_up_soon() {
+    let mut world = World::new(5, PARTS, COPIES, |_| {});
+    world.ask(script(0, 60));
+    world.run_until(READY + 3 * SECOND);
+    for other in 1..PARTS * COPIES {
+        now(&mut world, Trouble::PowerLoss(other));
+    }
+    world.run_until(world.now + 2 * SECOND);
+    assert_eq!(*world.outcome(0), Outcome::Running);
+    world.run_until(world.now + 5 * SECOND);
+    assert_eq!(*world.outcome(0), Outcome::Broken);
+}
+
 #[test]
 fn a_new_member_helps() {
     check(3, |w| {
@@ -477,7 +512,10 @@ fn a_gap_restarts_the_step() {
 fn random_group(seed: u64) -> (u64, Result<(), String>) {
     let mut random = fastrand::Rng::with_seed(seed);
     let (parts, copies) = (random.usize(2..=7), random.usize(1..=4));
-    let mut world = World::new(seed, parts, copies, |c| c.max_engine_failures = u32::MAX);
+    let mut world = World::new(seed, parts, copies, |c| {
+        c.max_engine_failures = u32::MAX;
+        c.alone_for = c.search_for; // nobody moves the question to another leader here
+    });
     let questions = random.usize(1..=6);
     let leaders = random.usize(1..=copies);
     for _ in 0..questions {

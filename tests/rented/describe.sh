@@ -3,11 +3,12 @@
 #   bash describe.sh MODEL.gguf URL NAME PARTS CONTEXT EXTRA_MB OUT_FOLDER PLACES...
 # MODEL.gguf is the same file that URL has. Needs SKIPPY (the program for the processor),
 # ENGINES (the folder with the packed engines) and `cargo build --release --workspace --examples`.
+# RELEASE can be another address that has the packed engines.
 set -euo pipefail
 FILE=$(realpath "$1"); URL=$2 NAME=$3 PARTS=$4 CONTEXT=$5 EXTRA=$6 OUT=$7
 shift 7
 VERSION=0.80.18
-RELEASE=https://github.com/Mesh-LLM/skippy/releases/download/v$VERSION
+RELEASE=${RELEASE:-https://github.com/Mesh-LLM/skippy/releases/download/v$VERSION}
 TOOL=$(dirname "$0")/../../target/release/examples/prepare_model
 export SKIPPY_ANALYTICS=0
 mkdir -p "$OUT"

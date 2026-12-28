@@ -14,6 +14,7 @@
 //! ```
 
 use std::collections::BTreeMap;
+use std::hash::{DefaultHasher, Hash, Hasher};
 use std::time::Duration;
 
 use serde::Serialize;
@@ -37,6 +38,9 @@ const REMEMBER_ENDED: Duration = Duration::from_secs(180);
 const LINGER: Duration = Duration::from_secs(2);
 /// The leader's engine wants no more words, but did not say "stop".
 const STOP_TIMEOUT: Duration = Duration::from_secs(30);
+
+/// Paths that take at most this much longer than the best one are as good.
+const AS_GOOD: f64 = 0.15;
 
 /// A connection between two routers for one step of one question.
 /// The node counts up from 0. The caller names links opened by others, and sets
@@ -81,6 +85,9 @@ pub struct Config {
     pub status_every: Duration,
     /// How long to look for a copy when all are gone.
     pub search_for: Duration,
+    /// The same for a leader that reaches nobody at all. It is probably cut off itself,
+    /// and another leader can go on with the question.
+    pub alone_for: Duration,
     /// How long to wait for somebody to replace the member before us.
     pub wait_for_previous: Duration,
     /// The same for the leader, which nobody replaces.
@@ -108,6 +115,7 @@ impl Config {
             ping_timeout: seconds(1),
             status_every: seconds(3),
             search_for: seconds(60),
+            alone_for: seconds(3),
             wait_for_previous: seconds(90),
             wait_for_leader: seconds(5),
             accept_timeout: seconds(5),
@@ -368,6 +376,15 @@ impl Node {
         self.peers.down()
     }
 
+    /// Whether we reach a member for each other part.
+    pub fn is_complete(&self) -> bool {
+        let reached = |part| {
+            let mut ids = self.peers.ids();
+            ids.any(|m| self.peers.part(m) == Some(part) && !self.peers.is_down(m))
+        };
+        (0..=self.last_part).all(|part| part == self.part || reached(part))
+    }
+
     /// How many ms one trip to each other member takes, as far as we know.
     pub fn delays(&self) -> Vec<(MemberId, f32)> {
         self.peers.delays()
@@ -432,6 +449,14 @@ impl Node {
     }
 
     // ---- helpers
+
+    /// We are a leader and reach nobody, and there is another leader.
+    fn is_cut_off(&self) -> bool {
+        let another = |m: &Member| m.part == 0 && m.id != self.config.me;
+        self.is_leader()
+            && self.config.members.iter().any(another)
+            && self.peers.ids().all(|m| self.peers.is_down(m))
+    }
 
     fn act(&mut self, action: Action) {
         self.actions.push(action);
@@ -523,6 +548,7 @@ impl Node {
         if q.finish_at.is_some_and(|at| at <= now)
             || since(q.words_closed_at) > STOP_TIMEOUT
             || since(q.next.broken_since) > self.config.search_for
+            || since(q.next.broken_since) > self.config.alone_for && self.is_cut_off()
         {
             self.end(id, End::Over);
             return;
@@ -1225,7 +1251,15 @@ impl Node {
             input_bytes: input as f64,
             words: self.config.expected_words,
         };
-        path::best(&parts, &|a, b| self.peers.delay(a, b), work).map(|p| p.members)
+        // Each question sees each member a little slower than it is, always the same way.
+        // So the work spreads over all members that are about as good as the best.
+        let slower = |m: MemberId| 1.0 + AS_GOOD * chance(id, m);
+        for c in parts.iter_mut().flatten() {
+            c.busy_ms *= slower(c.member);
+            c.upload_mbps /= slower(c.member);
+        }
+        let delay = |a, b| self.peers.delay(a, b) * slower(b);
+        path::best(&parts, &delay, work).map(|p| p.members)
     }
 
     /// Send what the next member does not have yet.
@@ -1316,4 +1350,11 @@ impl Node {
             how: format!("{how:?}"),
         });
     }
+}
+
+/// A number from 0 to 1 for a question and a member, that looks random.
+fn chance(question: QuestionId, member: MemberId) -> f64 {
+    let mut hasher = DefaultHasher::new();
+    (question, member).hash(&mut hasher);
+    hasher.finish() as f64 / u64::MAX as f64
 }
