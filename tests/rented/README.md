@@ -89,6 +89,8 @@ The commands are the same with the word `muse`. FOLDER needs both descriptions, 
 
 Then `muse server FOLDER`, `muse watch`, `muse cards 1`, `muse cards 2`, `muse logs server 200` and `muse delete all`. It takes about 2 hours. The limit is **$2**, and it needs yucelz's yes to the price, too.
 
+**Done on 28 December 2026 for $0.85.** Results: [ARCHITECTURE.md](../../docs/ARCHITECTURE.md), section 14.
+
 **Rehearsal, free:** `VQ_TRY=2 VQ_THINKING=0,25 VQ_TOKENS=20 VQ_LONG_INPUT=500 VQ_MINUTES=14 python3 rehearse.py small 4 muse`, where model 4 is a Muse that was cut to 6 layers. Its answers make no sense, but every step runs.
 
 ## What it does not show

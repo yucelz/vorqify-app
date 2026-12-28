@@ -1021,6 +1021,36 @@ What went wrong first, and is fixed:
 
 Not covered: home internet, and different card types in one group. How to repeat it: [tests/rented/](../tests/rented/README.md).
 
+### Muse Glimmer 1.5 30B on three rented cards
+
+28 December 2026. Three RTX 3060 cards with 12 GB, in Norway, the Netherlands and Sweden, with one part each and only one copy. Meta's own 4-bit file (15.7 GB), and room for 4 questions of 32,768 tokens. Each card used 8.0 GB. All connections were direct, through open ports.
+
+| Questions at once | Tokens a second, each | Together | First word after, without thinking |
+|---|---|---|---|
+| 1 | 8.4 | | 1.5 s |
+| 4 | 7.0 | 26 | 1.5 to 2.2 s |
+| 1, with 8,000 tokens to read | 7.9 | | 15.2 s |
+
+A tiny model on the same cards wrote 14 tokens a second, so about 70 of the 120 ms for each token are the way between the countries. The cards were busy 13% of the time with one question, and 43% with four.
+
+The small agent and 6 projects in `tests/rented/broken/`, with 2 or 3 mistakes each, 4 projects at once. Every change was accepted:
+
+| Most tokens for thoughts | Repaired | Usual time until the tests pass | Thoughts for a try |
+|---|---|---|---|
+| 0 | 5 of 6 | 101 s | 0 |
+| 2,000 | 6 of 6 | 524 s | 440 to 1,650 |
+| 4,000 | ended early | | 1,900 to 3,950 |
+
+One easy question with thinking: first word after 49 s instead of 1.4 s. Four at once: 60 to 246 s instead of 1.5 to 2.2 s. None of these runs reached the limit of 2,000. Each setting ran only once with 6 projects, so the difference between 5 and 6 repaired projects proves nothing.
+
+What we found:
+
+- **During the run with 4,000 tokens, the card with part 2 (Norway) was lost while 4 answers were running, and nobody could take over.** For 6 minutes the first computer tried again every 2 seconds, and every link closed at once. The answers ended with an error. New questions about 6 minutes later found a path again. We do not know the reason: the log of the engine was not kept, and it was the same machine whose download had stood still. The test now also shows the warnings of the engine. With a second copy of the part, another computer should have gone on.
+- The engine needs a processor with AVX. On an old Core i7 860 it ended without a word. The sharing program now says that the processor is too old.
+- One download stood still at 80% for more than 6 minutes, and went on after a restart. We do not know why. The program now asks again when one piece needs more than 2 minutes, but we have not seen that help in a real case.
+
+Not covered: home internet, a second copy of each part, and long conversations. It cost $0.85.
+
 ### Known weak spots
 
 1. **Long conversations pause longer.** We estimate 13 seconds or more at 8,000 tokens. A second computer that follows along from the start could avoid most of the wait, but doubles the work for that part.

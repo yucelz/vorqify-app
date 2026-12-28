@@ -115,6 +115,22 @@ def card():
         return None
 
 
+def new_warnings(seen):
+    """What the engine complains about. Its log has thousands of other lines."""
+    try:
+        with open(DATA / "engine.log", "rb") as file:
+            size = file.seek(0, 2)
+            file.seek(seen if seen <= size else 0)      # it begins again with each start
+            data = file.read()
+            seen = file.tell()
+    except OSError:
+        return seen
+    for line in data.decode(errors="replace").splitlines():
+        if '"type":"warning"' in line or '"type":"error"' in line or "panicked" in line:
+            say("engine:", line[-350:])
+    return seen
+
+
 def new_events(seen):
     try:
         with open(EVENTS, "rb") as file:
@@ -132,8 +148,9 @@ def main():
     DATA.mkdir(exist_ok=True, mode=0o700)
     key = subprocess.run([AGENT, "key", DATA / "key"], check=True, capture_output=True,
                          text=True).stdout.strip()
-    done, seen, events, shown = 0, 0, [], None
+    done, seen, events, shown, read = 0, 0, [], None, 0
     while True:
+        read = new_warnings(read)
         seen, more = new_events(seen)
         events += more
         now = status()
