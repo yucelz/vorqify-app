@@ -13,6 +13,7 @@ import signal
 import subprocess
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 import certificates
@@ -79,6 +80,10 @@ def main(descriptions, places, relay=False):
                 APP.parent / "vorqify-server/target/release/vorqify-server"),
             VQ_DATABASE=f"postgres://vorqify@127.0.0.1:{DATABASE_PORT}/postgres"))]
     for number in range(1, CARDS + 1):
+        if relay and number == HOMES.index("strict") + 1:
+            # The usual homes come first, so that they have all parts. Without the relay,
+            # the others reach nobody.
+            time.sleep(20)
         machines.append(subprocess.Popen([*before[number - 1], sys.executable, "-u", HERE / "card.py"], env=dict(
             env, VQ_NAME=f"card-{number}", VQ_FOLDER=str(folder / f"card-{number}"),
             VQ_PROCESSOR="1")))

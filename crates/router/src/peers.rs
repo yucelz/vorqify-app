@@ -1,7 +1,7 @@
 //! What a router knows about the other members: who works, how far away they
 //! are, and how busy they are.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::time::Duration;
 
 use crate::node::{Config, Member};
@@ -10,6 +10,9 @@ use crate::{Control, MemberId};
 
 /// Used until a delay was measured.
 const UNKNOWN_DELAY_MS: f64 = 100.0;
+/// Added to each trip that takes the way through a relay. Relays are slow for a lot of
+/// data, and they are for finding each other, so any direct way is better.
+const RELAY_COSTS_MS: f64 = 100.0;
 /// Our own choices count as load until the other side's next report.
 const CHOICE_COUNTS_FOR: Duration = Duration::from_secs(1);
 const MAX_COOLDOWN_DOUBLINGS: u32 = 5;
@@ -24,7 +27,7 @@ struct Peer {
     work_ms: f64,
     /// Measured by us, one trip.
     delay_ms: Option<f64>,
-    /// Measured by them.
+    /// Measured by them, with what a relay costs.
     delays: BTreeMap<MemberId, f64>,
     failures: u32,
     /// Not chosen before this time, unless there is nobody else.
@@ -35,6 +38,8 @@ pub(crate) struct Peers {
     me: MemberId,
     peers: BTreeMap<MemberId, Peer>,
     choices: Vec<(Duration, MemberId)>,
+    /// We reach these only through a relay.
+    relayed: BTreeSet<MemberId>,
     places: u16,
     cooldown: Duration,
     silence: Duration,
@@ -64,6 +69,7 @@ impl Peers {
             me: config.me,
             peers: BTreeMap::new(),
             choices: Vec::new(),
+            relayed: BTreeSet::new(),
             places: config.places,
             cooldown: config.cooldown,
             silence: config.ping_every + config.ping_timeout,
@@ -120,6 +126,23 @@ impl Peers {
     pub fn delays(&self) -> Vec<(MemberId, f32)> {
         let known = |(id, p): (&MemberId, &Peer)| Some((*id, p.delay_ms? as f32));
         self.peers.iter().filter_map(known).collect()
+    }
+
+    pub fn set_relayed(&mut self, members: BTreeSet<MemberId>) {
+        self.relayed = members;
+    }
+
+    /// The time for one trip, and more for one through a relay.
+    fn cost(&self, member: MemberId) -> Option<f64> {
+        let relay = self.relayed.contains(&member);
+        let more = if relay { RELAY_COSTS_MS } else { 0.0 };
+        Some(self.peers.get(&member)?.delay_ms? + more)
+    }
+
+    /// The costs of the trips to all others, for the others.
+    pub fn costs(&self) -> Vec<(MemberId, f32)> {
+        let known = |id: &MemberId| Some((*id, self.cost(*id)? as f32));
+        self.peers.keys().filter_map(known).collect()
     }
 
     /// Learn from a message. Returns true if the member just became usable or
@@ -261,11 +284,11 @@ impl Peers {
             .saturating_add(chosen)
     }
 
-    /// The time for one trip, measured by either side.
+    /// What one trip costs, measured by either side.
     pub fn delay(&self, a: MemberId, b: MemberId) -> f64 {
         let measured = |from: MemberId, to: MemberId| {
             if from == self.me {
-                self.peers.get(&to)?.delay_ms
+                self.cost(to)
             } else {
                 self.peers.get(&from)?.delays.get(&to).copied()
             }

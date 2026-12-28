@@ -1,6 +1,6 @@
 //! Runs one member's router: carries out what [`Node`] decides.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::io::Write;
 use std::net::SocketAddr;
 use std::path::PathBuf;
@@ -306,6 +306,7 @@ pub async fn run(options: Options, stop: impl Future<Output = ()>) -> Result<()>
     look.set_missed_tick_behavior(MissedTickBehavior::Delay);
     let mut leaving = false;
     let mut known_routes = BTreeMap::new();
+    let mut known_relayed = BTreeSet::new();
     let mut clock = tokio::time::interval(TICK);
     clock.set_missed_tick_behavior(MissedTickBehavior::Delay);
     loop {
@@ -353,7 +354,14 @@ pub async fn run(options: Options, stop: impl Future<Output = ()>) -> Result<()>
                     net.set_peers(BTreeMap::new());
                     Event::Members(vec![Member { id: me, part: my_part }])
                 } else {
-                    Event::Tick
+                    let relayed = |(id, route)| (route == Route::Relay).then_some(id);
+                    let now: BTreeSet<_> = net.routes().into_iter().filter_map(relayed).collect();
+                    if now == known_relayed {
+                        Event::Tick
+                    } else {
+                        known_relayed.clone_from(&now);
+                        Event::Relayed(now)
+                    }
                 }
             }
             event = inbox.recv() => event.context("the network stopped")?,

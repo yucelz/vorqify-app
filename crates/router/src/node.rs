@@ -13,7 +13,7 @@
 //!           Reply               Reply
 //! ```
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::time::Duration;
 
@@ -168,6 +168,8 @@ pub enum Event {
     /// The owner needs this computer for something else. We help only if nobody else
     /// can.
     Spare(bool),
+    /// All members that we reach only through a relay.
+    Relayed(BTreeSet<MemberId>),
     /// A new list of members. Our own part never changes.
     Members(Vec<Member>),
 }
@@ -443,6 +445,10 @@ impl Node {
                 self.spare = spare;
                 self.send_status();
             }
+            Event::Relayed(members) => {
+                self.peers.set_relayed(members);
+                self.send_status();
+            }
             Event::Members(members) => self.members_changed(members),
         }
         std::mem::take(&mut self.actions)
@@ -575,7 +581,7 @@ impl Node {
             running: self.places_taken(),
             upload_mbps: self.config.upload_mbps as f32,
             work_ms: self.config.work_ms as f32,
-            delays: self.peers.delays(),
+            delays: self.peers.costs(),
         };
         for to in self.peers.ids().collect::<Vec<_>>() {
             self.act(Action::Control {
