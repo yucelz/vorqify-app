@@ -32,7 +32,11 @@ exec 9<> <(:)
 inside() { "$AGENT" guard "$@" "${CHECK[@]}" 2>&1 <&9 | tail -n 1 || true; }
 RESULT=$(inside)
 echo "$RESULT"
-if [ "$RESULT" = "it works" ]; then exit; fi
+if [ "$RESULT" = "it works" ]; then
+  # If this works too, we can close one more door.
+  echo "Inside a smaller lock, without shared memory: $(inside --shared-memory none)"
+  exit
+fi
 
 echo "To find out why, with one part of the lock open at a time:"
 echo "  all files open:             $(inside --change /)"
