@@ -9,7 +9,7 @@ use anyhow::{Context, Result, anyhow};
 use reqwest::StatusCode;
 use reqwest::header::{CONTENT_RANGE, RANGE};
 use reqwest::redirect::Policy;
-use tokio::time::sleep;
+use tokio::time::{Instant, sleep, timeout_at};
 use vorqify_network::http;
 
 use crate::{Piece, Published, fingerprint};
@@ -21,6 +21,9 @@ const LAST_RETRY: Duration = Duration::from_secs(30);
 const TRIES: u32 = 8;
 /// A server that sends nothing for this long is gone.
 const SILENCE: Duration = Duration::from_secs(30);
+/// A connection that needs longer for one piece is as good as gone, so we ask again. A piece has
+/// at most 8 MB, so this is far slower than any line that is fast enough for sharing.
+const LONGEST_PIECE: Duration = Duration::from_secs(120);
 const MAX_REDIRECTS: usize = 5;
 
 enum Problem {
@@ -163,11 +166,15 @@ async fn fetch(
             break;
         };
         let size = piece.size as usize;
+        let limit = Instant::now() + LONGEST_PIECE;
         while bytes.len() < size {
-            match answer.chunk().await {
-                Ok(Some(more)) => bytes.extend_from_slice(&more),
-                Ok(None) => return Err(Problem::ForNow(anyhow!("the server stopped too early"))),
-                Err(error) => return Err(Problem::ForNow(error.into())),
+            match timeout_at(limit, answer.chunk()).await {
+                Ok(Ok(Some(more))) => bytes.extend_from_slice(&more),
+                Ok(Ok(None)) => {
+                    return Err(Problem::ForNow(anyhow!("the server stopped too early")));
+                }
+                Ok(Err(error)) => return Err(Problem::ForNow(error.into())),
+                Err(_) => return Err(Problem::ForNow(anyhow!("the server is much too slow"))),
             }
         }
         if fingerprint(&bytes[..size]) != piece.sha256 {

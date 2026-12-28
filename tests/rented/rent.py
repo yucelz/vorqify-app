@@ -177,9 +177,7 @@ def use_muse_test():
     LIMIT = 2.00
     MOST_CARDS, CARD_PRICE, MOST_IN_ONE_COUNTRY = 3, 0.25, 1
     CARD_DISK, CARD_DOWN = 25, 10
-    CARD_KINDS = dict(gpu_ram={"gte": 11500}, gpu_name={"in": [
-        "RTX 3060", "RTX 3080 Ti", "RTX 3090", "RTX 4060 Ti", "RTX 4070", "RTX 4070S",
-        "RTX 4070 Ti", "RTX 4070S Ti", "RTX 5060 Ti", "RTX 5070", "RTX 5070 Ti"]})
+    CARD_KINDS = dict(gpu_ram={"gte": 11500}, gpu_name={"in": ["RTX 3060"]})
     STATE = STATE.with_name(".vorqify-rented-muse.json")
 
 
@@ -206,7 +204,9 @@ def search(**wishes):
                  geolocation={"in": COUNTRIES}, inet_down={"gte": 300}, inet_up={"gte": 200},
                  type="ondemand", limit=300, **wishes)
     offers = call("POST", "v0/bundles/", query, "cloud.vast.ai")["offers"]
-    return [o for o in offers if max(o["inet_down_cost"], o["inet_up_cost"]) * 1000 <= TRAFFIC_PRICE]
+    # The engine needs AVX. Vast.ai knows who has it, but does not search for it.
+    return [o for o in offers if o["has_avx"]
+            and max(o["inet_down_cost"], o["inet_up_cost"]) * 1000 <= TRAFFIC_PRICE]
 
 
 def most(offer, disk, hours, down):
@@ -440,9 +440,12 @@ def rent_cards(count):
     server = ours(state).get("server") or sys.exit("The server is gone")
     port = site_port(server) or sys.exit("The server has not started yet")
     site = f"https://{certificates.NAME}:{port}"
-    have = sum(name.startswith("card-") for name in state["machines"])
+    running = ours(state)
+    have = sum(name.startswith("card-") for name in running)
+    last = max([int(name.split("-")[1]) for name in state["machines"] if name != "server"], default=0)
     if have + count > MOST_CARDS:
         raise SystemExit(f"At most {MOST_CARDS} cards")
+    # Also not next to the server: two machines behind one router may not reach each other.
     taken = [(m["machine"], m["country"]) for m in state["machines"].values()]
     offers = card_offers(taken)
     if len(offers) < count:
@@ -450,7 +453,7 @@ def rent_cards(count):
     # All together must stay under the limit, before the first one is rented.
     check_limit(state, sum(most(o, CARD_DISK, CARD_HOURS, CARD_DOWN) for o in offers[:count]))
     files = pack({"ca.pem": state["ca"], "card.py": (HERE / "card.py").read_text()})
-    for number, offer in enumerate(offers[:count], have + 1):
+    for number, offer in enumerate(offers[:count], last + 1):
         env = variables(files, VQ_NAME=f"card-{number}", VQ_SITE=site, VQ_SECRET=state["secret"],
                         VQ_ADDRESS=server["public_ipaddr"].strip())
         rent(state, f"card-{number}", offer, CARD_DISK, CARD_HOURS, CARD_DOWN, CARD, env,

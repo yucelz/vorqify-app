@@ -424,6 +424,13 @@ pub async fn check(program: &Path) -> Result<()> {
     let output = command.stdin(Stdio::null()).output();
     let output = output.await.context("the engine cannot be started")?;
     if !output.status.success() {
+        // The system ends a program that uses commands which the processor does not know.
+        #[cfg(unix)]
+        if std::os::unix::process::ExitStatusExt::signal(&output.status)
+            == Some(rustix::process::Signal::ILL.as_raw())
+        {
+            bail!("the processor of this computer is too old for the engine");
+        }
         let reason = String::from_utf8_lossy(&output.stderr);
         let reason = reason.lines().next().unwrap_or("no reason given");
         bail!("the engine does not work on this computer: {reason}");

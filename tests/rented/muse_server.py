@@ -95,6 +95,7 @@ def repairs(most, minutes):
 
 def test():
     if TRY:
+        wait_for_cards(25)      # they are rented after this machine
         server.try_connections()
         server.next_model(TRY, PLACES)
     wait_for_cards(max(left() - 30, 5))
