@@ -238,6 +238,7 @@ impl<'a> Options<'a> {
             config: read_json(self.need("--config")?)?,
             events: self.take("--events").map(PathBuf::from),
             status: watch::Sender::default(),
+            through: watch::channel(None).1,
             leave: watch::channel(false).1,
             owner_first: false, // it only runs in tests
         };

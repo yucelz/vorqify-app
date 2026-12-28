@@ -330,6 +330,7 @@ pub struct Node {
     engine_ok: bool,
     leaving: bool,
     spare: bool,
+    through: Option<MemberId>,
     questions: BTreeMap<QuestionId, Question>,
     runs: BTreeMap<RunId, QuestionId>,
     links: BTreeMap<LinkId, QuestionId>,
@@ -356,6 +357,7 @@ impl Node {
             engine_ok: false,
             leaving: false,
             spare: false,
+            through: None,
             questions: BTreeMap::new(),
             runs: BTreeMap::new(),
             links: BTreeMap::new(),
@@ -367,6 +369,11 @@ impl Node {
             status_at: Time::ZERO,
             actions: Vec::new(),
         })
+    }
+
+    /// New questions of our engine go through this member, if it can take them.
+    pub fn go_through(&mut self, member: Option<MemberId>) {
+        self.through = member;
     }
 
     pub fn config(&self) -> &Config {
@@ -1238,6 +1245,11 @@ impl Node {
             let mut found = self.peers.candidates(now, part, desperate);
             if part == next {
                 found.retain(|c| !busy(c.member));
+            }
+            if q.path.is_empty()
+                && let Some(wanted) = found.iter().find(|c| Some(c.member) == self.through)
+            {
+                found = vec![*wanted];
             }
             if found.is_empty() && part != next {
                 // It may be back by the time it is needed.

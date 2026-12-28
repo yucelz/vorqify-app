@@ -717,6 +717,7 @@ impl Agent {
         self.show_state(State::Loading, "");
         let ports = Ports::free()?;
         let status = watch::Sender::new(router::Status::default());
+        let through = watch::Sender::new(None);
         let options = Options {
             group: None,
             config: ThisComputer {
@@ -740,6 +741,7 @@ impl Agent {
             },
             events: self.sharing.events.clone(),
             status: status.clone(),
+            through: through.subscribe(),
             leave: self.leave.clone(),
             owner_first: true,
         };
@@ -776,7 +778,8 @@ impl Agent {
                         let (key, leave) = (self.key.clone(), self.leave.clone());
                         self.working.send_modify(|w| w.answers = true);
                         let status = status.subscribe();
-                        questions::serve(server, key, ports.answers, status, leave).await;
+                        let through = through.clone();
+                        questions::serve(server, key, ports.answers, status, through, leave).await;
                         self.working.send_modify(|w| w.answers = false);
                     }
                     std::future::pending().await

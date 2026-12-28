@@ -48,18 +48,26 @@ enum Piece {
 #[derive(Clone)]
 struct Paths {
     router: watch::Receiver<Status>,
+    /// Tells the router which member the next question goes through.
+    through: watch::Sender<Option<String>>,
     starting: Arc<Mutex<()>>,
 }
 
 impl Paths {
     /// Start the work, and send the path to `path` whenever it changes, until the work ends.
-    async fn follow(mut self, path: watch::Sender<Vec<String>>, start: impl FnOnce()) {
+    async fn follow(
+        mut self,
+        path: watch::Sender<Vec<String>>,
+        through: Option<String>,
+        start: impl FnOnce(),
+    ) {
         let number = {
             let _only_one = self.starting.lock().await;
             let numbers = |status: &Status| -> BTreeSet<u64> {
                 status.questions.iter().map(|q| q.request).collect()
             };
             let before = numbers(&self.router.borrow_and_update());
+            self.through.send_replace(through);
             start();
             let new = self.router.wait_for(|now| !numbers(now).is_subset(&before));
             match timeout(APPEARS_WITHIN, new).await {
@@ -102,10 +110,12 @@ pub async fn serve(
     me: SecretKey,
     engine: SocketAddr,
     router: watch::Receiver<Status>,
+    through: watch::Sender<Option<String>>,
     mut leave: watch::Receiver<bool>,
 ) {
     let paths = Paths {
         router,
+        through,
         starting: Arc::default(),
     };
     // Every running answer holds a sender.
@@ -181,7 +191,8 @@ async fn answer(server: Url, me: SecretKey, engine: SocketAddr, paths: Paths, qu
     let path = watch::Sender::new(Vec::new());
     let shown = path.subscribe();
     let mut work = JoinSet::new(); // ends with this function
-    work.spawn(paths.follow(path, || _ = start.send(())));
+    let through = question.through.clone();
+    work.spawn(paths.follow(path, through, || _ = start.send(())));
     work.spawn(async move {
         let _ = started.await;
         let end = ask(engine, &question, &pieces).await;

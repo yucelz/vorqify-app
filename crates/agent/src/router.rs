@@ -32,6 +32,8 @@ pub struct Options {
     pub events: Option<PathBuf>,
     /// Hears the state many times a second.
     pub status: watch::Sender<Status>,
+    /// The member that new questions go through, if it can take them.
+    pub through: watch::Receiver<Option<String>>,
     /// When it becomes true, the router takes no new questions. It goes on until `stop`.
     pub leave: watch::Receiver<bool>,
     /// Slow down when the owner needs the internet.
@@ -168,6 +170,7 @@ pub async fn run(options: Options, stop: impl Future<Output = ()>) -> Result<()>
         config: mine,
         events,
         status,
+        through,
         mut leave,
         owner_first,
     } = options;
@@ -368,6 +371,8 @@ pub async fn run(options: Options, stop: impl Future<Output = ()>) -> Result<()>
         };
         saved.save(&mut event);
         let ticked = matches!(event, Event::Tick);
+        let wanted = through.borrow().as_ref().and_then(|id| id.parse().ok());
+        node.go_through(wanted);
         for action in node.handle(started.elapsed(), event) {
             match action {
                 Action::Control { to, message } => net.control(to, message),

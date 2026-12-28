@@ -45,6 +45,10 @@ pub struct Question {
     pub prompt: String,
     pub max_tokens: u32,
     pub temperature: f32,
+    /// The ID of a computer that should work on it, if possible. The server uses it to
+    /// see whether a computer that nobody needed today really works.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub through: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
