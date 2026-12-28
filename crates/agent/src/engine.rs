@@ -30,6 +30,8 @@ use crate::lock::{self, Allowed};
 pub const PROGRAM: &str = "skippy";
 /// A part of 6 GB from a slow disk takes minutes.
 const LOADING: Duration = Duration::from_secs(600);
+/// How many seconds the other parts may take to read a question. vorqify-server waits as long.
+const READING: &str = "180";
 const STOPPING: Duration = Duration::from_secs(5);
 const LOOK_EVERY: Duration = Duration::from_millis(100);
 const TEST_TIMEOUT: Duration = Duration::from_secs(180);
@@ -325,7 +327,10 @@ fn guarded(
         .env("TMPDIR", &home)
         .env("SKIPPY_LAST_STAGE_DECODE_BATCH", "1")
         .env("RAYON_NUM_THREADS", &threads)
-        .env("OMP_NUM_THREADS", &threads);
+        .env("OMP_NUM_THREADS", &threads)
+        // By default it gives up after 30 seconds, too soon for a long question over a slow
+        // connection. The router notices much earlier when a computer is really gone.
+        .env("SKIPPY_STAGE_REPLY_TIMEOUT_SECS", READING);
     if let Device::Card(name) = device {
         command.env("CUDA_VISIBLE_DEVICES", name);
     }
