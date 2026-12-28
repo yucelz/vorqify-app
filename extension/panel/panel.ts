@@ -187,6 +187,8 @@ function earned({ earned: work, sharing: { state } }: PanelState): Child {
     el('h3', {}, `${work.trial ? 'Trial credits' : 'Credits'}: ${amount(work.pay ? work.left : work.credits)}${work.pay ? ' left' : ''}`),
     p(`Your computers worked on ${answers(work.answers)} for other members.`),
     !!work.own_answers && p(`They also worked on ${answers(work.own_answers)} for yourself. Your own questions earn nothing.`, 'dim'),
+    work.waiting > 0 && p(`${amount(work.waiting)} more wait for a check. Now and then, another member’s computer repeats a small piece of an answer. Credits count once both have often said the same.`, 'dim'),
+    work.refused > 0 && p(`${amount(work.refused)} do not count, because the answers were often different from those of other computers.`, 'dim'),
     work.pay && p('After your free questions of the day, credits pay for more. One credit is about 1,000 tokens, read or written.', 'dim'),
     work.goes_first && p('When it is busy, your questions go first.'),
     work.trial && p(`This is a trial. ${work.pay ? 'The' : 'These credits pay for nothing yet, and the'} rules can still change.`, 'dim small'));
