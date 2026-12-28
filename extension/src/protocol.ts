@@ -115,7 +115,11 @@ export interface Earned {
   credits: number;
   /** What is left of them. */
   left: number;
-  /** Nobody checks the work yet. */
+  /** Earned, but these computers have not passed the checks yet. */
+  waiting: number;
+  /** Not counted, because a computer has failed the checks. */
+  refused: number;
+  /** The rules can still change. */
   trial: boolean;
   /** Whether they pay for questions after the free ones. */
   pay: boolean;
