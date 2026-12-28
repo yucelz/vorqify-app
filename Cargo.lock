@@ -4124,6 +4124,7 @@ dependencies = [
  "serde_json",
  "tar",
  "tokio",
+ "tracing-subscriber",
  "vorqify-engine",
  "vorqify-model",
  "vorqify-network",

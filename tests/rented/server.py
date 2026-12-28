@@ -145,6 +145,12 @@ def make_member():
 
 # ---- the cards
 
+def new_lines(before, now):
+    """Both are the end of the same log."""
+    at = now.rfind(before[-200:]) if before else -1
+    return (now[at + len(before[-200:]):] if at >= 0 else now).splitlines()
+
+
 class Helper(BaseHTTPRequestHandler):
     """What the cards say, and what they should do."""
     protocol_version = "HTTP/1.1"
@@ -163,10 +169,15 @@ class Helper(BaseHTTPRequestHandler):
                     WHERE email = 'shares@vorqify.test' ON CONFLICT DO NOTHING""")
             member = sql(f"SELECT replace(id::text, '-', '') FROM computers "
                          f"WHERE key = '\\x{report['key']}'")
-            card = dict(orders=[dict(number=1, do="start", direct=direct)], events=[], member=member, busy=[])
+            # After an update of this machine, the cards still run the old program.
+            n = report["done"]
+            orders = [dict(number=n + 1, do="stop"), dict(number=n + 2, do="start", direct=direct)]
+            card = dict(orders=orders, events=[], member=member, busy=[], log="")
             say("new card:", name)
         with lock:
             card = cards.setdefault(name, card)
+            for line in new_lines(card["log"], report["log"]):
+                say(name, "log:", line[:900])
             card.update(status=report["status"], log=report["log"], done=report["done"],
                         seen=time.monotonic())
             card["events"] += report["events"]

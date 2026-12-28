@@ -79,12 +79,27 @@ download  Gets one part of a model, or what is missing of it, and checks it.
 key     Shows the public key of this computer. Makes a new secret key in FILE if
         there is none. The secret key must never leave this computer.";
 
+/// For developers: VORQIFY_LOG=iroh::net_report=debug tells more about connections. This
+/// can show internet addresses, so it is off, and nobody should publish the result.
+fn log_more() {
+    if let Ok(filter) = std::env::var("VORQIFY_LOG") {
+        let _ = tracing_subscriber::fmt()
+            .with_env_filter(filter)
+            .with_ansi(false)
+            .with_writer(std::io::stderr)
+            .try_init();
+    }
+}
+
 fn main() -> Result<()> {
     let arguments: Vec<String> = std::env::args().skip(1).collect();
     let words: Vec<&str> = arguments.iter().map(String::as_str).collect();
     let [command, words @ ..] = &words[..] else {
         bail!("{USAGE}")
     };
+    if command != &"guard" && command != &"locked" {
+        log_more();
+    }
     match (*command, words) {
         ("guard", words) => return engine::guard(words),
         ("locked", [guard, words @ ..]) => return engine::locked(guard, words),
