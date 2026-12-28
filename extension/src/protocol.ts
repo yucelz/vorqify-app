@@ -25,6 +25,10 @@ export interface ShownFix {
   folder: string;
   /** Why the command must be changed. */
   problem: string;
+  /** Folders with tests, if there are several. */
+  others: string[];
+  /** This is probably not the folder of a project. */
+  wrongFolder: boolean;
   /** How many files VS Code saves before the tests run. */
   unsaved: number;
   /** How many questions it uses at most. */
@@ -143,7 +147,8 @@ export type FromPanel =
   | { type: 'runTests'; id: number; command: string }
   | { type: 'cancelFix'; id: number }
   | { type: 'undoFix'; id: number }
-  | { type: 'output' };
+  | { type: 'output' }
+  | { type: 'openFolder' };
 
 /** What the member's computers have done. */
 export interface Earned {

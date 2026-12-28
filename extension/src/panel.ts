@@ -140,6 +140,7 @@ export class Panel implements vscode.WebviewViewProvider {
       case 'runTests': await this.chat.runTests(message.id, message.command); break;
       case 'cancelFix': await this.chat.cancelFix(message.id); break;
       case 'undoFix': await this.chat.undoFix(message.id); break;
+      case 'openFolder': await vscode.commands.executeCommand('workbench.action.files.openFolder'); break;
       case 'output': this.chat.showOutput(); break;
     }
     this.draw();

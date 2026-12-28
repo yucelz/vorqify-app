@@ -7,6 +7,8 @@ export interface TestCommand {
   folder: string;
   /** Empty: we don't know it, and the member can type it. */
   command: string;
+  /** Folders below with tests of their own, if there are several and we can't choose. */
+  others?: string[];
 }
 
 const PYTHON_PROJECT = ['pyproject.toml', 'setup.py', 'setup.cfg', 'pytest.ini', 'tox.ini', 'requirements.txt'];
@@ -82,7 +84,38 @@ export function findTests(root: string, from = root): TestCommand {
     const command = nodeCommand(root, folder) || pythonCommand(root, folder);
     if (command) return { folder, command };
   }
-  return { folder: root, command: '' };
+  const below = testsBelow(root);
+  return below.length === 1 ? below[0]! : { folder: root, command: '', others: below.map(({ folder }) => relative(root, folder)) };
+}
+
+const MOST_FOLDERS = 500;
+const DEEPEST = 3;
+
+/** The opened folder may only contain the project. */
+function testsBelow(root: string): TestCommand[] {
+  const found: TestCommand[] = [];
+  let folders = [root];
+  let seen = 0;
+  for (let depth = 0; depth < DEEPEST; depth++) {
+    const next: string[] = [];
+    for (const parent of folders) {
+      let names: string[] = [];
+      try {
+        names = readdirSync(parent, { withFileTypes: true }).filter((entry) => entry.isDirectory() && !/^(\.|node_modules$|venv$|dist$|build$|target$|__pycache__$)/.test(entry.name)).map(({ name }) => name);
+      } catch {
+        // A folder that we may not read.
+      }
+      for (const name of names) {
+        if (++seen > MOST_FOLDERS) return found;
+        const folder = join(parent, name);
+        const command = nodeCommand(root, folder) || pythonCommand(root, folder);
+        if (command) found.push({ folder, command });
+        else next.push(folder);
+      }
+    }
+    folders = next;
+  }
+  return found;
 }
 
 export interface TestRun {
@@ -115,6 +148,7 @@ export function countFailed(output: string): number | null {
 function problemOf(code: number | null, output: string): string {
   if (code === 126 || code === 127 || /is not recognized as an internal or external command/.test(output)) return 'This command, or a program that it needs, was not found. Is everything installed that the project needs?';
   if (/No module named '?pytest'?/.test(output)) return 'pytest is not installed for this Python. Install it, or change the command.';
+  if (/(npm error|npm ERR!)[^\n]*(enoent|package\.json)/i.test(output) && /could not read package\.json/i.test(output)) return 'There is no npm project in this folder.';
   if (/npm error Missing script|npm ERR! Missing script/i.test(output)) return 'This project has no test script.';
   if (/\bno tests ran\b|^Ran 0 tests\b|NO TESTS RAN|No test files found|No tests found/m.test(output) && !countFailed(output)) return 'The command found no tests.';
   return '';
