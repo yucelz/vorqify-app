@@ -7,7 +7,7 @@
 ## Result
 
 - We know no serious open problem. The tools found no known weakness that an attacker could use in what members receive, as far as we can tell.
-- We found five gaps in our own lock around the engine and fixed them. None of them let the engine open personal files. The most important one: a harmful engine could have reached the internet.
+- We found six gaps in our own lock around the engine and fixed them. None of them let the engine open personal files. The most important one: a harmful engine could have reached the internet.
 - Some points stay open. They are at the end, and none of them is hidden from members.
 
 ## What the program can and cannot do on a member's computer
@@ -56,24 +56,23 @@ We wrote a program that behaves like a harmful engine, and ran it inside the loc
 | Connections to virtual machines, and other rare kinds, were open | Refused |
 | The engine got all settings of the environment, where people keep passwords for other services | It gets only what it needs |
 | The engine could ask for the owner's key ring, and make rooms inside the system in which it has more rights | Refused |
+| The engine could read memory that other programs share (`/dev/shm`) | Refused. NVIDIA's library works without it, tried on a GTX 1660 Ti |
 | After a download, the first start of the engine had only the bigger lock of our program | It runs inside the small lock from the first second |
 
-These tries are now part of our tests (`crates/agent/tests/lock.rs`), so the gaps cannot come back unnoticed. `join_test.py` with the real engine passed inside the new lock, on the processor.
+These tries are now part of our tests (`crates/agent/tests/lock.rs`), so the gaps cannot come back unnoticed. `join_test.py` with the real engine passed inside the new lock, on the processor. On a real card (GTX 1660 Ti), `tests/join/card.sh` says that NVIDIA's library works inside it. The engine itself on a card in the new lock is still to be seen (task E4).
 
 **Read in the code, and found right:** downloads need the signature of the maker, orders need the signature of our server, connections to other computers are encrypted and strangers are refused, the secret key is readable only for its owner, answers cannot bring their own HTML, links or images into VS Code, and a change to a file waits for *Accept*. The engine writes no questions into its log.
 
 ## Open points
 
 1. **Members can see parts of the work.** The computer with the first part of the model gets the question in readable form. Computers that work together also see each other's internet address, although vorqify never shows it. So: no passwords or secret code in questions.
-2. **The new lock is not tested on a real NVIDIA card.** `bash tests/join/card.sh` does that in seconds.
-3. **Shared memory.** The engine can read what other programs put into `/dev/shm`. NVIDIA's driver may need that folder. `card.sh` now also tells whether it works without, and then we close it.
-4. **The engine answers on this computer without a password,** on a port that changes with every start. Another program on the same computer could use it to ask the model. It shows no questions of others, and it does not allow websites to read answers. A website with a special trick against browsers (DNS rebinding) could still ask it something.
-5. **One rare kind of local connection** must stay open for NVIDIA's library. The engine could use it to talk to a program that listens in the same way. The desktop does not.
-6. **The engine can wait for connections on a random port.** From outside, a home router normally blocks that.
-7. **The engine is large C++ code** that we did not write, and we did not check it. The lock is there because of that.
-8. **A server that somebody has taken over** could make members' computers ask for a web address in their own network. It would not get the answer.
-9. **Not checked:** Windows, Mac, the website and the server. The small agent that repairs code gets its own check (task H6).
-10. **Later:** an outside company (task H5), and a check of the finished file by virus scanners, when this project is public.
+2. **The engine answers on this computer without a password,** on a port that changes with every start. Another program on the same computer could use it to ask the model. It shows no questions of others, and it does not allow websites to read answers. A website with a special trick against browsers (DNS rebinding) could still ask it something.
+3. **One rare kind of local connection** must stay open for NVIDIA's library. The engine could use it to talk to a program that listens in the same way. The desktop does not.
+4. **The engine can wait for connections on a random port.** From outside, a home router normally blocks that.
+5. **The engine is large C++ code** that we did not write, and we did not check it. The lock is there because of that.
+6. **A server that somebody has taken over** could make members' computers ask for a web address in their own network. It would not get the answer.
+7. **Not checked:** Windows, Mac, the website and the server. The small agent that repairs code gets its own check (task H6).
+8. **Later:** an outside company (task H5), and a check of the finished file by virus scanners, when this project is public.
 
 ## Do it again
 

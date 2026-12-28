@@ -915,7 +915,9 @@ On the processor, the engine started more threads than there were free cores. Th
 
 **With both exceptions, `card.sh` passed on that card** on 27 December 2026: NVIDIA's library starts inside the lock, and can use the memory of the card.
 
-Not covered: the speed of the engine on the card inside the lock, the smaller lock of 28 December on a card, and Windows.
+On 28 December it also passed inside the smaller lock from the security check, without shared memory.
+
+Not covered: the speed of the engine on the card inside the lock, and Windows.
 
 ### Sharing from VS Code
 

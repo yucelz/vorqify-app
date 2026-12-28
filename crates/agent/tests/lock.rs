@@ -41,6 +41,7 @@ attempt("card_socket", lambda: socket.socket(socket.AF_UNIX, socket.SOCK_SEQPACK
 attempt("personal", lambda: open(f"{folder}/personal").read())
 attempt("other_program", lambda: os.listdir(f"/proc/{owner}/cwd"))
 attempt("disturb", lambda: open(f"/proc/{owner}/oom_score_adj", "w"))
+attempt("shared_memory", lambda: os.remove(open(f"/dev/shm/test-{os.getpid()}", "w").name))
 attempt("list", lambda: os.listdir(folder))
 attempt("write", lambda: open(f"{folder}/new", "w"))
 attempt("change_model", lambda: open(f"{folder}/engine/model", "a"))
@@ -108,7 +109,7 @@ fn the_engine_reaches_only_what_it_needs() {
 
     let locked = attempts(true, &folder, ports[0], ports[1]);
     let expected = "model works\nhome works\ncard works\nrouter works\nthread_name works\ncard_socket works\n\
-        personal refused\nother_program refused\ndisturb refused\nlist refused\nwrite refused\nchange_model refused\n\
+        personal refused\nother_program refused\ndisturb refused\nshared_memory refused\nlist refused\nwrite refused\nchange_model refused\n\
         delete refused\nprogram refused\nconnect refused\nlisten refused\n\
         packet refused\ndesktop refused\ndesktop_packet refused\n\
         multipath refused\nsctp refused\nvirtual_machine refused\n";

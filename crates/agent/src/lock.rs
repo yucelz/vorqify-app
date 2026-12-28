@@ -41,9 +41,6 @@ pub struct Allowed {
     /// Any kind of connection. Only for `tests/join/card.sh`, to find out what a new
     /// driver needs.
     pub any_socket: bool,
-    /// Not the memory that programs share. Only for `tests/join/card.sh`, to find out
-    /// whether the driver can do without it.
-    pub no_shared_memory: bool,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -77,7 +74,6 @@ impl Allowed {
                 "--change" => allowed.change.push(value.into()),
                 "--listen" => ports.listen.push(value.parse()?),
                 "--connect" => ports.connect.push(value.parse()?),
-                "--shared-memory" => allowed.no_shared_memory = *value == "none",
                 "--sockets" => allowed.any_socket = *value == "any",
                 _ => break,
             }
@@ -114,9 +110,6 @@ pub fn lock(allowed: &Allowed) -> Result<bool> {
     paths.extend(allowed.read.iter().map(|p| (p.clone(), read)));
     paths.extend(allowed.change.iter().map(|p| (p.clone(), all)));
     paths.extend(devices().into_iter().map(|p| (p, all)));
-    if !allowed.no_shared_memory {
-        paths.push(("/dev/shm".into(), all)); // the driver may share memory between programs
-    }
     // NVIDIA's library gives its threads names here, and does not start without that. The
     // engine may only do it for itself. The agent does not know yet which engine it starts.
     let naming = AccessFs::WriteFile | AccessFs::Truncate;
