@@ -1,5 +1,6 @@
 /** Draws the panel. The extension sends the whole state after every change, and gets back what the member does. */
 import type { FromPanel, PanelState, SharingMode, ShownChange, ShownFix, ShownMessage, ShownSharing, ToPanel } from '../src/protocol.ts';
+import { yourCode } from './code.ts';
 import { markdown } from './markdown.ts';
 
 declare function acquireVsCodeApi(): { postMessage(message: FromPanel): void };
@@ -300,7 +301,7 @@ function message({ id, question, sent, answer, state, note, model, change, newCo
 }
 
 function main(state: PanelState): Child[] {
-  if (state.tab === 'share') return [el('h2', {}, 'Share my GPU'), ...sharing(state.sharing), earned(state)];
+  if (state.tab === 'share') return [el('h2', {}, 'Share my GPU'), ...sharing(state.sharing), earned(state), state.improveModel !== null && yourCode(state.improveModel, send)];
   if (state.messages.length) return state.messages.map(message);
   return [
     el('h2', {}, 'Write code as you always do'),
@@ -346,8 +347,8 @@ function draw(next: PanelState) {
   limit.hidden = !asking || !next.left;
   if (asking) drawComposer(next);
 
-  const relevant = ({ view, tab, loggingIn, messages, file, sharing }: PanelState) =>
-    JSON.stringify([view, tab, loggingIn, messages, messages.length ? 0 : file?.sent, view === 'offer' || tab === 'share' ? sharing : 0]);
+  const relevant = ({ view, tab, loggingIn, messages, file, sharing, improveModel }: PanelState) =>
+    JSON.stringify([view, tab, loggingIn, messages, messages.length ? 0 : file?.sent, view === 'offer' || tab === 'share' ? sharing : 0, improveModel]);
   if (last && relevant(last) === relevant(next)) return;
   const views = { start, browser: () => browser(next.loggingIn), terms, offer: () => offer(next), warning, main: () => main(next) };
   const rows = views[next.view]().filter((child): child is Node | string => !!child);

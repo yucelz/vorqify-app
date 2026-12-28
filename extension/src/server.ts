@@ -6,6 +6,8 @@ export interface Member {
   id: string;
   email: string;
   must_accept_terms: boolean;
+  /** The member allows us to improve the model with their questions and code. Older servers don't say. */
+  improve_model?: boolean;
 }
 
 /** The message can be shown to people. */
@@ -92,6 +94,8 @@ async function ask<T>(server: string, path: string, options: Options): Promise<T
 }
 
 export const getMember = (server: string, key: string) => ask<Member>(server, '/v1/vscode/me', { key });
+
+export const improveModel = (server: string, key: string, allow: boolean) => ask<null>(server, '/v1/vscode/improve-model', { key, body: { allow } });
 
 export const getKey = async (server: string, code: string, verifier: string, name: string) =>
   (await ask<{ key: string }>(server, '/v1/vscode/key', { body: { code, verifier, name } })).key;

@@ -69,7 +69,7 @@ export class Panel implements vscode.WebviewViewProvider {
     return {
       view, tab: this.tab, email: member?.email ?? '', notice: this.problem || notice, loggingIn: working,
       messages: member ? this.chat.messages : [], busy: this.chat.busy, file: this.chat.file, left: this.chat.left, earned: this.chat.earned,
-      sharing: this.sharing.shown,
+      sharing: this.sharing.shown, improveModel: member?.improve_model ?? null,
     };
   }
 
@@ -116,10 +116,13 @@ export class Panel implements vscode.WebviewViewProvider {
       case 'stopSharing': void this.sharing.stop(); break;
       case 'pauseSharing': this.sharing.pause(message.pause); break;
       case 'sharingMode': this.sharing.setMode(message.mode); break;
+      case 'improveModel': this.problem = await this.login.improveModel(message.allow); break;
       case 'agreed': await this.remember('agreed'); break;
       case 'tab':
         this.tab = message.tab;
         if (message.tab === 'share') void this.chat.count();
+        // Another VS Code of this member may have changed the choice.
+        if (message.tab === 'share') void this.login.refresh(true);
         break;
       case 'ask': {
         if (this.state.view !== 'main') break;
