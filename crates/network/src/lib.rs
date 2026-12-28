@@ -25,6 +25,7 @@ use anyhow::{Context, Result, bail};
 use iroh::endpoint::{
     Connection, Incoming, PortmapperConfig, QuicTransportConfig, RecvStream, SendStream, presets,
 };
+use iroh::tls::CaTlsConfig;
 use iroh::{Endpoint, EndpointAddr, RelayMode};
 use serde::Serialize;
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
@@ -424,6 +425,8 @@ async fn bind(key: SecretKey, listen: Option<SocketAddr>, relays: &Relays) -> Re
         }
     };
     builder = builder
+        // The same as for our own requests to web servers.
+        .ca_tls_config(CaTlsConfig::system())
         .secret_key(key)
         .alpns(vec![PROTOCOL.to_vec()])
         .transport_config(transport);

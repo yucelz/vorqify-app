@@ -1,7 +1,8 @@
 """New computers join a running group with one command, crash, come back and leave.
 
     python3 join_test.py MODEL.gguf [SPEED_TEST_MODEL.gguf]
-    VORQIFY_RELAY=1 python3 join_test.py MODEL.gguf   they meet at a relay
+    VORQIFY_RELAY=1 python3 join_test.py MODEL.gguf   they meet at a relay. It can also
+                                   be the address of one that already runs
     python3 join_test.py ports     only checks that no other program uses its ports
 
 Each new computer is the real agent (`vorqify-agent share`) with a folder of its own.
@@ -188,7 +189,9 @@ def test(report, model, small):
     cluster.member_server_options += [
         "--model", str(WEB / "model.json"), web("model.json"),
         "--speed-test", str(WEB / "speed.json"), web("speed.json")]
-    if os.environ.get("VORQIFY_RELAY"):
+    if "://" in (relay := os.environ.get("VORQIFY_RELAY", "")):
+        cluster.member_server_options += ["--relay", relay]
+    elif relay:
         relay = Path(cluster.AGENT).parent / "examples" / "relay"
         agents["relay"] = subprocess.Popen([relay, f"127.0.0.1:{RELAY_PORT}"])
         cluster.member_server_options += ["--relay", f"http://127.0.0.1:{RELAY_PORT}"]
@@ -243,13 +246,12 @@ def test(report, model, small):
     took = seconds_until(lambda: engines(parts[1]) and ready(parts[1]), "a new engine")
     check("a crashed engine is started again", True, f"after {took:.1f} s")
 
-    before = status(parts[2])["connected"]
     agents[parts[2]].kill()
     agents[parts[2]].wait()
     took = seconds_until(lambda: not engines(parts[2]), "the engine to end")
     check("a crashed agent leaves no engine behind", True, f"after {took:.1f} s")
     share(parts[2])
-    took = seconds_until(lambda: ready(parts[2]) and status(parts[2])["connected"] >= before,
+    took = seconds_until(lambda: ready(parts[2]) and status(parts[2])["connected"] >= 3,
                          "the agent to come back")
     check("it comes back with the same part", status(parts[2])["model"]["part"] == 3 and took < 5,
           f"after {took:.1f} s, without a new download")
