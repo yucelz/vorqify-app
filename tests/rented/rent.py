@@ -142,7 +142,7 @@ cert_dir = "/vorqify"
 bytes_per_second = 1000000
 max_burst_bytes = 4000000
 END
-echo "VQ relay: https://${PUBLIC_IPADDR// /}:$VAST_TCP_PORT_70001?udp=$VAST_UDP_PORT_70002 $(grep -v CERT default.crt | tr -d '\\n')"
+echo "VQ relay: https://${PUBLIC_IPADDR// /}:$VAST_TCP_PORT_70001?udp=$VAST_UDP_PORT_70002 $(openssl x509 -in default.crt -pubkey -noout | openssl pkey -pubin -outform DER | sha256sum | cut -c1-64)"
 relay/bin/iroh-relay --config-path relay.toml 2>&1 | sed 's/^/VQ log /'
 sleep infinity"""
 
@@ -396,9 +396,8 @@ def home_command():
     said = [line for line in read_log("server") or [] if line.startswith("VQ relay: ")]
     if not said:
         raise SystemExit("The relay is not ready yet")
-    address, certificate = said[-1].split()[2:]
-    pem = f"-----BEGIN CERTIFICATE-----\n{certificate}\n-----END CERTIFICATE-----\n"
-    print(f"bash tests/home/ubuntu.sh '{address}' {base64.b64encode(pem.encode()).decode()}")
+    address, key = said[-1].split()[2:]     # Vast.ai cuts lines after 512 letters
+    print(f"bash tests/home/ubuntu.sh '{address}' {key}")
 
 
 def site_port(server):

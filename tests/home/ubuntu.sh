@@ -11,11 +11,17 @@ MODEL_SHA=ed5fa30c487b282ec156c29062f1222e5c20875a944ac98289dbd242e947f747   # S
 RUN=$PWD/prototype/run
 export SKIPPY_ANALYTICS=0
 
-# With our own relay: `bash tests/home/ubuntu.sh RELAY CERTIFICATE`, as rent.py prints it.
+# With our own relay: `bash tests/home/ubuntu.sh RELAY KEY`, as rent.py prints it. KEY is the
+# fingerprint of the relay's public key, so nobody else can pretend to be the relay.
 if [ $# = 2 ]; then
   mkdir -p "$RUN"
-  echo "$2" | base64 -d > "$RUN/relay.pem"
   RELAY=$1
+  PLACE=${RELAY#https://}
+  openssl s_client -connect "${PLACE%%\?*}" < /dev/null 2> /dev/null | openssl x509 > "$RUN/relay.pem" \
+    || { echo "Cannot reach the relay. Is the machine still there?"; exit 1; }
+  KEY=$(openssl x509 -in "$RUN/relay.pem" -pubkey -noout | openssl pkey -pubin -outform DER | sha256sum | cut -c1-64)
+  if [ "$KEY" != "$2" ]; then echo "This is not our relay, so the test stops."; exit 1; fi
+  echo "The relay is there, and it is ours"
 fi
 
 say() { echo; echo "[$(date +%H:%M:%S)] $*"; }
