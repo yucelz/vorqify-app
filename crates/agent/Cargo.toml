@@ -26,13 +26,15 @@ vorqify-router.workspace = true
 zbus = { version = "6", default-features = false, features = ["proxy", "tokio"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
+ksni = "0.4"
 landlock = "0.4"
 libc = "0.2"
 rustix = { version = "1", features = ["process"] }
 seccompiler = "0.5"
 
 [dev-dependencies]
-# for the stand-in desktop
+# for the stand-in desktop, and to skip an hour in a test
+tokio = { workspace = true, features = ["test-util"] }
 zbus = { version = "6", default-features = false, features = ["service"] }
 
 [lints]

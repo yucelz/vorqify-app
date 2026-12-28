@@ -14,6 +14,8 @@ mod router;
 mod saved;
 mod server;
 mod share;
+#[cfg(target_os = "linux")]
+mod tray;
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};

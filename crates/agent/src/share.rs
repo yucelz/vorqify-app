@@ -34,6 +34,8 @@ use crate::owner::{self, Choice, Mode, Pause};
 use crate::questions;
 use crate::router::{self, Options, ThisComputer};
 use crate::server::{self, Server};
+#[cfg(target_os = "linux")]
+use crate::tray;
 
 const FIRST_RETRY: Duration = Duration::from_secs(2);
 const LAST_RETRY: Duration = Duration::from_secs(300);
@@ -214,8 +216,18 @@ pub async fn run(sharing: Sharing) -> Result<()> {
         router::stop_signal().await;
         signal.send_replace(true);
     });
-    tokio::spawn(print(watching));
     let mark = sharing.folder.join(MARK);
+    // Test computers on the processor would show several icons.
+    #[cfg(target_os = "linux")]
+    if !sharing.processor {
+        let buttons = tray::Buttons {
+            stop: stop.clone(),
+            choice: choice.clone(),
+            mark: mark.clone(),
+        };
+        tokio::spawn(tray::show(watching.clone(), buttons));
+    }
+    tokio::spawn(print(watching));
     let forgotten_after = sharing.forgotten_after;
 
     let (orders_in, orders) = watch::channel(None);

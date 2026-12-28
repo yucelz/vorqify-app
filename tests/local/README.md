@@ -38,7 +38,7 @@ Then open VS Code, open a folder with some code, and click the vorqify icon on t
 9. Ask a question. Your card now works on every answer, because the test computer with the same part rests. The terminal of step 2 says so: *Your card holds part 2 now*, or another part.
     *Sharing* also counts it, under *Trial credits*: *They also worked on 1 answer for yourself*. Your own questions earn nothing. Answers for a second account earn credits, but here they stay *waiting for a check*: a check needs another copy of each part, on another computer.
 10. Press **Pause** or **Stop sharing** while an answer is running. The answer should wait a few seconds and then continue, and the memory of your card should be free again.
-11. Close VS Code. `nvidia-smi` should still show `skippy`. Open VS Code again, and it should show the same state.
+11. Close VS Code. `nvidia-smi` should still show `skippy`, and the vorqify icon should stay at the top right of the screen. Click it: the menu shows the state and has *Pause* and *Stop sharing*. Open VS Code again, and it should show the same state.
 12. Go back to *When I'm not using my computer* and leave the computer alone for 5 minutes. It should start by itself, and stop when you touch the mouse.
 13. On the website, *My account* now shows your computer. **Remove** takes it out of vorqify.
 
