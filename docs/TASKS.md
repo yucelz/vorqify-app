@@ -57,7 +57,7 @@ Last updated: 28 December 2026. The details of each step are in the [architectur
 | 45 | G9, G10 | **yucelz:** try the agent and the new texts on the Ubuntu computer | G11 | `tests/local/README.md` | About 20 minutes, free | yucelz says it is right, or what to change | ⛔ Blocked, comes when G9 and G10 are done |
 | 46 | G9, H4 | Security check of the small agent, because it runs commands on the member's computer | H6 | `extension/` | Free | The report covers the agent too | ⛔ Blocked |
 | 47 | None | A switch in the extension for improving the model with the member's questions and code. Never without permission. The same task as S22 in `vorqify-server` | G12 | `extension/` | Free | The switch is off until the member turns it on, with a clear text beside it | ✅ Done: the last box in the *Sharing* tab. The server keeps the choice, and nothing collects questions yet |
-| 48 | None | Make the model easy to change, and try the first real model in 3 parts with our engine | B6 | `crates/model/`, `crates/engine/` | Free. A test on rented cards needs a price first | Another model needs new settings, not new code | 🔄 In progress: the engine is being tried with the favorite. The model is not chosen yet |
+| 48 | None | Make the model easy to change, and try the first real model in 3 parts with our engine | B6 | `crates/model/`, `crates/engine/` | Free. A test on rented cards needs a price first | Another model needs new settings, not new code | 🔄 In progress: yucelz chose Muse-Glimmer-1.5-30B. It runs in 3 parts on our engine without a card, and the description of a model says which family it is, so the server picks the right format. Left: real cards |
 
 ## How to read it
 
