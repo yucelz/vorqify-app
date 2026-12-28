@@ -70,6 +70,7 @@ pub struct Sharing {
     pub key: Option<PathBuf>,
     /// Where other members connect, by default any free port.
     pub listen: Option<SocketAddr>,
+    pub public: Option<SocketAddr>,
     /// Compute on the processor, for tests on computers without a card.
     pub processor: bool,
     /// Change the choice of the owner. Without it, the last one counts.
@@ -715,6 +716,7 @@ impl Agent {
                     key: self.sharing.server_key,
                 }),
                 listen: self.sharing.listen,
+                public: self.sharing.public,
                 engine: ports.engine,
                 engine_out: ports.out,
                 status: None,

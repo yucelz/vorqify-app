@@ -28,6 +28,7 @@ use crate::owner::{IDLE_AFTER, Mode};
 const USAGE: &str = "\
 Usage: vorqify-agent share --server URL --server-key KEY --maker-key KEY
                            [--data FOLDER] [--key FILE] [--listen ADDRESS]
+                           [--public ADDRESS]
                            [--mode idle|always] [--idle-after SECONDS]
                            [--forgotten-after SECONDS]
                            [--processor yes] [--events FILE]
@@ -46,6 +47,8 @@ share   Shares this computer's graphics card, until it is stopped: checks the
   --data FOLDER      where everything is kept, by default ~/.local/share/vorqify
   --key FILE         the secret key of this computer, by default FOLDER/key
   --listen ADDRESS   where other members connect, by default any free port
+  --public ADDRESS   the internet address and port that lead to --listen, if a port is
+                     open for us. Members reach us directly then
   --mode MODE        `idle` shares when nobody uses this computer, `always` shares
                      always. Without it, the last choice counts, at first `idle`
   --idle-after SECONDS  how long nobody must have used it, by default 300
@@ -205,6 +208,7 @@ impl<'a> Options<'a> {
             maker_key: self.need("--maker-key")?.parse()?,
             key: self.take("--key").map(PathBuf::from),
             listen: self.take("--listen").map(str::parse).transpose()?,
+            public: self.take("--public").map(str::parse).transpose()?,
             events: self.take("--events").map(PathBuf::from),
             mode: match self.take("--mode") {
                 None => None,

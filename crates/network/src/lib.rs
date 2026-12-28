@@ -295,6 +295,12 @@ impl Network {
         self.links.remove(&link);
     }
 
+    /// The internet sends everything for this address to our port. A computer at home finds
+    /// its address by itself, but in a data center only the administrator may know it.
+    pub async fn reachable_at(&self, address: SocketAddr) {
+        self.endpoint.add_external_addr(address).await;
+    }
+
     /// Where other members can reach this computer, as far as it knows.
     pub fn addresses(&self) -> Vec<SocketAddr> {
         self.endpoint.addr().ip_addrs().copied().collect()

@@ -67,7 +67,8 @@ def start(orders, direct):
         agent = subprocess.Popen(
             [AGENT, "share", "--server", f"{SITE}/v1/sharing/", "--server-key", orders["server_key"],
              "--maker-key", orders["maker_key"], "--data", DATA, "--events", EVENTS,
-             *(["--listen", f"0.0.0.0:{UDP_PORT}"] if direct and UDP_PORT else []),
+             *(["--listen", f"0.0.0.0:{UDP_PORT}", "--public", f"{os.environ['PUBLIC_IPADDR']}:{UDP_PORT}"]
+               if direct and UDP_PORT else []),
              "--mode", "always", *(["--processor", "yes"] if PROCESSOR else [])],
             stdout=log, stderr=log, start_new_session=True)
 

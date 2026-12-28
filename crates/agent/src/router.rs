@@ -62,6 +62,9 @@ pub struct ThisComputer {
     pub server: Option<Server>,
     /// Where other members connect, by default any free port.
     pub listen: Option<SocketAddr>,
+    /// The internet address with a port that leads to `listen`, if somebody opened one.
+    #[serde(default)]
+    pub public: Option<SocketAddr>,
     /// Where our engine listens.
     pub engine: SocketAddr,
     /// Where our engine finds the router, as its next part.
@@ -263,6 +266,9 @@ pub async fn run(options: Options, stop: impl Future<Output = ()>) -> Result<()>
         },
     };
     let mut net = Network::start(settings, sender.clone()).await?;
+    if let Some(address) = mine.public {
+        net.reachable_at(address).await;
+    }
     let engine = Engine::start(
         vorqify_engine::Config {
             role,

@@ -45,7 +45,7 @@ START = time.monotonic()
 cards = {}                    # name -> the last report, and its orders
 lock = threading.Lock()
 server = None
-direct = False                # the cards use a port that is open from outside
+direct = True                 # the cards use a port that is open from outside
 member_key = "vq_" + secrets.token_urlsafe(32)
 
 
@@ -440,16 +440,19 @@ def try_connections():
     """With and without an open port. The faster way stays."""
     global direct
     speeds = []
-    for direct in (False, True):
-        if direct:
+    for direct in (True, False):
+        if not direct:
             next_model(TRY, TRY)
         wait_for_cards(10)
         time.sleep(10)
         ask_at_once(1, 20, places=TRY)
         questions = ask_at_once(1, 100, places=TRY) + ask_at_once(1, 100, places=TRY)
         speeds.append(min(q.speed() if q.words else 0 for q in questions))
-        result("connections", open_port=direct, routes=routes(), tokens_a_second=round(speeds[-1], 1))
-    direct = speeds[1] > speeds[0]
+        ways = routes()
+        result("connections", open_port=direct, routes=ways, tokens_a_second=round(speeds[-1], 1))
+        if set(ways) == {"direct"}:
+            return
+    direct = speeds[0] > speeds[1]
 
 
 def test():
