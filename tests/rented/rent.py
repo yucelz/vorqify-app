@@ -308,6 +308,7 @@ def rent(state, name, offer, disk, hours, down, script, env, image=IMAGE, ports=
 def server_files(descriptions, made=None):
     """`made` is the certificate. An update leaves it out, because the cards know the old one."""
     files = {name: (HERE / name).read_text() for name in ("server.py", "relay_server.py")}
+    files["relay.toml"] = (APP / "relay/relay.toml").read_text()
     if made:
         files |= {"ca.pem": made["ca"], "site.pem": made["site"], "site.key": made["key"]}
     for file in descriptions.glob("model-*.json"):

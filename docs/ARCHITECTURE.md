@@ -799,6 +799,7 @@ On 27 December 2026 the routers got encrypted connections. All of this was still
   | One that lets no UDP out | Through the relay's HTTPS port |
 
   When the relay's UDP port was closed, everything went through its HTTPS port, and answers worked. When the relay ended, direct connections stayed. A running answer first paused for 30 seconds, because a computer that was cut off kept its question and took new ones. Now it takes none, and gives a question back after 3 seconds. The pause was 5.1 seconds when that computer had the question, and 1.4 when only a later part was cut off. If all copies of a part need the relay, nobody can answer until it is back. Real home routers can behave differently, and a strict router with a tiny model says nothing about the speed of the 80B through a relay.
+- **Only our members may use the relay.** It asks vorqify-server about each computer (`relay/relay.toml`). The test with 6 made-up homes also passed with these settings. A refused computer tries again by itself, at least every 32 seconds or so, and gets in when it is allowed again. A connection that is already open stays open.
 - `join_test.py` also passed when the list held no addresses, only a relay (`VORQIFY_RELAY=1`). The relay ran on the same computer. Real home routers, and a relay of our own on the internet, are not tested with the agent yet.
 - **All failure tests with the real engine passed again,** with 24 routers. Each router used about 3% of a processor core and 17 MB of memory.
 

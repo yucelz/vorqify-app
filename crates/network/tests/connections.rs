@@ -2,8 +2,11 @@
 
 use std::collections::BTreeMap;
 use std::net::SocketAddr;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::Duration;
 
+use iroh_relay::server::{Access, AccessControl, ClientRequest};
 use tokio::sync::mpsc::{UnboundedReceiver, unbounded_channel};
 use tokio::time::{Instant, sleep, timeout};
 use vorqify_network::{Conditions, Network, Peer, Relay, Relays, Route, SecretKey, Settings};
@@ -355,6 +358,45 @@ async fn relay() -> (iroh_relay::server::Server, Relay) {
     let relay = iroh_relay::server::Server::spawn(config).await.unwrap();
     let url = format!("http://{}", relay.http_addr().unwrap());
     (relay, url.parse().unwrap())
+}
+
+/// Lets nobody in until it is open.
+#[derive(Clone, Debug, Default)]
+struct Door {
+    open: Arc<AtomicBool>,
+    refused: Arc<AtomicUsize>,
+}
+
+impl AccessControl for Door {
+    async fn on_connect(&self, _: &ClientRequest) -> Access {
+        if self.open.load(Ordering::Relaxed) {
+            return Access::Allow;
+        }
+        self.refused.fetch_add(1, Ordering::Relaxed);
+        Access::Deny { reason: None }
+    }
+}
+
+/// The relay refuses both, for example until their computers are allowed again. They
+/// try again by themselves.
+#[tokio::test]
+async fn a_refused_computer_can_come_back() {
+    let door = Door::default();
+    let mut settings = iroh_relay::server::RelayConfig::new(([127, 0, 0, 1], 0));
+    settings.access = Arc::new(door.clone());
+    let mut config = iroh_relay::server::ServerConfig::default();
+    config.relay = Some(settings);
+    let relay = iroh_relay::server::Server::spawn(config).await.unwrap();
+    let url = format!("http://{}", relay.http_addr().unwrap());
+    let relays = Relays::Own(vec![url.parse().unwrap()]);
+    let (a, b) = (SecretKey::generate(), SecretKey::generate());
+    let alice = start(&a, address(), relays.clone(), &[(BOB, &b, None)]).await;
+    let bob = start(&b, address(), relays, &[(ALICE, &a, None)]).await;
+    sleep(Duration::from_secs(3)).await;
+    assert_eq!(alice.net.routes(), [(BOB, Route::None)]);
+    assert!(door.refused.load(Ordering::Relaxed) >= 2);
+    door.open.store(true, Ordering::Relaxed);
+    settle(alice, bob).await;
 }
 
 /// The first relay is gone, and the server tells everybody about another one.

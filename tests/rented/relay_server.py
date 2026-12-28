@@ -8,15 +8,19 @@ It starts `iroh-relay` on this machine, and answers three questions:
   that lets no UDP through? Then all data goes through the relay's HTTPS port.
 """
 import os
+import re
 import shutil
 import subprocess
 import sys
 import time
+from pathlib import Path
 
 import server
 from server import FOLDER, TRY, ask_at_once, cards, lock, result, say, wait_for_cards
 
 PROGRAM = os.environ.get("VQ_RELAY_PROGRAM", FOLDER / "relay/bin/iroh-relay")
+HERE = Path(__file__).resolve().parent
+SETTINGS_FILE = next(f for f in (HERE / "relay.toml", HERE.parent.parent / "relay/relay.toml") if f.exists())
 # Any free ports. The first for HTTPS, and the second one, for UDP, tells public addresses.
 TCP = os.environ.get("VQ_RELAY_TCP") or os.environ["VAST_TCP_PORT_70001"]
 UDP = os.environ.get("VQ_RELAY_UDP") or os.environ["VAST_UDP_PORT_70002"]
@@ -30,17 +34,18 @@ def start_relay(with_udp):
     folder.mkdir(exist_ok=True)
     shutil.copy(FOLDER / "site.pem", folder / "default.crt")
     shutil.copy(FOLDER / "site.key", folder / "default.key")
+    # Our settings for a real server, with other addresses and certificates.
+    text = SETTINGS_FILE.read_text()
+    for name, value in dict(
+            http_bind_addr='"127.0.0.1:8091"', https_bind_addr=f'"0.0.0.0:{TCP}"',
+            quic_bind_addr=f'"0.0.0.0:{UDP}"', enable_quic_addr_discovery=str(with_udp).lower(),
+            url=f'"http://127.0.0.1:{server.API}/v1/relay/access"', hostname=f'"{HOST}"',
+            cert_mode='"Manual"', cert_dir=f'"{folder}"').items():
+        text, changed = re.subn(rf"^{name} = .*$", f"{name} = {value}", text, flags=re.MULTILINE)
+        if changed != 1:
+            raise RuntimeError(f"{SETTINGS_FILE} should have one line for {name}")
     config = folder / "config.toml"
-    config.write_text(f"""
-http_bind_addr = "127.0.0.1:8091"
-enable_metrics = false
-enable_quic_addr_discovery = {str(with_udp).lower()}
-[tls]
-https_bind_addr = "0.0.0.0:{TCP}"
-quic_bind_addr = "0.0.0.0:{UDP}"
-cert_mode = "Manual"
-cert_dir = "{folder}"
-""")
+    config.write_text(text)
     with open(FOLDER / "relay.log", "a") as log:
         relay = subprocess.Popen([PROGRAM, "--config-path", config], stdout=log, stderr=log)
     time.sleep(2)
