@@ -151,6 +151,10 @@ export class Chat implements vscode.Disposable {
         shown.answer += text;
         shown.state = 'writing';
         this.changed.fire();
+      }, () => {
+        if (shown.state !== 'waiting') return;
+        shown.state = 'thinking';
+        this.changed.fire();
       });
       shown.state = 'done';
       if (!complete) shown.note = 'The answer became too long and was cut off.';

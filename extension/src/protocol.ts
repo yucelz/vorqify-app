@@ -42,7 +42,7 @@ export interface ShownMessage {
   /** What was sent with the question. */
   sent: string;
   answer: string;
-  state: 'waiting' | 'writing' | 'done' | 'stopped' | 'failed';
+  state: 'waiting' | 'thinking' | 'writing' | 'done' | 'stopped' | 'failed';
   /** Why there is no answer, or what to know about it. */
   note: string;
   model: string;

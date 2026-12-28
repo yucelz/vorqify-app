@@ -289,6 +289,11 @@ export class Fix {
         // The code comes later, as a comparison.
         step.said = text.split(/^(?:```|[*#` ]*File:)/m)[0]!.trim();
         this.helpers.changed();
+      }, () => {
+        const thinking = `Try ${this.tries} of ${MOST_TRIES}: thinking`;
+        if (step.text === thinking) return;
+        step.text = thinking;
+        this.helpers.changed();
       });
     } finally {
       this.helpers.asked();

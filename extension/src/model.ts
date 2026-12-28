@@ -21,13 +21,13 @@ export async function findModel({ server, key }: Connection, signal: AbortSignal
 
 interface Piece {
   error?: { code: string; message: string };
-  choices?: { delta?: { content?: string }; finish_reason?: string | null }[];
+  choices?: { delta?: { content?: string; thinking?: boolean }; finish_reason?: string | null }[];
 }
 
 const cutOff = () => new ServerError('answer_failed', 'The connection to vorqify ended in the middle of the answer. Try again.');
 
-/** Calls `onText` for every piece. Returns whether the answer is complete, and not cut off by its limit. */
-export async function answer({ server, key }: Connection, question: Prepared, signal: AbortSignal, onText: (text: string) => void): Promise<boolean> {
+/** Calls `onText` for every piece, and `onThinking` while the model thinks before it answers. The thoughts stay on the server. Returns whether the answer is complete, and not cut off by its limit. */
+export async function answer({ server, key }: Connection, question: Prepared, signal: AbortSignal, onText: (text: string) => void, onThinking: () => void = () => {}): Promise<boolean> {
   const body = { messages: question.messages, max_tokens: question.maxTokens, temperature: question.temperature ?? 0, stream: true };
   const response = await send(server, '/v1/chat/completions', { key, body, signal });
   if (!response.body) throw cutOff();
@@ -38,6 +38,7 @@ export async function answer({ server, key }: Connection, question: Prepared, si
       const piece = JSON.parse(data) as Piece;
       if (piece.error) throw new ServerError(piece.error.code, piece.error.message);
       const choice = piece.choices?.[0];
+      if (choice?.delta?.thinking) onThinking();
       if (choice?.delta?.content) onText(choice.delta.content);
       if (choice?.finish_reason) complete = choice.finish_reason === 'stop';
     }

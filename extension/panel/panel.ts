@@ -288,7 +288,7 @@ function fixing(id: number, { stage, command, folder, problem, unsaved, most, st
 }
 
 function message({ id, question, sent, answer, state, note, model, change, newCode, fix }: ShownMessage): HTMLElement {
-  const status = state === 'waiting' && p(sent ? `Reading ${sent}…` : 'Reading your question…', 'dim');
+  const status = state === 'thinking' ? p('Thinking…', 'dim') : state === 'waiting' && p(sent ? `Reading ${sent}…` : 'Reading your question…', 'dim');
   return el('article', {},
     el('div', { class: 'me' }, question),
     status,
