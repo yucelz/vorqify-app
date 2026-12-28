@@ -800,6 +800,13 @@ On 27 December 2026 the routers got encrypted connections. All of this was still
 
   When the relay's UDP port was closed, everything went through its HTTPS port, and answers worked. When the relay ended, direct connections stayed. A running answer first paused for 30 seconds, because a computer that was cut off kept its question and took new ones. Now it takes none, and gives a question back after 3 seconds. The pause was 5.1 seconds when that computer had the question, and 1.4 when only a later part was cut off. If all copies of a part need the relay, nobody can answer until it is back. Real home routers can behave differently, and a strict router with a tiny model says nothing about the speed of the 80B through a relay.
 - **Only our members may use the relay.** It asks vorqify-server about each computer (`relay/relay.toml`). The test with 6 made-up homes also passed with these settings. A refused computer tries again by itself, at least every 32 seconds or so, and gets in when it is allowed again. A connection that is already open stays open.
+- **On 28 December, 4 rented cards in Norway, France, Romania and Bulgaria used our own relay in Poland,** on the real internet, with a small model in 3 parts. It cost $0.22.
+  - The relay worked, with the access check and on random ports. One answer had about 7.5 words (tokens) a second, and two at once 6.7 each. With the free public relay and the 80B it was 4.5.
+  - **None of the 6 connections became direct.** Rented cards are in containers, and the server under them also takes packets that nobody has asked for. When such a packet comes first, Linux gives the container another port than the one the others know. We could not look into the rented servers, but with this one difference our made-up homes also stay on the relay, and without it they connect directly. Home routers normally drop such packets.
+  - **When the relay ended, nothing answered any more,** because nobody had a direct way. So we need at least two relays before many members depend on them.
+  - Without the relay's UDP port, all data took HTTPS, with the same speed.
+  - The engine ran on all four cards inside the smaller lock of the security check.
+  - Still open: two real homes with our relay.
 - `join_test.py` also passed when the list held no addresses, only a relay (`VORQIFY_RELAY=1`). The relay ran on the same computer. Real home routers, and a relay of our own on the internet, are not tested with the agent yet.
 - **All failure tests with the real engine passed again,** with 24 routers. Each router used about 3% of a processor core and 17 MB of memory.
 

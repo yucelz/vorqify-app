@@ -7,7 +7,11 @@ real ones do. The "internet" between them is this computer, at 11.77.0.1. Each p
 - `usual`: a router as most homes have it. It keeps the number of a port.
 - `strict`: a new port for each other side, as in many mobile and company networks.
 - `no-udp`: a router that lets no UDP out.
+
+With VQ_LIKE_SERVERS=1 the routers also look at packets that nobody has asked for, like the
+Linux servers of rented cards. Then the port of a home changes, and no direct way is found.
 """
+import os
 import subprocess
 from pathlib import Path
 
@@ -48,7 +52,8 @@ def make(kinds, hosts):
         if kind == "no-udp":
             run(f"{inside} iptables -A FORWARD -p udp -j DROP")
         run(f"{inside} iptables -A FORWARD -i lan -j ACCEPT")
-        run(f"{inside} iptables -A INPUT -i wan -m conntrack --ctstate NEW -j DROP")
+        if not os.environ.get("VQ_LIKE_SERVERS"):
+            run(f"{inside} iptables -A INPUT -i wan -m conntrack --ctstate NEW -j DROP")
         if subprocess.run(f"ip netns exec {router} tc qdisc add dev wan root netem delay 10ms".split(),
                           stderr=subprocess.DEVNULL).returncode:
             print("This computer can't make the network slower, so it has no delay")

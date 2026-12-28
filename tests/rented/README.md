@@ -71,6 +71,8 @@ If this computer cannot reach the download server, put the model and the packed 
 
 **The real test:** the same commands as above, with the word `relay`: `python3 rent.py relay offers`, then `relay server FOLDER`, `relay watch`, `relay cards 4`, `relay logs server` and `relay delete all`. FOLDER needs `model-2.json` of a tiny model. The limit is **$1.50**, and every machine deletes itself after at most 1.25 hours. It needs yucelz's yes to the price, too.
 
+**Done on 28 December 2026 for $0.22.** Everything went through our relay, and nothing directly. The likely reason is that rented cards are in containers on plain servers, and these are not like a home router: with `VQ_LIKE_SERVERS=1` the same happens in the rehearsal. So this test shows what the relay can do, but not what computers at home can do. Results: [ARCHITECTURE.md](../../docs/ARCHITECTURE.md), section 14.
+
 ## What it does not show
 
 Home internet, which is slower than these lines. Windows. Cards with less than 24 GB.

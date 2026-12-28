@@ -39,7 +39,7 @@ DATABASE = os.environ.get("VQ_DATABASE", "postgres://vorqify:vorqify@127.0.0.1/v
 FILES = FOLDER / "files"      # what the cards may download
 # A tiny model comes first, with so many places. It shows how the cards reach each other.
 TRY = int(os.environ.get("VQ_TRY", 0))
-SETTINGS = [dict(places=int(p)) for p in os.environ.get("VQ_PLACES", "6,12").split(",")]
+SETTINGS = [dict(places=int(p)) for p in os.environ.get("VQ_PLACES", "6,12").split(",") if p]
 API, HELPER = 8080, 8090      # both only inside this machine
 START = time.monotonic()
 cards = {}                    # name -> the last report, and its orders
