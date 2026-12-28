@@ -67,6 +67,55 @@ function indentLike(code: string[], first: string): string[] {
   return code.map((line) => (isBlank(line) ? line : missing + line));
 }
 
+/** The name that a line defines, in the usual languages. */
+export const definedName = (line: string): string | undefined =>
+  /^\s*(?:export\s+)?(?:default\s+)?(?:pub(?:\([^)]*\))?\s+)?(?:async\s+)?(?:def|function\*?|class|const|let|fn|func|interface|type)\s+(\w+)/.exec(line)?.[1];
+
+/** The last line of the function that starts here, by its indentation. */
+function blockEnd(lines: string[], start: number): number {
+  const depth = (line: string) => /^\s*/.exec(line)![0].length;
+  let end = start;
+  for (let i = start + 1; i < lines.length; i++) {
+    const line = lines[i]!;
+    if (isBlank(line)) continue;
+    if (depth(line) > depth(lines[start]!)) end = i;
+    else if (depth(line) === depth(lines[start]!) && /^\s*[)\]}]/.test(line)) {
+      end = i;
+      if (!/^\s*[)\]].*[:{]$/.test(line)) break;
+    } else break;
+  }
+  return end;
+}
+
+/** If the code is one or more functions that the file has too, in the same order: where the old ones are. */
+function sameFunctions(lines: string[], code: string[]): Lines | null {
+  const at = code.findIndex((line) => definedName(line));
+  if (at < 0) return null;
+  const names: string[] = [];
+  let last = at - 1;
+  for (let i = at; i < code.length; i++) {
+    if (isBlank(code[i])) continue;
+    const name = definedName(code[i]!);
+    if (!name) return null;
+    names.push(name);
+    last = i = blockEnd(code, i);
+  }
+  if (last !== code.length - 1) return null;
+  const depth = /^\s*/;
+  const found = lines.flatMap((line, i) => (definedName(line) === names[0] ? [i] : []));
+  if (found.length !== 1) return null;
+  const start = found[0]!;
+  let end = blockEnd(lines, start);
+  for (const name of names.slice(1)) {
+    const next = lines.findIndex((line, i) => i > end && !isBlank(line));
+    if (next < 0 || definedName(lines[next]!) !== name || depth.exec(lines[next]!)![0] !== depth.exec(lines[start]!)![0]) return null;
+    end = blockEnd(lines, next);
+  }
+  // Its comment may have come with it.
+  if (!code.slice(0, at).every((line, i) => lines[start - at + i]?.trim() === line.trim())) return null;
+  return { start: start - at, end };
+}
+
 const positions = (lines: string[], line: string, from: number, to: number) =>
   lines.flatMap((other, i) => (i >= from && i <= to && other === line ? [i] : [])).slice(0, MOST_PLACES);
 
@@ -88,7 +137,8 @@ export function place(file: string, code: string, selection?: Lines): Placed | n
   if (!whole) return { start: 0, end: lines.length - 1, text: answer.join('\n') + '\n' };
   const compared = lines.map((line) => line.trimEnd());
   const wanted = selection && trimBlank(lines, selection);
-  if (wanted) answer = indentLike(answer, compared[wanted.start]!);
+  const known = wanted ? null : sameFunctions(compared, answer);
+  if (wanted ?? known) answer = indentLike(answer, compared[(wanted ?? known)!.start]!);
 
   const first = answer[0]!;
   const last = answer.at(-1)!;
@@ -109,6 +159,7 @@ export function place(file: string, code: string, selection?: Lines): Placed | n
   };
   if (wanted) consider(wanted, true);
   else consider(whole, false);
+  if (known) consider(known, true);
   for (const start of starts) for (const end of ends) if (end >= start) consider({ start, end }, false);
   const found = best as { place: Lines } | null;
   return found && { ...found.place, text: answer.join('\n') };

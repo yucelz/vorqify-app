@@ -5,8 +5,8 @@
 //! before we talk to anybody. The engine gets a second, smaller lock: it sees only
 //! itself and its part of the model, not our secret key, and it can open connections
 //! only to our router. A filter for system calls closes the other ways out: packets
-//! without a connection, and the desktop, which would start programs for it that are
-//! not locked.
+//! without a connection, other kinds of connections, the owner's key ring, and the
+//! desktop, which would start programs for it that are not locked.
 //!
 //! What this does not stop: a program can still learn that a file exists if it knows
 //! the path. And the agent itself has to talk to the desktop, to ask whether somebody
@@ -154,53 +154,102 @@ fn devices() -> Vec<PathBuf> {
         let name = path.file_name().unwrap_or_default().to_string_lossy();
         DEVICES.contains(&name.as_ref()) || name.starts_with(DEVICES[0])
     };
-    let mut found: Vec<PathBuf> = entries.flatten().map(|e| e.path()).filter(ours).collect();
-    found.push("/dev/shm".into()); // the driver shares memory between programs here
-    found
+    entries.flatten().map(|e| e.path()).filter(ours).collect()
 }
 
-/// For the engine: no sockets except TCP, which [`lock`] restricts, and one rare kind
-/// that NVIDIA's library opens for itself. It does not start without that. The desktop
-/// uses another kind. For ever, too.
+/// For the engine: no sockets except TCP, which [`lock`] restricts, and two kinds that stay
+/// on this computer: a rare one that NVIDIA's library opens for itself and does not start
+/// without (the desktop uses another kind), and questions to the system about its own
+/// network. Also no access to the owner's key ring, and no rooms of its own inside the
+/// system, where it would have more rights. For ever, too.
 #[cfg(target_os = "linux")]
-pub fn only_tcp(allowed: &Allowed) -> Result<()> {
+pub fn restrict_calls(allowed: &Allowed) -> Result<()> {
     if allowed.any_socket {
         return Ok(());
     }
     use seccompiler::{
-        SeccompAction, SeccompCmpArgLen, SeccompCmpOp, SeccompCondition, SeccompFilter, SeccompRule,
+        BpfProgram, SeccompAction, SeccompCmpArgLen, SeccompCmpOp, SeccompCondition, SeccompFilter,
+        SeccompRule,
     };
-    let is = |argument, mask: i32, value: i32| {
-        let op = SeccompCmpOp::MaskedEq(mask as u64);
+    let when = |argument, op, value: i32| {
         SeccompCondition::new(argument, SeccompCmpArgLen::Dword, op, value as u64)
     };
-    let family = |value| is(0, 0xffff, value);
-    let kind = |value| is(1, 0xf, value);
-    let forbidden = [
+    let family = |value| when(0, SeccompCmpOp::Eq, value);
+    let not_family = |value| when(0, SeccompCmpOp::Ne, value);
+    let kind = |value| when(1, SeccompCmpOp::MaskedEq(0xf), value);
+    let not_protocol = |value| when(2, SeccompCmpOp::Ne, value);
+    let mut sockets = vec![
+        vec![
+            not_family(libc::AF_INET)?,
+            not_family(libc::AF_INET6)?,
+            not_family(libc::AF_UNIX)?,
+            not_family(libc::AF_NETLINK)?,
+        ],
         // The desktop, and other programs on this computer. Left is SOCK_SEQPACKET.
         vec![family(libc::AF_UNIX)?, kind(libc::SOCK_STREAM)?],
         vec![family(libc::AF_UNIX)?, kind(libc::SOCK_DGRAM)?],
         vec![family(libc::AF_UNIX)?, kind(libc::SOCK_RAW)?], // the same as SOCK_DGRAM
-        vec![family(libc::AF_INET)?, kind(libc::SOCK_DGRAM)?],
-        vec![family(libc::AF_INET6)?, kind(libc::SOCK_DGRAM)?],
     ];
-    let forbidden: Result<Vec<_>, _> = forbidden.into_iter().map(SeccompRule::new).collect();
-    let filter = SeccompFilter::new(
-        [
-            (libc::SYS_socket, forbidden?),
-            (libc::SYS_io_uring_setup, Vec::new()), // could open sockets in another way
-        ]
-        .into(),
-        SeccompAction::Allow,
-        SeccompAction::Errno(libc::EPERM as u32),
-        std::env::consts::ARCH.try_into()?,
-    )?;
-    let program: seccompiler::BpfProgram = filter.try_into()?;
-    Ok(seccompiler::apply_filter(&program)?)
+    for internet in [libc::AF_INET, libc::AF_INET6] {
+        // The lock for files and ports knows only plain TCP. Multipath TCP would pass it.
+        sockets.push(vec![
+            family(internet)?,
+            not_protocol(0)?,
+            not_protocol(libc::IPPROTO_TCP)?,
+        ]);
+        for other in [libc::SOCK_DGRAM, libc::SOCK_RAW, libc::SOCK_SEQPACKET] {
+            sockets.push(vec![family(internet)?, kind(other)?]);
+        }
+    }
+    let rules = |conditions: Vec<Vec<_>>| -> Result<Vec<SeccompRule>, _> {
+        conditions.into_iter().map(SeccompRule::new).collect()
+    };
+    let new_user = SeccompCmpOp::MaskedEq(libc::CLONE_NEWUSER as u64);
+    let new_user = when(0, new_user, libc::CLONE_NEWUSER)?;
+    let always = Vec::new;
+    let refused = vec![
+        (libc::SYS_socket, rules(sockets)?),
+        (libc::SYS_io_uring_setup, always()), // could open sockets in another way
+        (libc::SYS_keyctl, always()),
+        (libc::SYS_add_key, always()),
+        (libc::SYS_request_key, always()),
+        (libc::SYS_unshare, always()),
+        (libc::SYS_setns, always()),
+        (libc::SYS_clone, rules(vec![vec![new_user]])?),
+        (libc::SYS_bpf, always()),
+        (libc::SYS_perf_event_open, always()),
+        (libc::SYS_userfaultfd, always()),
+    ];
+    // Its wishes are in memory, where a filter can't look. Programs that hear that the
+    // system does not know this call take `clone`.
+    let unknown = vec![(libc::SYS_clone3, always())];
+    for (calls, error) in [(refused, libc::EPERM), (unknown, libc::ENOSYS)] {
+        let filter = SeccompFilter::new(
+            with_second_numbers(calls),
+            SeccompAction::Allow,
+            SeccompAction::Errno(error as u32),
+            std::env::consts::ARCH.try_into()?,
+        )?;
+        let program: BpfProgram = filter.try_into()?;
+        seccompiler::apply_filter(&program)?;
+    }
+    Ok(())
+}
+
+/// Some systems with Intel and AMD processors know each call under a second number, too.
+#[cfg(target_os = "linux")]
+fn with_second_numbers<T: Clone>(calls: Vec<(i64, T)>) -> std::collections::BTreeMap<i64, T> {
+    const SECOND: i64 = 0x4000_0000;
+    let second = calls
+        .clone()
+        .into_iter()
+        .map(|(n, rule)| (n | SECOND, rule));
+    let second: Vec<_> = second.filter(|_| cfg!(target_arch = "x86_64")).collect();
+    calls.into_iter().chain(second).collect()
 }
 
 #[cfg(not(target_os = "linux"))]
-pub fn only_tcp(_: &Allowed) -> Result<()> {
+pub fn restrict_calls(_: &Allowed) -> Result<()> {
     Ok(())
 }
 
@@ -231,7 +280,7 @@ mod tests {
                 listen: vec![1, 2],
                 connect: vec![3],
             }),
-            any_socket: false,
+            ..Allowed::default()
         };
         let mut words = allowed.to_words();
         words.extend(["/engine".into(), "--read".into(), "x".into()]);

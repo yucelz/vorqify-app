@@ -1,6 +1,7 @@
 /** The conversation: what was asked, the answers, and the changes in them. */
 import * as vscode from 'vscode';
 import { codeBlock, countChanges, place, withChange, type Block } from './change.ts';
+import { findProject, Fix } from './fix.ts';
 import type { Login } from './login.ts';
 import { answer, findModel } from './model.ts';
 import { hasSecret, isSecretFile, questionHasSecret } from './private.ts';
@@ -16,6 +17,7 @@ interface Entry {
   shown: ShownMessage;
   change?: Change;
   code?: Block;
+  fix?: Fix;
 }
 
 export class Chat implements vscode.Disposable {
@@ -27,13 +29,16 @@ export class Chat implements vscode.Disposable {
   private usage: Usage | null = null;
   private usageOf = '';
   private readonly login: Login;
+  private readonly memory: vscode.Memento;
   private readonly review = new Review();
+  private readonly output = vscode.window.createOutputChannel('vorqify tests');
   private readonly changed = new vscode.EventEmitter<void>();
   readonly onDidChange = this.changed.event;
   private readonly listeners: vscode.Disposable[];
 
-  constructor(login: Login) {
+  constructor(login: Login, memory: vscode.Memento) {
     this.login = login;
+    this.memory = memory;
     this.follow(vscode.window.activeTextEditor);
     this.listeners = [
       vscode.window.onDidChangeActiveTextEditor((editor) => this.follow(editor)),
@@ -54,8 +59,8 @@ export class Chat implements vscode.Disposable {
   }
 
   dispose() {
-    this.running?.abort();
-    for (const thing of [this.review, this.changed, ...this.listeners]) thing.dispose();
+    this.stop();
+    for (const thing of [this.review, this.output, this.changed, ...this.listeners]) thing.dispose();
   }
 
   get messages(): ShownMessage[] {
@@ -63,7 +68,7 @@ export class Chat implements vscode.Disposable {
   }
 
   get busy() {
-    return this.running !== null;
+    return this.running !== null || this.entries.some(({ fix }) => fix?.busy);
   }
 
   /** The file that goes with the next question. */
@@ -109,7 +114,7 @@ export class Chat implements vscode.Disposable {
   /** Returns why the question was not sent, or nothing. */
   async ask(question: string): Promise<string> {
     question = question.trim();
-    if (!question || this.running) return '';
+    if (!question || this.busy) return '';
     if (questionHasSecret(question)) return 'This looks like it contains a password or key, so it was not sent. Remove it and try again.';
     const document = this.file?.sent ? this.editor!.document : undefined;
     const selection = document && this.selection();
@@ -126,7 +131,7 @@ export class Chat implements vscode.Disposable {
       id: this.nextId++, question, answer: '', state: 'waiting', note: '', model: '',
       sent: file ? [file.name, this.file!.lines].filter(Boolean).join(', ') : '',
     };
-    const earlier = this.entries.filter((entry) => entry.shown.state === 'done').map((entry) => entry.shown);
+    const earlier = this.entries.filter((entry) => entry.shown.state === 'done' && !entry.fix).map((entry) => entry.shown);
     const entry: Entry = { shown };
     this.entries.push(entry);
     const running = (this.running = new AbortController());
@@ -171,10 +176,82 @@ export class Chat implements vscode.Disposable {
 
   stop() {
     this.running?.abort();
+    for (const { fix } of this.entries) fix?.stop();
+  }
+
+  /** Offers to run the tests. Nothing runs yet. Returns why it can't, or nothing. */
+  async startFix(): Promise<string> {
+    if (this.busy) return '';
+    const project = findProject(this.editor?.document);
+    if (typeof project === 'string') return project;
+    // One at a time. The changes of an earlier one stay.
+    for (const { fix } of this.entries) await fix?.close();
+    this.entries = this.entries.filter(({ fix }) => !fix || fix.shown.steps.length);
+    const fix = new Fix(project, {
+      review: this.review,
+      output: this.output,
+      memory: this.memory,
+      connection: async () => {
+        const connection = await this.login.connection();
+        if (!connection) throw new ServerError('not_logged_in', 'Log in first.');
+        return connection;
+      },
+      newId: () => this.nextId++,
+      changed: () => {
+        shown.model = fix.model;
+        this.changed.fire();
+      },
+      asked: () => void this.count(),
+    });
+    const shown: ShownMessage = { id: this.nextId++, question: 'Fix my code until the tests pass', sent: '', answer: '', state: 'done', note: '', model: '', fix: fix.shown };
+    this.entries.push({ shown, fix });
+    this.changed.fire();
+    return '';
+  }
+
+  async runTests(id: number, command: string) {
+    await this.withFix(id, (fix) => fix.start(command));
+  }
+
+  async cancelFix(id: number) {
+    const fix = this.find(id)?.fix;
+    await fix?.close();
+    if (!fix?.shown.steps.length) this.entries = this.entries.filter((entry) => entry.shown.id !== id);
+    this.changed.fire();
+  }
+
+  async undoFix(id: number) {
+    await this.withFix(id, (fix) => fix.undo());
+  }
+
+  showOutput() {
+    this.output.show(true);
+  }
+
+  /** Only one thing works at a time. */
+  private async withFix(id: number, todo: (fix: Fix) => Promise<void>) {
+    const fix = this.find(id)?.fix;
+    if (!fix) return;
+    if (this.busy) {
+      void vscode.window.showInformationMessage('vorqify is still working. Wait until it is finished, or press Stop.');
+      return;
+    }
+    await todo(fix);
+    this.changed.fire();
+    const code = fix.failure instanceof ServerError ? fix.failure.code : '';
+    if (code === 'model_offline') fix.shown.note = START_MODEL;
+    // The panel then shows Log in, or the new texts.
+    if (code === 'not_logged_in' || code === 'terms_changed') void this.login.refresh();
+  }
+
+  /** The small agent, if this change is one of its repairs. */
+  private fixOf(change: number) {
+    return this.entries.find(({ fix }) => fix && fix.changeId === change);
   }
 
   async clear() {
     this.stop();
+    for (const { fix } of this.entries) void fix?.close();
     const open = this.entries.filter(({ shown }) => shown.change?.state === 'open');
     this.entries = [];
     this.changed.fire();
@@ -182,11 +259,14 @@ export class Chat implements vscode.Disposable {
   }
 
   async show(id: number) {
+    await this.fixOf(id)?.fix!.showChange();
     const change = this.find(id)?.change;
     if (change) await this.review.show(change);
   }
 
   async accept(id: number) {
+    const repair = this.fixOf(id);
+    if (repair) return this.withFix(repair.shown.id, (fix) => fix.accept());
     const entry = this.find(id);
     if (entry?.shown.change?.state !== 'open') return;
     entry.shown.note = await this.review.accept(id);
@@ -195,6 +275,8 @@ export class Chat implements vscode.Disposable {
   }
 
   async reject(id: number) {
+    const repair = this.fixOf(id);
+    if (repair) return this.withFix(repair.shown.id, (fix) => fix.reject());
     const entry = this.find(id);
     if (entry?.shown.change?.state !== 'open') return;
     entry.shown.change.state = 'rejected';

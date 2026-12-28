@@ -17,7 +17,8 @@ Ask a coding model for help, see its change next to your code, and accept or rej
 - Your question, the last two questions with their answers, and the file shown under your question. Press × to leave the file out.
 - All of this goes to vorqify-server, which passes it on to the model without your name. The server keeps only the number of questions you asked today.
 - Questions and files that look like they contain a password or key are not sent. This check can't find everything.
-- It never runs code that the model writes, and changes a file only after you press **Accept**.
+- It changes a file only after you press **Accept**.
+- *Fix my code until the tests pass* also sends the output of your tests, the test file and up to three files that they use. It runs the command that you allow, and after **Accept and run the tests** that includes the model's change. The chat never runs code.
 
 ## What sharing does
 

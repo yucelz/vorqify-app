@@ -67,6 +67,15 @@ test('a function in brackets ends at its own bracket', () => {
   assert.equal(change(file, 'function a() {\n  if (x) {\n    three();\n  }\n}'), file.replace('one', 'three'));
 });
 
+test('a function finds its place when its last line changed, or its first', () => {
+  assert.equal(change(FILE, 'def show(seconds, short=False):\n    return str(seconds)'), FILE.replace(/def show[\s\S]*$/, 'def show(seconds, short=False):\n    return str(seconds)\n'));
+  // Two of them, and what stands above them stays.
+  const both = `${NEW_PARSE}\n\n\ndef show(seconds):\n    return str(seconds)`;
+  assert.equal(change(FILE, both), EXPECTED.replace(/def show[\s\S]*$/, 'def show(seconds):\n    return str(seconds)\n'));
+  const file = 'class A {\n  x = 1;\n}\n\nexport function a(\n  b: number,\n): number {\n  return b;\n}\n\nexport const c = 1;\n';
+  assert.equal(change(file, 'export function a(b: number): number {\n  return b + 1;\n}'), file.replace(/export function a[\s\S]*?\n}/, 'export function a(b: number): number {\n  return b + 1;\n}'));
+});
+
 test('lost indentation comes back', () => {
   const file = 'class A:\n    def one(self):\n        return 1\n';
   assert.equal(change(file, 'def one(self):\n    return 2', { start: 1, end: 2 }), 'class A:\n    def one(self):\n        return 2\n');

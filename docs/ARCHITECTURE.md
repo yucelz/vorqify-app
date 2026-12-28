@@ -315,7 +315,7 @@ The app does not show or log questions, but a member can change their own copy o
 | The model writes harmful code | **The app never runs code that a model writes** |
 | The server is attacked | It can only choose from signed models and signed app versions. It cannot send commands to run |
 
-**What remains:** a false result can go unnoticed for a while, and another program on the same computer could reach the engine. The engine is large C++ code, so a bug in it is our biggest technical risk. A security review comes before the public launch.
+**What remains:** a false result can go unnoticed for a while, and another program on the same computer could reach the engine. The engine is large C++ code, so a bug in it is our biggest technical risk. Our own [security check](SECURITY-CHECK.md) is done, and an outside company can follow later.
 
 ### 6.4 What sharing can reach on the member's own computer
 
@@ -622,7 +622,7 @@ Each step ends with something we can see working.
 - sends the question, the last two questions with their answers, and the file shown next to the question or its selected lines
 - does not send questions or files that look like they contain a password or key. This finds common forms only
 - finds the place for the model's code by comparing it with the file, because small models do not always return exactly what was asked
-- changes the file only after *Accept*, and never runs the model's code
+- changes the file only after *Accept*. The chat never runs the model's code. The small agent (`src/fix.ts`) runs the project's tests with it, only after *Accept and run the tests*
 
 [How to try it](../tests/local/README.md).
 
@@ -903,6 +903,7 @@ Not covered: a real desktop, a real card with a real game, and how long loading 
 | Start a program from another folder | Refused |
 | Connect to anything but our router, by any kind of connection | Refused |
 | Talk to the desktop | Refused |
+| Use the owner's key ring, or get more rights | Refused since the [security check](SECURITY-CHECK.md) of 28 December 2026 |
 
 `join_test.py` and `owner_test.py` passed inside the lock too. If somebody kills the agent and its guard, the system stops the engine.
 
@@ -913,6 +914,8 @@ The first try on yucelz's NVIDIA card, still without the lock, showed that the c
 On the processor, the engine started more threads than there were free cores. They got in each other's way, and a takeover sometimes took up to 21 s. With a fixed number of threads it took 1.6 to 2.0 s in 7 runs.
 
 **With both exceptions, `card.sh` passed on that card** on 27 December 2026: NVIDIA's library starts inside the lock, and can use the memory of the card.
+
+On 28 December it also passed inside the smaller lock from the security check, without shared memory.
 
 Not covered: the speed of the engine on the card inside the lock, and Windows.
 

@@ -1,5 +1,5 @@
 /** Draws the panel. The extension sends the whole state after every change, and gets back what the member does. */
-import type { FromPanel, PanelState, SharingMode, ShownMessage, ShownSharing, ToPanel } from '../src/protocol.ts';
+import type { FromPanel, PanelState, SharingMode, ShownChange, ShownFix, ShownMessage, ShownSharing, ToPanel } from '../src/protocol.ts';
 import { markdown } from './markdown.ts';
 
 declare function acquireVsCodeApi(): { postMessage(message: FromPanel): void };
@@ -22,6 +22,20 @@ function el(tag: string, props: Props = {}, ...children: Child[]): HTMLElement {
 const p = (text: Child, style = '') => el('p', { class: style }, text);
 const button = (text: string, message: FromPanel | (() => void), style = '') =>
   el('button', { class: style, onclick: typeof message === 'function' ? message : () => send(message) }, text);
+
+/** What the member has opened stays open when the panel is drawn again. */
+const opened = new Set<string>();
+/** Technical things that nobody needs to know. */
+function more(key: string, ...facts: (string | false | null | undefined)[]): Child {
+  const shown = facts.filter((fact): fact is string => !!fact);
+  if (!shown.length) return null;
+  const details = document.createElement('details');
+  details.className = 'dim small';
+  details.open = opened.has(key);
+  details.addEventListener('toggle', () => (details.open ? opened.add(key) : opened.delete(key)));
+  details.append(el('summary', {}, 'More details'), el('div', { class: 'stack' }, ...shown.map((fact) => p(fact))));
+  return details;
+}
 
 // The parts that stay, so that typing is never interrupted by a redraw.
 const tabs = el('div', { role: 'tablist', class: 'tabs' });
@@ -86,41 +100,53 @@ const terms = (): Child[] => [
 /** Why to share, and the button. */
 function intro({ card, message }: ShownSharing): Child[] {
   return [
-    p(`Your ${card} can run a part of a big model for other members. Later, its work will earn you credits that never expire, and move you forward in the queue. This test version only counts trial credits.`),
+    p('Your computer can help. It earns credits while you’re away.'),
     p('Sharing uses only your GPU. vorqify doesn’t open your personal files.', 'note'),
     button('Share my GPU', { type: 'share' }, 'primary huge'),
     message && p(message, 'bad'),
-    p('By sharing, you agree to share only a computer you are allowed to use, and not to read or change other members’ questions. Sharing uses electricity and internet, and first downloads one part of the model. It continues after you close VS Code. You can stop it here at any time.', 'dim small'),
+    p('By sharing, you agree:', 'dim small'),
+    el('ul', { class: 'dim small' }, ...[
+      'You share only a computer you are allowed to use.',
+      'You don’t read or change other members’ questions.',
+      'Sharing uses electricity and internet, and first downloads one part of the model.',
+      'It continues after you close VS Code. You can stop it here at any time.',
+    ].map((text) => el('li', {}, text))),
+    more('intro', `Your ${card} runs a part of a big model for other members.`, 'This test version only counts trial credits.'),
   ];
 }
 
-const STATES: Record<Exclude<ShownSharing['state'], 'off'>, [title: string, text: string]> = {
-  starting: ['Starting', ''],
-  checking: ['Checking this computer', ''],
-  testing: ['Testing the speed', 'This takes about a minute.'],
-  waiting: ['Waiting', ''],
-  downloading: ['Downloading', 'You can close VS Code, and it continues.'],
-  loading: ['Loading', 'Putting the model part into the memory of your card.'],
-  ready: ['Ready', 'Waiting for a question from a member.'],
-  paused: ['Paused', ''],
-  problem: ['Problem', 'vorqify tries again by itself.'],
-  stopping: ['Stopping', 'Freeing the memory of your card.'],
+/** What it does now, in a few words. The tray icon says the same, in crates/agent/src/tray.rs. */
+const GETTING_READY = 'Getting ready';
+const STATES: Record<Exclude<ShownSharing['state'], 'off'>, [title: string, text: string, details: string]> = {
+  starting: [GETTING_READY, '', ''],
+  checking: [GETTING_READY, '', 'Checking this computer.'],
+  testing: [GETTING_READY, '', 'Testing the speed. This takes about a minute.'],
+  waiting: ['Waiting for work', '', ''],
+  downloading: [GETTING_READY, 'You can close VS Code, and it continues.', ''],
+  loading: [GETTING_READY, '', 'Putting the model part into the memory of your card.'],
+  ready: ['Ready', 'Waiting for a question from a member.', ''],
+  paused: ['Paused', '', ''],
+  problem: ['Problem', 'Something went wrong. We try again by ourselves.', ''],
+  stopping: ['Stopping', '', 'Freeing the memory of your card.'],
 };
 
 /** "Paused" is only for what the member did. Everything else ends by itself. */
-const PAUSES: Record<NonNullable<ShownSharing['pause']>, [title: string, text: string]> = {
-  asked: ['Paused by you', 'Your card is free. Sharing starts again when you press Resume.'],
-  card_in_use: ['On, waiting for your card', 'Another program is using the card. Sharing starts by itself when the card has been free for 5 minutes.'],
-  hot: ['On, waiting for your card', 'The graphics card is too hot. Sharing starts by itself when it has cooled down.'],
-  battery: ['On, waiting for power', 'The laptop is on battery. Sharing starts by itself when it is plugged in.'],
-  in_use: ['On, waiting until you are away', 'Sharing starts by itself when you have not used the computer for 5 minutes. Until then, your card is free. To share right now, choose Always.'],
-  unknown: ['On, but not sharing', 'This desktop doesn’t tell vorqify whether you are using the computer. To share, choose Always.'],
+const PAUSES: Record<NonNullable<ShownSharing['pause']>, [title: string, text: string, details: string]> = {
+  asked: ['Paused by you', '', 'Your card is free. Sharing starts again when you press Resume.'],
+  card_in_use: ['Waiting until your card is free', '', 'Another program is using the card. Sharing starts by itself when the card has been free for 5 minutes.'],
+  hot: ['Waiting until your card has cooled down', '', 'The graphics card is too hot. Sharing starts by itself when it has cooled down.'],
+  battery: ['Waiting until your laptop is plugged in', '', 'The laptop is on battery. Sharing starts by itself when it is plugged in.'],
+  in_use: ['Waiting until you’re away', '', 'Sharing starts by itself when you have not used the computer for 5 minutes. Until then, your card is free. To share right now, choose Always.'],
+  unknown: ['Not sharing yet. Choose Always to share', '', 'This desktop doesn’t tell vorqify whether you are using the computer.'],
 };
 
 /** One part alone can't answer. */
 const isAlone = ({ state, model, connected }: ShownSharing) => state === 'ready' && !connected && !!model && model.parts > 1;
 
-const ALONE: [title: string, text: string] = ['Ready, waiting for other computers', 'Your card has its part of the model, but no other computer of the group is connected. Questions come when the other parts are online.'];
+const ALONE: [title: string, text: string, details: string] = ['Ready. Waiting for other members', '', 'Your card has its part of the model, but no other computer of the group is connected. Questions come when the other parts are online.'];
+
+/** Said by the agent and by vorqify-server, with numbers. */
+const isTooFull = ({ state, message }: ShownSharing) => (state === 'problem' || state === 'waiting') && message.includes('free memory');
 
 /** The color of the dot. The title says the same in words. */
 function light(shown: ShownSharing): string {
@@ -149,28 +175,30 @@ function sharing(shown: ShownSharing): Child[] {
   const { card, possible, state, message, pause, model, download, questions, connected, locked } = shown;
   if (state === 'off') {
     if (possible) return intro(shown);
-    return [p('This computer can’t share yet. Sharing needs Linux and an NVIDIA card with its driver. You can still ask for code.')];
+    return [p('This computer can’t share yet. You can still ask for code.'), more('cannot', 'Sharing needs Linux and an NVIDIA card with its driver.')];
   }
   const paused = state === 'paused' && pause ? PAUSES[pause] : null;
-  const [title, text] = questions ? ['Working', 'Helping to answer a question.'] : paused ?? (isAlone(shown) ? ALONE : STATES[state]);
+  const [title, text, details] = questions ? ['Working', 'Helping to answer a question.', ''] : paused ?? (isAlone(shown) ? ALONE : STATES[state]);
   const canChange = state !== 'stopping' && state !== 'starting';
   const facts = [
+    details,
+    // It starts with a small letter when it comes from the sharing program.
+    message && !paused && message[0]!.toUpperCase() + message.slice(1),
+    card && `Your card: ${card}`,
     model && `Part ${model.part} of ${model.parts} of ${model.name}`,
     state === 'ready' && !isAlone(shown) && `Connected to ${connected} other ${connected === 1 ? 'computer' : 'computers'}`,
-    locked && 'Your files are locked: the sharing program can’t open them.',
+    download && `${download.done_mb} of ${download.total_mb} MB`,
   ];
   const bar = document.createElement('progress');
   if (download) [bar.max, bar.value] = [Math.max(download.total_mb, 1), download.done_mb];
   bar.setAttribute('aria-label', 'Download');
   return [
-    card && p(card, 'dim'),
     el('div', { class: 'box' },
       el('h3', { role: 'status', class: `light ${light(shown)}` }, title),
-      message && !paused && p(message, state === 'problem' ? 'bad' : ''),
-      text && p(text),
-      download && bar,
-      download && p(`${download.done_mb} of ${download.total_mb} MB`, 'dim small'),
-      ...facts.map((fact) => fact && p(fact, 'dim')),
+      isTooFull(shown) ? p('Your card is too full at the moment. We try again by ourselves.') : text && p(text),
+      download && el('div', { class: 'row' }, bar, `${Math.floor((bar.value / bar.max) * 100)}%`),
+      locked && p('Your files are locked: the sharing program can’t open them.', 'dim'),
+      more('sharing', ...facts),
       canChange && el('div', { class: 'wrap' },
         pause === 'asked' ? button('Resume', { type: 'pauseSharing', pause: false }, 'primary') : button('Pause', { type: 'pauseSharing', pause: true }),
         button('Stop sharing', { type: 'stopSharing' }))),
@@ -184,14 +212,17 @@ function earned({ earned: work, sharing: { state } }: PanelState): Child {
   if (!work || (state === 'off' && !work.answers && !work.own_answers)) return null;
   const answers = (count: number) => `${count.toLocaleString()} ${count === 1 ? 'answer' : 'answers'}`;
   return el('div', { class: 'box' },
-    el('h3', {}, `${work.trial ? 'Trial credits' : 'Credits'}: ${amount(work.pay ? work.left : work.credits)}${work.pay ? ' left' : ''}`),
+    el('h3', {}, `Credits: ${amount(work.pay ? work.left : work.credits)}`),
     p(`Your computers worked on ${answers(work.answers)} for other members.`),
-    !!work.own_answers && p(`They also worked on ${answers(work.own_answers)} for yourself. Your own questions earn nothing.`, 'dim'),
-    work.waiting > 0 && p(`${amount(work.waiting)} more wait for a check. Now and then, another member’s computer repeats a small piece of an answer. Credits count once both have often said the same.`, 'dim'),
+    work.waiting > 0 && p(`${amount(work.waiting)} more are being checked.`),
     work.refused > 0 && p(`${amount(work.refused)} do not count, because the answers were often different from those of other computers.`, 'dim'),
-    work.pay && p('After your free questions of the day, credits pay for more. One credit is about 1,000 tokens, read or written.', 'dim'),
+    work.pay && p('After your free questions of the day, credits pay for more.', 'dim'),
     work.goes_first && p('When it is busy, your questions go first.'),
-    work.trial && p(`This is a trial. ${work.pay ? 'The' : 'These credits pay for nothing yet, and the'} rules can still change.`, 'dim small'));
+    work.trial && p(`This is a trial. ${work.pay ? 'The' : 'These credits pay for nothing yet, and the'} rules can still change.`, 'dim small'),
+    more('credits',
+      'One credit is about 1,000 tokens, read or written.',
+      !!work.own_answers && `Your computers also worked on ${answers(work.own_answers)} for yourself. Your own questions earn nothing.`,
+      'Now and then, another member’s computer repeats a small piece of an answer. Credits count once both have often said the same.'));
 }
 
 const offer = ({ sharing }: PanelState): Child[] => [
@@ -206,27 +237,66 @@ const warning = (): Child[] => [
   button('Start coding', { type: 'agreed' }, 'primary wide'),
 ];
 
+const fixButton = (style = '') => button('Fix my code until the tests pass', { type: 'fix' }, style);
+
 function samples({ file }: PanelState): Child {
-  if (!file?.sent) return p('Open a file to ask about it.', 'dim');
+  if (!file?.sent) return el('div', { class: 'stack' }, fixButton(), p('Or open a file to ask about it.', 'dim'));
   const questions = ['Explain this file', 'Find mistakes in this file', 'Write tests for this file'];
-  return el('div', { class: 'stack' }, p('Try one of these:', 'dim'), el('div', { class: 'wrap' }, ...questions.map((text) => button(text, () => ask(text)))));
+  return el('div', { class: 'stack' }, p('Try one of these:', 'dim'), el('div', { class: 'wrap' }, ...questions.map((text) => button(text, () => ask(text))), fixButton()));
 }
 
-function message({ id, question, sent, answer, state, note, model, change, newCode }: ShownMessage): HTMLElement {
+function changeBox({ id, file, added, removed, state }: ShownChange & { id: number }, accept: string, accepted: string): HTMLElement {
+  return el('div', { class: 'box' },
+    el('div', { class: 'row' }, state === 'open' ? button(file, { type: 'review', id }, 'link') : file,
+      el('span', {}, el('span', { class: 'ok' }, `+${added}`), ' ', el('span', { class: 'bad' }, `−${removed}`))),
+    state === 'open' && el('div', { class: 'wrap' }, button(accept, { type: 'accept', id }, 'primary'), button('Reject', { type: 'reject', id })),
+    state === 'accepted' && p(accepted, 'ok'),
+    state === 'rejected' && p('Not used.', 'dim'));
+}
+
+const MARKS = { doing: '', good: '✓', bad: '✗', plain: '•' };
+
+/** The small agent: first the command, then each step. */
+function fixing(id: number, { stage, command, folder, problem, unsaved, most, steps, note, undo }: ShownFix): HTMLElement {
+  if (stage === 'ask') {
+    const input = document.createElement('input');
+    [input.value, input.placeholder] = [command, 'Such as npm test'];
+    input.setAttribute('aria-label', 'Command that runs the tests');
+    const run = () => send({ type: 'runTests', id, command: input.value });
+    input.addEventListener('keydown', (event) => event.key === 'Enter' && !event.isComposing && run());
+    return el('div', { class: 'box' },
+      p(command ? `vorqify runs this on your computer, in the folder ${folder}:` : `Which command runs your tests? It runs on your computer, in the folder ${folder}.`),
+      input,
+      problem && p(problem, 'bad'),
+      p(`If tests fail, vorqify suggests a repair and asks before it changes anything. Each try is one question, and it stops after ${most}. Running tests is free.`, 'dim'),
+      unsaved > 0 && p('Your unsaved files are saved first.', 'dim'),
+      el('div', { class: 'wrap' }, button(unsaved ? 'Save and run the tests' : 'Run the tests', run, 'primary'), button('Cancel', { type: 'cancelFix', id })));
+  }
+  const tests = steps.some(({ text }) => text.includes('tests') || text.includes('test '));
+  return el('div', { class: 'steps' },
+    ...steps.map(({ text, state, said, change }) => el('div', { class: `step ${state}` },
+      el('p', {}, el('span', { class: 'mark', label: state }, MARKS[state]), text),
+      said ? markdown(said) : null,
+      change && changeBox(change, 'Accept and run the tests', 'Accepted and saved.'),
+      change?.state === 'open' && p('The tests will run this code on your computer.', 'dim small'))),
+    stage === 'passed' && steps.length > 1 && p('Done. All tests pass.', 'ok'),
+    note && p(note),
+    stage !== 'working' && el('div', { class: 'wrap' },
+      tests && button('Show the test output', { type: 'output' }, 'link'),
+      undo && stage !== 'review' && button('Undo all changes', { type: 'undoFix', id }, 'link')));
+}
+
+function message({ id, question, sent, answer, state, note, model, change, newCode, fix }: ShownMessage): HTMLElement {
   const status = state === 'waiting' && p(sent ? `Reading ${sent}…` : 'Reading your question…', 'dim');
   return el('article', {},
     el('div', { class: 'me' }, question),
     status,
     answer ? markdown(answer) : null,
-    change && el('div', { class: 'box' },
-      el('div', { class: 'row' }, change.state === 'open' ? button(change.file, { type: 'review', id }, 'link') : change.file,
-        el('span', {}, el('span', { class: 'ok' }, `+${change.added}`), ' ', el('span', { class: 'bad' }, `−${change.removed}`))),
-      change.state === 'open' && el('div', { class: 'wrap' }, button('Accept', { type: 'accept', id }, 'primary'), button('Reject', { type: 'reject', id })),
-      change.state === 'accepted' && p('Accepted. The file is not saved yet.', 'ok'),
-      change.state === 'rejected' && p('Rejected. Nothing was changed.', 'dim')),
+    fix ? fixing(id, fix) : null,
+    change && changeBox({ ...change, id }, 'Accept', 'Accepted. The file is not saved yet.'),
     newCode && el('div', {}, button('Open as a new file', { type: 'newFile', id })),
     note && p(note, state === 'failed' ? 'bad' : 'dim'),
-    state === 'done' && p(`${model} on this computer`, 'dim small'));
+    (state === 'done' && !fix?.stage.match(/ask|working/)) && more(`answer ${id}`, model && `Answered by ${model}, on this computer.`));
 }
 
 function main(state: PanelState): Child[] {
@@ -251,8 +321,7 @@ function drawComposer({ file, busy, messages, left, earned: work }: PanelState) 
   else if (file.blocked) chip.replaceChildren(el('span', { class: 'dim' }, `${file.name} ${file.blocked}`));
   else if (file.sent) chip.replaceChildren(el('span', { class: 'file' }, name, el('button', { class: 'x', label: `Do not send ${file.name}`, title: 'Do not send this file', onclick: () => send({ type: 'sendFile', send: false }) }, '×')));
   else chip.replaceChildren(button(`Add ${file.name}`, { type: 'sendFile', send: true }));
-  const model = messages.at(-1)?.model || 'Small test model';
-  action.replaceChildren(el('span', { class: 'dim small' }, `${model}, on this computer`), busy ? button('Stop', { type: 'stop' }) : button('Ask', () => ask(), 'primary'));
+  action.replaceChildren(el('span', { class: 'dim small' }, 'Small test model, on this computer'), ...(busy ? [button('Stop', { type: 'stop' })] : [messages.length > 0 && el('button', { title: 'Fix my code until the tests pass', onclick: () => send({ type: 'fix' }) }, 'Fix tests'), button('Ask', () => ask(), 'primary')].filter((child) => child !== false)));
 }
 
 function draw(next: PanelState) {

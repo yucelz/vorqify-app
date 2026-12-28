@@ -312,6 +312,7 @@ fn guarded(
     #[cfg(unix)]
     command.process_group(0); // Ctrl+C is for us, and we stop the engine
     let threads = device.threads().to_string();
+    forget_environment(&mut command);
     command
         .stdin(Stdio::piped())
         .stdout(log.try_clone()?)
@@ -329,6 +330,19 @@ fn guarded(
         command.env("CUDA_VISIBLE_DEVICES", name);
     }
     Ok(command)
+}
+
+/// People keep passwords and keys for other services in the environment, and VS Code hands
+/// it to us. The engine gets only what it may need.
+fn forget_environment(command: &mut Command) {
+    let needed = |name: &str| {
+        matches!(name, "PATH" | "LANG" | "TZ")
+            || ["LC_", "CUDA_", "NVIDIA_"]
+                .iter()
+                .any(|start| name.starts_with(start))
+    };
+    command.env_clear();
+    command.envs(std::env::vars().filter(|(name, _)| needed(name)));
 }
 
 /// The guard itself: runs a program inside the lock until it ends, or until our input
@@ -370,7 +384,7 @@ pub fn locked(guard: &str, words: &[&str]) -> Result<()> {
     let _ = guard;
     let (allowed, words) = Allowed::from_words(words)?;
     lock::lock(&allowed)?;
-    lock::only_tcp(&allowed)?;
+    lock::restrict_calls(&allowed)?;
     let [program, arguments @ ..] = words else {
         bail!("the guard needs a program");
     };
@@ -386,14 +400,23 @@ pub fn locked(guard: &str, words: &[&str]) -> Result<()> {
     Err(failed).with_context(|| format!("cannot start {program}"))
 }
 
-/// Does it start on this computer at all?
+/// Does it start on this computer at all? It runs inside the lock here, too.
 pub async fn check(program: &Path) -> Result<()> {
     let itself = program.parent().context("the engine has no folder")?;
-    let output = Command::new(program)
-        .arg("--version")
-        .env("LD_LIBRARY_PATH", itself)
-        .env("SKIPPY_ANALYTICS", "0")
-        .output();
+    let allowed = Allowed {
+        read: vec![itself.into()],
+        ..Allowed::default()
+    };
+    let mut command = Command::new(std::env::current_exe()?);
+    command.args(["locked", &std::process::id().to_string()]);
+    command
+        .args(allowed.to_words())
+        .arg(program)
+        .arg("--version");
+    forget_environment(&mut command);
+    command.env("LD_LIBRARY_PATH", itself);
+    command.env("SKIPPY_ANALYTICS", "0");
+    let output = command.stdin(Stdio::null()).output();
     let output = output.await.context("the engine cannot be started")?;
     if !output.status.success() {
         let reason = String::from_utf8_lossy(&output.stderr);
@@ -500,6 +523,21 @@ pub async fn model_name(at: SocketAddr) -> Result<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn the_engine_does_not_get_our_environment() {
+        // This test runs in an environment full of CARGO_….
+        let see = async |forget: bool| {
+            let mut command = Command::new("/usr/bin/env");
+            if forget {
+                forget_environment(&mut command);
+            }
+            String::from_utf8(command.output().await.unwrap().stdout).unwrap()
+        };
+        assert!(see(false).await.contains("CARGO"));
+        let left = see(true).await;
+        assert!(left.contains("PATH=") && !left.contains("CARGO"), "{left}");
+    }
 
     #[test]
     fn a_missing_library_is_found() {

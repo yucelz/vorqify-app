@@ -28,7 +28,7 @@ const cutOff = () => new ServerError('answer_failed', 'The connection to vorqify
 
 /** Calls `onText` for every piece. Returns whether the answer is complete, and not cut off by its limit. */
 export async function answer({ server, key }: Connection, question: Prepared, signal: AbortSignal, onText: (text: string) => void): Promise<boolean> {
-  const body = { messages: question.messages, max_tokens: question.maxTokens, temperature: 0, stream: true };
+  const body = { messages: question.messages, max_tokens: question.maxTokens, temperature: question.temperature ?? 0, stream: true };
   const response = await send(server, '/v1/chat/completions', { key, body, signal });
   if (!response.body) throw cutOff();
   let complete = false;

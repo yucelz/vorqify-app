@@ -48,3 +48,11 @@ textarea::placeholder,input::placeholder{color:var(--vscode-input-placeholderFor
 progress{width:100%;accent-color:var(--vscode-progressBar-background)}
 fieldset{margin:0}legend{padding:0 4px;font-weight:600}
 .choice{display:grid;grid-template-columns:auto 1fr;gap:8px;cursor:pointer}.choice input{width:auto;height:auto;margin:4px 0 0}
+.steps{display:grid;gap:10px}.step{display:grid;gap:8px}
+.mark{display:inline-block;width:1.4em;font-weight:600}.good .mark{color:var(--vscode-gitDecoration-addedResourceForeground)}.bad>p .mark{color:var(--vscode-errorForeground)}
+.step.bad{color:inherit}
+.doing .mark::before{content:'';display:inline-block;width:9px;height:9px;border:2px solid var(--vscode-progressBar-background);border-right-color:transparent;border-radius:50%;animation:turn 1s linear infinite}
+@keyframes turn{to{transform:rotate(1turn)}}
+@media (prefers-reduced-motion:reduce){.doing .mark::before{animation:none}}
+.row button{flex:none}
+progress{flex:1}

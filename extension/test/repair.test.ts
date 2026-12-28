@@ -1,0 +1,79 @@
+import assert from 'node:assert/strict';
+import { mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { test } from 'node:test';
+import { findSuspects, prepareRepair, readRepair, shortOutput } from '../src/repair.ts';
+import { countFailed, findTests, runTests } from '../src/runner.ts';
+
+function project(files: Record<string, string>): string {
+  const root = mkdtempSync(join(tmpdir(), 'vorqify-'));
+  for (const [name, text] of Object.entries(files)) {
+    mkdirSync(dirname(join(root, name)), { recursive: true });
+    writeFileSync(join(root, name), text);
+  }
+  return root;
+}
+const never = new AbortController().signal;
+
+test('finds the command that runs the tests', () => {
+  const script = '{"scripts":{"test":"vitest"}}';
+  const command = (files: Record<string, string>, from = '') => {
+    const root = project(files);
+    return findTests(root, join(root, from)).command;
+  };
+  assert.equal(command({ 'package.json': script }), 'npm test');
+  assert.equal(command({ 'pnpm-lock.yaml': '', 'packages/a/package.json': script, 'packages/a/src/a.ts': '' }, 'packages/a/src'), 'pnpm test');
+  assert.equal(command({ 'package.json': '{"scripts":{"test":"echo \\"Error: no test specified\\" && exit 1"}}' }), '');
+  assert.match(command({ 'tests/test_a.py': 'def test_a(): pass' }), /-m pytest/);
+  assert.match(command({ 'test_a.py': 'import unittest' }), /-m unittest$/);
+  assert.equal(command({ 'readme.md': '' }), '');
+});
+
+test('counts failed tests', () => {
+  assert.equal(countFailed('======= 2 failed, 1 passed, 1 error in 0.03s ======='), 3);
+  assert.equal(countFailed('FAILED (failures=1, errors=2)'), 3);
+  assert.equal(countFailed(' Test Files  1 failed (1)\n      Tests  2 failed (2)'), 2);
+  assert.equal(countFailed('# pass 3\n# fail 4'), 4);
+});
+
+test('Stop ends the tests and everything they started', async () => {
+  const stop = new AbortController();
+  const run = runTests({ folder: tmpdir(), command: 'sleep 20 & sleep 20' }, stop.signal, () => {});
+  setTimeout(() => stop.abort(), 200);
+  await assert.rejects(run);
+  const missing = await runTests({ folder: tmpdir(), command: 'no-such-program' }, never, () => {});
+  assert.match(missing.problem, /not found/);
+});
+
+test('sends only what belongs to the failure, and nothing private', () => {
+  const outside = project({ 'other.py': 'x = 1' });
+  const root = project({
+    'app/__init__.py': 'from .cart import total',
+    'app/cart.py': 'def total(): return 1',
+    'app/keys.py': 'API_KEY = "abcd1234efgh"',
+    'app/unused.py': '',
+    'tests/test_cart.py': 'from app import total\nfrom app.keys import API_KEY\nimport linked\ndef test(): assert total() == 2',
+  });
+  symlinkSync(join(outside, 'other.py'), join(root, 'linked.py'));
+  const output = `File "${root}/tests/test_cart.py", line 4, in test\npassword = "hunter2222"\nFAILED`;
+  const found = findSuspects(output, root, root);
+  assert.deepEqual(found.sources.map(({ name }) => name), ['app/cart.py', 'app/__init__.py']);
+  assert.deepEqual(found.tests.map(({ name }) => name), ['tests/test_cart.py']);
+  assert.deepEqual(found.secret, ['app/keys.py']);
+  const text = JSON.stringify(prepareRepair(found, output, root, [], 8192)!.messages);
+  assert.doesNotMatch(text, /hunter2222|abcd1234efgh/);
+  assert.ok(!text.includes(root));
+  assert.ok(shortOutput('x\n'.repeat(9000) + 'FAILED here\n' + 'y\n'.repeat(9000), root, 1000).includes('FAILED here'));
+});
+
+test('a repair changes the named file, and never a test', () => {
+  const file = (name: string, text: string) => ({ path: `/p/${name}`, name, text });
+  const sources = [file('a.py', 'def a():\n    return 1\n'), file('b.py', 'def b():\n    return 1\n')];
+  const repair = readRepair('It returned 1.\n\nFile: b.py\n```python\ndef b():\n    return 2\n```', sources)!;
+  assert.equal(repair.file.name, 'b.py');
+  assert.equal(repair.said, 'It returned 1.');
+  const method = [file('c.py', 'class C:\n    def one(self):\n        return 1\n')];
+  assert.equal(readRepair('```python\ndef one(self):\n    return 2\n```', method)!.placed.text, '    def one(self):\n        return 2');
+  assert.equal(readRepair('File: test_b.py\n```python\nassert True\n```', sources), null);
+});

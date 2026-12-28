@@ -9,6 +9,33 @@ export interface ShownChange {
   state: ChangeState;
 }
 
+export interface ShownStep {
+  text: string;
+  state: 'doing' | 'good' | 'bad' | 'plain';
+  /** What the model said about its repair. */
+  said?: string;
+  change?: ShownChange & { id: number };
+}
+
+/** The small agent at work. */
+export interface ShownFix {
+  /** First it asks if the command may run. In `review`, a change waits for the member. */
+  stage: 'ask' | 'working' | 'review' | 'passed' | 'ended';
+  command: string;
+  folder: string;
+  /** Why the command must be changed. */
+  problem: string;
+  /** How many files VS Code saves before the tests run. */
+  unsaved: number;
+  /** How many questions it uses at most. */
+  most: number;
+  steps: ShownStep[];
+  /** How it ended. */
+  note: string;
+  /** Accepted changes can be undone together. */
+  undo: boolean;
+}
+
 export interface ShownMessage {
   id: number;
   question: string;
@@ -22,6 +49,7 @@ export interface ShownMessage {
   change?: ShownChange;
   /** The answer has code that doesn't belong in the open file. */
   newCode?: boolean;
+  fix?: ShownFix;
 }
 
 export type View = 'start' | 'browser' | 'terms' | 'offer' | 'warning' | 'main';
@@ -107,7 +135,12 @@ export type FromPanel =
   | { type: 'review'; id: number }
   | { type: 'accept'; id: number }
   | { type: 'reject'; id: number }
-  | { type: 'newFile'; id: number };
+  | { type: 'newFile'; id: number }
+  | { type: 'fix' }
+  | { type: 'runTests'; id: number; command: string }
+  | { type: 'cancelFix'; id: number }
+  | { type: 'undoFix'; id: number }
+  | { type: 'output' };
 
 /** What the member's computers have done. */
 export interface Earned {
