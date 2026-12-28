@@ -23,6 +23,20 @@ If the engine does not run on the MacBook, the test still checks the encrypted c
 
 The results are also in `prototype/run/home_test.txt`. To see which computers answered each question, run `python3 tests/home/paths.py` on Ubuntu. To stop early, press Ctrl+C on both computers.
 
+## Again, with our own relay
+
+The first test, on 27 December 2026, used the free public relays. This one asks if our own relay does the same job (task D4). It takes about 15 minutes, needs less than 10 MB of phone data, and **costs money, up to about $0.25, so it needs yucelz's yes**.
+
+1. Claude rents a small machine for the relay (`python3 tests/rented/rent.py relay home`). After about 6 minutes, `rent.py relay home-command` shows a command. The machine deletes itself after 1.25 hours.
+2. **On the Ubuntu computer**, run that command. It is long, because it holds the certificate of the relay:
+
+       bash tests/home/ubuntu.sh 'https://…' LS0t…
+
+3. **On the MacBook**, in the same Wi-Fi: open Docker Desktop, and run the `curl` command that Ubuntu shows.
+4. When Ubuntu asks for it, connect the MacBook to the phone's hotspot, and press Enter on Ubuntu.
+
+The goal is *Phone hotspot: connected directly*.
+
 ## Good to know
 
 - To find each other over the internet, the two computers use the [free public relays](https://docs.iroh.computer/concepts/relays) of iroh, the connection library. The relays see the internet addresses and the size of the traffic, but not what is in it. The real app will use our own.

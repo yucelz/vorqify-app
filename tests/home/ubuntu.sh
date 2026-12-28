@@ -11,6 +11,13 @@ MODEL_SHA=ed5fa30c487b282ec156c29062f1222e5c20875a944ac98289dbd242e947f747   # S
 RUN=$PWD/prototype/run
 export SKIPPY_ANALYTICS=0
 
+# With our own relay: `bash tests/home/ubuntu.sh RELAY CERTIFICATE`, as rent.py prints it.
+if [ $# = 2 ]; then
+  mkdir -p "$RUN"
+  echo "$2" | base64 -d > "$RUN/relay.pem"
+  RELAY=$1
+fi
+
 say() { echo; echo "[$(date +%H:%M:%S)] $*"; }
 trap 'echo "The script stopped at line $LINENO: $BASH_COMMAND"' ERR
 
@@ -49,4 +56,5 @@ cargo build --release --locked -p vorqify-agent
 say "4 of 4: testing. To stop, press Ctrl+C"
 export SKIPPY=${SKIPPY:-$RUN/engine-cpu/skippy}
 export VORQIFY_AGENT=$PWD/target/release/vorqify-agent
+if [ -n "${RELAY:-}" ]; then export RELAY SSL_CERT_FILE=$RUN/relay.pem; fi
 exec python3 -u tests/home/home_test.py "$MODEL"

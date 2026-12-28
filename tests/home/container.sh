@@ -2,6 +2,7 @@
 # Runs in the Linux container on the MacBook: one engine and its router.
 cd /test
 export SKIPPY_ANALYTICS=0 LD_LIBRARY_PATH=/test/engine
+if [ -f relay.pem ]; then export SSL_CERT_FILE=/test/relay.pem; fi
 
 # The engine expects these from the system, and this small Linux does not have them.
 echo "Adding three system libraries, about a minute"

@@ -11,6 +11,8 @@
     python3 rent.py logs NAME [LINES]
     python3 rent.py watch                   deletes what does not start, and stops at the limit
     python3 rent.py delete NAME... | all
+    python3 rent.py home                    rents only our relay, for tests/home. COSTS MONEY
+    python3 rent.py home-command            what yucelz runs then, on the Ubuntu computer
     python3 rent.py relay ...               any of these for the short test of our own relay
 
 FOLDER has the descriptions made with describe.sh. `offers` needs no key. The others use a
@@ -114,6 +116,34 @@ cargo install -q --locked --root relay --features server --version $VQ_RELAY_VER
 fi
 echo "VQ built"
 python3 -u $VQ_PROGRAM
+sleep infinity"""
+
+
+# Only the relay, for tests/home. Anybody could use it, but nobody knows its address, and it
+# is gone after an hour. It can't read what it passes on.
+HOME = TIMER + START + """
+apt-get install -y -qq gcc rustc-1.97 cargo-1.97 >/dev/null && echo "VQ installed"
+openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days 2 \
+-subj "/CN=vorqify test relay" -addext "subjectAltName=IP:${PUBLIC_IPADDR// /}" \
+-addext "basicConstraints=critical,CA:FALSE" -keyout default.key -out default.crt 2>/dev/null
+export PATH=/usr/lib/rust-1.97/bin:$PATH
+cargo install -q --locked --root relay --features server --version $VQ_RELAY_VERSION iroh-relay 2>&1 | tail -5 | sed 's/^/VQ build /'
+cat > relay.toml <<END
+http_bind_addr = "127.0.0.1:8091"
+enable_quic_addr_discovery = true
+enable_metrics = false
+[tls]
+https_bind_addr = "0.0.0.0:$VAST_TCP_PORT_70001"
+quic_bind_addr = "0.0.0.0:$VAST_UDP_PORT_70002"
+hostname = "${PUBLIC_IPADDR// /}"
+cert_mode = "Manual"
+cert_dir = "/vorqify"
+[limits.client.rx]
+bytes_per_second = 1000000
+max_burst_bytes = 4000000
+END
+echo "VQ relay: https://${PUBLIC_IPADDR// /}:$VAST_TCP_PORT_70001?udp=$VAST_UDP_PORT_70002 $(grep -v CERT default.crt | tr -d '\\n')"
+relay/bin/iroh-relay --config-path relay.toml 2>&1 | sed 's/^/VQ log /'
 sleep infinity"""
 
 
@@ -349,6 +379,28 @@ def rent_server(descriptions):
          SERVER_IMAGE, ports)
 
 
+def rent_home_relay():
+    before = load()
+    if before and ours(before):
+        raise SystemExit("There is a test already. Delete it first")
+    offers = server_offers()
+    if not offers:
+        raise SystemExit("No small machine is cheap enough now")
+    state = dict(credit=credit(), machines={})
+    rent(state, "server", offers[0], SERVER_DISK, SERVER_HOURS, SERVER_DOWN, HOME,
+         dict(VQ_RELAY_VERSION=RELAY_VERSION), SERVER_IMAGE,
+         [f"{PORT + 1}:{PORT + 1}", f"{PORT + 2}:{PORT + 2}/udp"])
+
+
+def home_command():
+    said = [line for line in read_log("server") or [] if line.startswith("VQ relay: ")]
+    if not said:
+        raise SystemExit("The relay is not ready yet")
+    address, certificate = said[-1].split()[2:]
+    pem = f"-----BEGIN CERTIFICATE-----\n{certificate}\n-----END CERTIFICATE-----\n"
+    print(f"bash tests/home/ubuntu.sh '{address}' {base64.b64encode(pem.encode()).decode()}")
+
+
 def site_port(server):
     """Vast.ai chooses the number. With more than one port, only the machine knows which is which."""
     ports = [to[0]["HostPort"] for name, to in (server.get("ports") or {}).items() if name.endswith("/tcp")]
@@ -477,6 +529,10 @@ if __name__ == "__main__":
             offers()
         case ["server", folder]:
             rent_server(Path(folder).resolve())
+        case ["home"]:
+            rent_home_relay()
+        case ["home-command"]:
+            home_command()
         case ["cards", count]:
             rent_cards(int(count))
         case ["update", folder]:

@@ -50,6 +50,9 @@ pub struct Group {
     /// Use the free public relays to find each other.
     #[serde(default)]
     pub public_relays: bool,
+    /// Or use our own, written as in the setting RELAYS of vorqify-server.
+    #[serde(default)]
+    pub relays: Vec<String>,
 }
 
 /// The settings of this computer.
@@ -203,7 +206,7 @@ pub async fn run(options: Options, stop: impl Future<Output = ()>) -> Result<()>
             places: group.places,
             members: group.members,
             model: String::new(),
-            relays: Vec::new(),
+            relays: group.relays,
         },
         (None, Some(server)) => {
             tokio::spawn(server::follow(server, key.clone(), lists_in.clone()));

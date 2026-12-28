@@ -319,7 +319,10 @@ mod tests {
             done_mb: 812,
             total_mb: 2400,
         });
-        assert_eq!(labels(&icon(&getting))[..2], ["vorqify: Getting ready", "33%"]);
+        assert_eq!(
+            labels(&icon(&getting))[..2],
+            ["vorqify: Getting ready", "33%"]
+        );
     }
 
     #[tokio::test(start_paused = true)]
