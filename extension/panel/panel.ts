@@ -258,20 +258,25 @@ function changeBox({ id, file, added, removed, state }: ShownChange & { id: numb
 const MARKS = { doing: '', good: '✓', bad: '✗', plain: '•' };
 
 /** The small agent: first the command, then each step. */
-function fixing(id: number, { stage, command, folder, problem, unsaved, most, steps, note, undo }: ShownFix): HTMLElement {
+function fixing(id: number, { stage, command, folder, problem, unsaved, most, steps, note, undo, others, wrongFolder }: ShownFix): HTMLElement {
+  const openFolder = button('Open another folder', { type: 'openFolder' });
   if (stage === 'ask') {
     const input = document.createElement('input');
-    [input.value, input.placeholder] = [command, 'Such as npm test'];
+    [input.value, input.placeholder] = [command, 'Your test command'];
     input.setAttribute('aria-label', 'Command that runs the tests');
     const run = () => send({ type: 'runTests', id, command: input.value });
     input.addEventListener('keydown', (event) => event.key === 'Enter' && !event.isComposing && run());
     return el('div', { class: 'box' },
-      p(command ? `vorqify runs this on your computer, in the folder ${folder}:` : `Which command runs your tests? It runs on your computer, in the folder ${folder}.`),
+      ...(command ? [p(`vorqify runs this on your computer, in the folder ${folder}:`)] : [
+        el('h3', {}, others.length ? 'Which project?' : 'No tests found'),
+        p(others.length ? `Several folders in ${folder} have tests: ${others.slice(0, 5).join(', ')}${others.length > 5 ? ' and more' : ''}. Open a file from the one you want, and start again.` : `vorqify found no tests in the folder ${folder}. Is this your project?`),
+        p('If you know the command that runs your tests, type it here:'),
+      ]),
       input,
       problem && p(problem, 'bad'),
       p(`If tests fail, vorqify suggests a repair and asks before it changes anything. Each try is one question, and it stops after ${most}. Running tests is free.`, 'dim'),
       unsaved > 0 && p('Your unsaved files are saved first.', 'dim'),
-      el('div', { class: 'wrap' }, button(unsaved ? 'Save and run the tests' : 'Run the tests', run, 'primary'), button('Cancel', { type: 'cancelFix', id })));
+      el('div', { class: 'wrap' }, button(unsaved ? 'Save and run the tests' : 'Run the tests', run, command ? 'primary' : ''), wrongFolder && openFolder, button('Cancel', { type: 'cancelFix', id })));
   }
   const tests = steps.some(({ text }) => text.includes('tests') || text.includes('test '));
   return el('div', { class: 'steps' },
@@ -284,6 +289,7 @@ function fixing(id: number, { stage, command, folder, problem, unsaved, most, st
     note && p(note),
     stage !== 'working' && el('div', { class: 'wrap' },
       tests && button('Show the test output', { type: 'output' }, 'link'),
+      stage === 'ended' && wrongFolder && openFolder,
       undo && stage !== 'review' && button('Undo all changes', { type: 'undoFix', id }, 'link')));
 }
 

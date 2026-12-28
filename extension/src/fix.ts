@@ -68,14 +68,14 @@ export class Fix {
     this.tests = findTests(root, open && dirname(open));
     this.tests.command = helpers.memory.get<string>(this.memoryKey) ?? this.tests.command;
     this.shown = {
-      stage: 'ask', command: this.tests.command, folder: vscode.workspace.asRelativePath(this.tests.folder, true), problem: '',
+      stage: 'ask', command: this.tests.command, folder: vscode.workspace.asRelativePath(this.tests.folder, true), problem: '', others: this.tests.others ?? [], wrongFolder: !this.tests.command,
       unsaved: unsaved(), most: MOST_TRIES, steps: [], note: '', undo: false,
     };
     if (this.tests.folder === root) this.shown.folder = root.split(/[\\/]/).pop()!;
   }
 
   private get memoryKey() {
-    return `vorqify.tests.${this.tests.folder}`;
+    return `vorqify.testCommand.${this.tests.folder}`;
   }
 
   get busy() {
@@ -101,19 +101,22 @@ export class Fix {
     command = command.trim();
     if (this.shown.stage !== 'ask' || this.busy) return;
     if (!command) {
-      this.shown.problem = 'Type the command that runs your tests.';
+      this.shown.command = '';
+      this.shown.problem = 'The command is empty. Type the command that runs your tests, or open the folder of your project.';
+      this.shown.wrongFolder = true;
       return this.helpers.changed();
     }
     this.tests.command = this.shown.command = command;
     this.shown.problem = '';
     await this.work(async (signal) => {
-      await this.helpers.memory.update(this.memoryKey, command);
       const run = await this.test(signal);
+      await this.helpers.memory.update(this.memoryKey, run.problem ? undefined : command);
       if (run.problem) {
         // Nothing has changed yet, so the member can correct the command.
         this.shown.steps = [];
         this.shown.stage = 'ask';
         this.shown.problem = run.problem;
+        this.shown.wrongFolder = true;
         return;
       }
       await this.next(run, signal);
@@ -265,7 +268,8 @@ export class Fix {
     if (!suspects.sources.length) {
       this.end(suspects.secret.length
         ? `${suspects.secret.join(', ')} looks like it contains a password or key, so nothing was sent.`
-        : 'vorqify could not find the file to repair. Open it in the editor, then start again.');
+        : `The tests failed, but vorqify found no code to repair in the folder ${this.shown.folder}. If this is not your project, open its folder. If it is, open the file with the mistake and start again.`);
+      this.shown.wrongFolder = !suspects.secret.length;
       return true;
     }
     const step = this.step('Asking the model');
