@@ -804,6 +804,7 @@ On 27 December 2026 the routers got encrypted connections. All of this was still
   - The relay worked, with the access check and on random ports. One answer had about 7.5 words (tokens) a second, and two at once 6.7 each. With the free public relay and the 80B it was 4.5.
   - **None of the 6 connections became direct.** Rented cards are in containers, and the server under them also takes packets that nobody has asked for. When such a packet comes first, Linux gives the container another port than the one the others know. We could not look into the rented servers, but with this one difference our made-up homes also stay on the relay, and without it they connect directly. Home routers normally drop such packets.
   - **When the relay ended, nothing answered any more,** because nobody had a direct way. So we need at least two relays before many members depend on them.
+  - **Two relays work.** Tested later that day on one computer, with two made-up homes that let no UDP out, both relays stopped one after the other: the homes were connected again through the other relay after 2.3 seconds each time. Before, it was 6.5 seconds, because they waited until the silent connection was given up.
   - Without the relay's UDP port, all data took HTTPS, with the same speed.
   - The engine ran on all four cards inside the smaller lock of the security check.
   - Still open: two real homes with our relay.

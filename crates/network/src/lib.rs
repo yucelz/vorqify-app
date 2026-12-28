@@ -47,6 +47,9 @@ const DIAL_EVERY_LATER: Duration = Duration::from_secs(3);
 /// A silent connection is closed after this long. The router notices silence
 /// earlier, but gives a short interruption the chance to pass.
 const IDLE_TIMEOUT: Duration = Duration::from_secs(6);
+/// With more than one relay, we give up a connection through a relay after this long, and
+/// call again through another one. Longer than two signs of life.
+const RELAY_SILENT: Duration = Duration::from_millis(2500);
 /// Data on its way to one member, in bytes. Enough for 100 Mbit/s over long distances,
 /// and a new limit works soon.
 const SEND_WINDOW: u64 = 2 * 1024 * 1024;
@@ -405,6 +408,13 @@ impl Line {
         }
     }
 
+    /// Whoever listens to this connection then says that it is lost.
+    fn close(&self, reason: &[u8]) {
+        if let Some(current) = &*self.current() {
+            current.connection.close(0u32.into(), reason);
+        }
+    }
+
     fn is_removed(&self) -> bool {
         self.removed.load(Ordering::Relaxed)
     }
@@ -508,8 +518,13 @@ async fn keep_calling(endpoint: Endpoint, shared: Arc<Shared>, line: Arc<Line>, 
         sleep(DIAL_EVERY * 2).await; // most of the time, they call first
     }
     let mut failures = 0;
+    let mut heard = Heard::default();
     while !endpoint.is_closed() && !line.is_removed() {
         let address = line.address().clone();
+        if address.relay_urls().count() > 1 && heard.silent_relay(&line) {
+            // A new call would take the same way as long as this connection exists.
+            line.close(b"the relay is silent");
+        }
         if line.is_connected() || address.is_empty() && !anywhere {
             failures = 0;
         } else {
@@ -525,6 +540,29 @@ async fn keep_calling(endpoint: Endpoint, shared: Arc<Shared>, line: Arc<Line>, 
             DIAL_EVERY
         })
         .await;
+    }
+}
+
+/// When we last heard something on the connection to a member.
+#[derive(Default)]
+struct Heard(Option<(usize, u64, Instant)>);
+
+impl Heard {
+    /// Is the member connected through a relay, and silent for too long?
+    fn silent_relay(&mut self, line: &Line) -> bool {
+        let now = line.current().as_ref().map(|c| {
+            let bytes = c.connection.stats().udp_rx.bytes;
+            (c.connection.stable_id(), bytes)
+        });
+        let Some((id, bytes)) = now else {
+            return false;
+        };
+        let since = match self.0 {
+            Some((old, before, since)) if (old, before) == (id, bytes) => since,
+            _ => Instant::now(),
+        };
+        self.0 = Some((id, bytes, since));
+        since.elapsed() > RELAY_SILENT && line.route() == Route::Relay
     }
 }
 

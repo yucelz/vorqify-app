@@ -26,6 +26,8 @@ Members open no ports. Their computers use any free one.
 3. Start it: `docker run -d --restart unless-stopped --network host -v relay:/var/lib/relay -v ./relay.toml:/etc/relay.toml:ro vorqify-relay`
 4. Set `RELAYS=https://relay.example.com` in vorqify-server. With other ports: `RELAYS=https://relay.example.com:8443?udp=9000`
 
+**Run two, in different places.** Name both in `RELAYS`, with a comma between them. Members then use the nearer one. If it ends, those who need a relay are connected through the other one after about 2.5 seconds. With only one relay, they stop answering until it is back.
+
 Two relays in different places are better than one: if one ends, computers without a direct way still reach each other. Write both into `RELAYS`, with a comma between them.
 
 `tests/rented/relay_server.py` tests the relay with made-up homes, or with rented computers.
