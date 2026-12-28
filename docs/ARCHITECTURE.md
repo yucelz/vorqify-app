@@ -622,7 +622,7 @@ Each step ends with something we can see working.
 - sends the question, the last two questions with their answers, and the file shown next to the question or its selected lines
 - does not send questions or files that look like they contain a password or key. This finds common forms only
 - finds the place for the model's code by comparing it with the file, because small models do not always return exactly what was asked
-- changes the file only after *Accept*, and never runs the model's code
+- changes the file only after *Accept*. The chat never runs the model's code. The small agent (`src/fix.ts`) runs the project's tests with it, only after *Accept and run the tests*
 
 [How to try it](../tests/local/README.md).
 

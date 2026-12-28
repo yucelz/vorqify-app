@@ -57,7 +57,7 @@ struct TrayIcon {
     buttons: Buttons,
 }
 
-/// The state in words, the same as in VS Code.
+/// The state in a few words, the same as in VS Code (extension/panel/panel.ts).
 #[derive(Clone, Debug, PartialEq)]
 struct View {
     title: &'static str,
@@ -74,26 +74,33 @@ impl View {
         let alone = shown.model.as_ref().is_some_and(|m| m.parts > 1) && shown.connected == 0;
         let title = match (shown.state, shown.pause) {
             (State::Ready, _) if shown.questions > 0 => "Working",
-            (State::Ready, _) if alone => "Ready, waiting for other computers",
+            (State::Ready, _) if alone => "Ready. Waiting for other members",
             (State::Ready, _) => "Ready",
             (State::Paused, Some(Pause::Asked)) => "Paused by you",
-            (State::Paused, Some(Pause::CardInUse | Pause::Hot)) => "On, waiting for your card",
-            (State::Paused, Some(Pause::Battery)) => "On, waiting for power",
-            (State::Paused, Some(Pause::InUse)) => "On, waiting until you are away",
-            (State::Paused, _) => "On, but not sharing",
-            (State::Waiting, _) => "Waiting",
-            (State::Checking, _) => "Checking this computer",
-            (State::Testing, _) => "Testing the speed",
-            (State::Downloading, _) => "Downloading",
-            (State::Loading, _) => "Loading",
+            (State::Paused, Some(Pause::CardInUse)) => "Waiting until your card is free",
+            (State::Paused, Some(Pause::Hot)) => "Waiting until your card has cooled down",
+            (State::Paused, Some(Pause::Battery)) => "Waiting until your laptop is plugged in",
+            (State::Paused, Some(Pause::InUse)) => "Waiting until you're away",
+            (State::Paused, _) => "Not sharing yet",
+            (State::Waiting, _) => "Waiting for work",
+            (State::Checking | State::Testing | State::Downloading | State::Loading, _) => {
+                "Getting ready"
+            }
             (State::Problem, _) => "Problem",
             (State::Off, _) => "Stopping",
         };
-        let text = match &shown.download {
-            Some(p) => format!("{} of {} MB", p.done_mb, p.total_mb),
-            // The title says it already.
-            None if shown.pause.is_some() => String::new(),
-            None => shown.message.clone(),
+        // The numbers and reasons are in VS Code, under More details.
+        let too_full = shown.message.contains("free memory");
+        let text = match (&shown.download, shown.state) {
+            (Some(p), _) => format!("{}%", p.done_mb * 100 / p.total_mb.max(1)),
+            (None, State::Problem | State::Waiting) if too_full => {
+                "Your card is too full at the moment. We try again by ourselves.".into()
+            }
+            (None, State::Problem) => "Something went wrong. We try again by ourselves.".into(),
+            (None, State::Paused) if shown.pause == Some(Pause::Unknown) => {
+                "To share, choose Always in VS Code.".into()
+            }
+            _ => String::new(),
         };
         Self {
             title,
@@ -291,7 +298,7 @@ mod tests {
         );
         assert_eq!(
             icon(&now).title(),
-            "vorqify: Ready, waiting for other computers"
+            "vorqify: Ready. Waiting for other members"
         );
 
         let mut paused = shown(State::Paused);
@@ -302,6 +309,17 @@ mod tests {
             ["vorqify: Paused by you", "-", "Resume", "Stop sharing"]
         );
         assert_eq!(labels(&icon(&shown(State::Off))), ["vorqify: Stopping"]);
+
+        let mut full = shown(State::Problem);
+        full.message = "the card has 4.1 GB of free memory, and this part needs 5.2 GB".into();
+        let simple = "Your card is too full at the moment. We try again by ourselves.";
+        assert_eq!(labels(&icon(&full))[..2], ["vorqify: Problem", simple]);
+        let mut getting = shown(State::Downloading);
+        getting.download = Some(crate::control::Progress {
+            done_mb: 812,
+            total_mb: 2400,
+        });
+        assert_eq!(labels(&icon(&getting))[..2], ["vorqify: Getting ready", "33%"]);
     }
 
     #[tokio::test(start_paused = true)]

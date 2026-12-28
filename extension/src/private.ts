@@ -17,3 +17,11 @@ export const questionHasSecret = (text: string) => hasSecret(text) || IN_A_QUEST
 /** Files that are made for secrets are never added to a question. */
 export const isSecretFile = (path: string) =>
   /(^|[\\/])(\.env(\.(?!example$|sample$|template$)[^\\/]*)?|\.netrc|\.npmrc|\.pypirc|id_(rsa|dsa|ecdsa|ed25519)|[^\\/]*\.(pem|key|p12|pfx|jks))$/i.test(path);
+
+/** For text that is only read, such as the output of tests. */
+export const withoutSecrets = (text: string) =>
+  text
+    .replace(/-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(-----END [A-Z ]*PRIVATE KEY-----|$)/g, '(left out by vorqify)')
+    .split('\n')
+    .map((line) => (hasSecret(line) ? '(left out by vorqify)' : line))
+    .join('\n');

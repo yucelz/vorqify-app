@@ -8,15 +8,15 @@ import { Sharing } from './sharing.ts';
 
 /** In the status bar. */
 const STATUS = {
-  off: 'Not sharing', starting: 'Starting', checking: 'Checking', testing: 'Speed test', waiting: 'Waiting', downloading: 'Downloading',
-  loading: 'Loading', ready: 'Sharing', paused: 'Paused', problem: 'Problem', stopping: 'Stopping',
+  off: 'Not sharing', starting: 'Getting ready', checking: 'Getting ready', testing: 'Getting ready', waiting: 'Waiting', downloading: 'Getting ready',
+  loading: 'Getting ready', ready: 'Sharing', paused: 'Paused', problem: 'Problem', stopping: 'Stopping',
 } satisfies Record<ShownSharing['state'], string>;
 
 const openPanel = () => vscode.commands.executeCommand(`${PANEL}.focus`);
 
 export function activate(context: vscode.ExtensionContext) {
   const login = new Login(context);
-  const chat = new Chat(login);
+  const chat = new Chat(login, context.workspaceState);
   const sharing = new Sharing(context, login);
   const panel = new Panel(context, login, chat, sharing);
 
@@ -50,6 +50,10 @@ export function activate(context: vscode.ExtensionContext) {
     },
     account: () => login.website('account'),
     clear: () => chat.clear(),
+    fix: async () => {
+      await openPanel();
+      await panel.fix();
+    },
     accept: (uri?: vscode.Uri) => chat.accept(change(uri) ?? 0),
     reject: (uri?: vscode.Uri) => chat.reject(change(uri) ?? 0),
   };

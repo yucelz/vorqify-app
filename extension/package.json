@@ -14,7 +14,7 @@
   "main": "./dist/extension.js",
   "activationEvents": ["onStartupFinished", "onUri"],
   "capabilities": {
-    "untrustedWorkspaces": { "supported": true },
+    "untrustedWorkspaces": { "supported": "limited", "description": "vorqify runs the tests of a project only if you trust its folder." },
     "virtualWorkspaces": true
   },
   "contributes": {
@@ -30,6 +30,7 @@
       { "command": "vorqify.logOut", "title": "Log Out", "category": "vorqify", "enablement": "vorqify.loggedIn" },
       { "command": "vorqify.account", "title": "My Account", "category": "vorqify", "enablement": "vorqify.loggedIn" },
       { "command": "vorqify.clear", "title": "New Conversation", "category": "vorqify", "icon": "$(add)", "enablement": "vorqify.loggedIn" },
+      { "command": "vorqify.fix", "title": "Fix Until the Tests Pass", "category": "vorqify", "enablement": "vorqify.loggedIn" },
       { "command": "vorqify.accept", "title": "Accept", "category": "vorqify", "icon": "$(check)" },
       { "command": "vorqify.reject", "title": "Reject", "category": "vorqify", "icon": "$(close)" }
     ],

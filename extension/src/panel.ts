@@ -92,6 +92,13 @@ export class Panel implements vscode.WebviewViewProvider {
     await this.context.globalState.update(`vorqify.${step}`, true);
   }
 
+  /** The small agent. Nothing runs before the member allows it. */
+  async fix() {
+    this.tab = 'ask';
+    this.problem = this.state.view === 'main' ? await this.chat.startFix() : '';
+    this.draw();
+  }
+
   private async receive(message: FromPanel) {
     this.problem = '';
     switch (message.type) {
@@ -126,6 +133,11 @@ export class Panel implements vscode.WebviewViewProvider {
       case 'accept': await this.chat.accept(message.id); break;
       case 'reject': await this.chat.reject(message.id); break;
       case 'newFile': await this.chat.openNewFile(message.id); break;
+      case 'fix': await this.fix(); break;
+      case 'runTests': await this.chat.runTests(message.id, message.command); break;
+      case 'cancelFix': await this.chat.cancelFix(message.id); break;
+      case 'undoFix': await this.chat.undoFix(message.id); break;
+      case 'output': this.chat.showOutput(); break;
     }
     this.draw();
   }

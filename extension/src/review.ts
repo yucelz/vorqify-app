@@ -46,6 +46,12 @@ export class Review implements vscode.Disposable {
     });
   }
 
+  /** Opens the comparison again, if the member has closed it. */
+  async again(id: number) {
+    const change = this.changes.get(id);
+    if (change) await this.show(change);
+  }
+
   /** Returns why it didn't work, or nothing. The file is changed but not saved, so Undo works as always. */
   async accept(id: number): Promise<string> {
     const change = this.changes.get(id);

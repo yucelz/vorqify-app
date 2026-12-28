@@ -21,6 +21,8 @@ export interface Turn {
 export interface Prepared {
   messages: Message[];
   maxTokens: number;
+  /** 0: always the likeliest words. */
+  temperature?: number;
 }
 
 /** Code has about 3 letters for each token. A low guess is safe: the model refuses what doesn't fit. */
@@ -30,7 +32,8 @@ const SHORTEST_ANSWER = 400;
 const TURNS = 2;
 const LETTERS_PER_TURN = 1500;
 
-const tokens = (messages: Message[]) =>
+/** A guess. */
+export const countTokens = (messages: Message[]) =>
   Math.ceil(messages.reduce((sum, { content }) => sum + content.length + 20, 0) / LETTERS_PER_TOKEN);
 
 function rules(file: Attached | undefined): string {
@@ -45,7 +48,7 @@ If the user asks a question, answer in a few short sentences, without repeating 
 ${wanted}`;
 }
 
-const fence = (language: string, code: string) => `\`\`\`${language}\n${code}\n\`\`\``;
+export const fence = (language: string, code: string) => `\`\`\`${language}\n${code}\n\`\`\``;
 
 function ask(question: string, file: Attached | undefined, onlySelection: boolean): string {
   if (!file) return question;
@@ -72,7 +75,7 @@ export function prepare(question: string, file: Attached | undefined, onlySelect
     // A changed file is about as long as the old one.
     const code = !file ? 0 : less || file.selection ? selectedLength(file) : file.text.length;
     const answer = Math.max(SHORTEST_ANSWER, Math.ceil((code / LETTERS_PER_TOKEN) * 1.2) + 200);
-    const left = context - tokens(messages);
+    const left = context - countTokens(messages);
     if (left >= answer) return { messages, maxTokens: Math.min(left, LONGEST_ANSWER) };
   }
   return null;
