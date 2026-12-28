@@ -14,6 +14,7 @@
     python3 rent.py home                    rents only our relay, for tests/home. COSTS MONEY
     python3 rent.py home-command            what yucelz runs then, on the Ubuntu computer
     python3 rent.py relay ...               any of these for the short test of our own relay
+    python3 rent.py muse ...                any of these for the test of a model that thinks
 
 FOLDER has the descriptions made with describe.sh. `offers` needs no key. The others use a
 Vast.ai key without billing rights: as a network secret for console.vast.ai, or in the
@@ -62,6 +63,10 @@ SERVER_IMAGE = "ubuntu:24.04"        # the same system as the cards, because it 
 RELAY = "https://euc1-1.relay.n0.iroh.link"         # a free public one, for tests
 RELAY_VERSION = "1.7.0"  # of `iroh-relay`, for the test of our own relay
 RELAY_TEST = False       # see use_relay_test()
+MUSE_TEST = False        # see use_muse_test()
+CARD_KINDS = dict(gpu_ram={"gte": 24000}, gpu_name={"in": ["RTX 3090", "RTX 3090 Ti"]})
+LIKELY_HOURS = 2.0       # only to show a price
+NODE = "https://nodejs.org/dist/v22.24.0/node-v22.24.0-linux-x64.tar.xz"     # runs the small agent
 PORT = 70000             # Vast.ai gives a free port above this, the same inside and outside
 BRANCH = os.environ.get("VORQIFY_FILES_BRANCH", "rented-test-files")
 HERE = Path(__file__).resolve().parent
@@ -114,6 +119,9 @@ export PATH=/usr/lib/rust-1.97/bin:$PATH
 if [ -n "$VQ_RELAY_VERSION" ]; then
 cargo install -q --locked --root relay --features server --version $VQ_RELAY_VERSION iroh-relay 2>&1 | tail -5 | sed 's/^/VQ build /'
 fi
+if [ -n "$VQ_NODE_URL" ]; then
+mkdir node && curl -sfL "$VQ_NODE_URL" | tar xJ -C node --strip-components 1 && echo "VQ node $(node/bin/node --version)"
+fi
 echo "VQ built"
 python3 -u $VQ_PROGRAM
 sleep infinity"""
@@ -150,13 +158,29 @@ sleep infinity"""
 def use_relay_test():
     """Our own relay on the small machine, and 4 cheap cards in 4 countries without open ports."""
     global RELAY_TEST, LIMIT, MOST_CARDS, CARD_PRICE, CARD_HOURS, SERVER_HOURS, CARD_DOWN
-    global CARD_DISK, MOST_IN_ONE_COUNTRY, STATE
-    RELAY_TEST = True
+    global CARD_DISK, MOST_IN_ONE_COUNTRY, STATE, CARD_KINDS, LIKELY_HOURS
+    RELAY_TEST, LIKELY_HOURS = True, 0.5
+    # It has a tiny model, so any card that is not too old will do.
+    CARD_KINDS = dict(gpu_ram={"gte": 7900}, compute_cap={"gte": 750})
     LIMIT = 1.50
     MOST_CARDS, CARD_PRICE, MOST_IN_ONE_COUNTRY = 4, 0.25, 1
     CARD_HOURS, SERVER_HOURS = 1.0, 1.25
     CARD_DISK, CARD_DOWN = 20, 6
     STATE = STATE.with_name(".vorqify-rented-relay.json")
+
+
+def use_muse_test():
+    """3 cards that people have at home, in 3 countries, with one part of the model each."""
+    global MUSE_TEST, LIMIT, MOST_CARDS, CARD_PRICE, CARD_DISK, CARD_DOWN, MOST_IN_ONE_COUNTRY
+    global STATE, CARD_KINDS
+    MUSE_TEST = True
+    LIMIT = 2.00
+    MOST_CARDS, CARD_PRICE, MOST_IN_ONE_COUNTRY = 3, 0.25, 1
+    CARD_DISK, CARD_DOWN = 25, 10
+    CARD_KINDS = dict(gpu_ram={"gte": 11500}, gpu_name={"in": [
+        "RTX 3060", "RTX 3080 Ti", "RTX 3090", "RTX 4060 Ti", "RTX 4070", "RTX 4070S",
+        "RTX 4070 Ti", "RTX 4070S Ti", "RTX 5060 Ti", "RTX 5070", "RTX 5070 Ti"]})
+    STATE = STATE.with_name(".vorqify-rented-muse.json")
 
 
 # ---- Vast.ai
@@ -194,10 +218,7 @@ def most(offer, disk, hours, down):
 
 def card_offers(taken=()):
     """The cheapest cards: at most two in one country, and never the same machine twice."""
-    # The relay test has a tiny model, so any card that is not too old will do.
-    kind = (dict(gpu_ram={"gte": 7900}, compute_cap={"gte": 750}) if RELAY_TEST else
-            dict(gpu_ram={"gte": 24000}, gpu_name={"in": ["RTX 3090", "RTX 3090 Ti"]}))
-    found = [o for o in search(disk_space={"gte": CARD_DISK}, cuda_max_good={"gte": 12.8}, **kind)
+    found = [o for o in search(disk_space={"gte": CARD_DISK}, cuda_max_good={"gte": 12.8}, **CARD_KINDS)
              if o["dph_base"] <= CARD_PRICE]
     found.sort(key=lambda o: most(o, CARD_DISK, CARD_HOURS, CARD_DOWN))
     chosen, places, machines = [], [c for _, c in taken], {m for m, _ in taken}
@@ -337,7 +358,7 @@ def rent(state, name, offer, disk, hours, down, script, env, image=IMAGE, ports=
 
 def server_files(descriptions, made=None):
     """`made` is the certificate. An update leaves it out, because the cards know the old one."""
-    files = {name: (HERE / name).read_text() for name in ("server.py", "relay_server.py")}
+    files = {name: (HERE / name).read_text() for name in ("server.py", "relay_server.py", "muse_server.py")}
     files["relay.toml"] = (APP / "relay/relay.toml").read_text()
     if made:
         files |= {"ca.pem": made["ca"], "site.pem": made["site"], "site.key": made["key"]}
@@ -348,6 +369,9 @@ def server_files(descriptions, made=None):
             for project, parts in ((APP, ("Cargo.toml", "Cargo.lock", "crates")),
                                    (SERVER_CODE, ("Cargo.toml", "Cargo.lock", "src", "migrations")))
             for part in parts]
+    if MUSE_TEST:   # the small agent, and what it repairs
+        code += [(f"build/{APP.name}/{part}", APP / part) for part in
+                 ("extension/src", "extension/package.json", "tests/rented/repairs.ts", "tests/rented/broken")]
     code = [(name.replace(SERVER_CODE.name, "vorqify-server", 1), path) for name, path in code]
     return pack(files, code)
 
@@ -375,6 +399,8 @@ def rent_server(descriptions):
     if RELAY_TEST:
         env |= dict(VQ_PROGRAM="relay_server.py", VQ_RELAY_VERSION=RELAY_VERSION)
         ports += [f"{PORT + 1}:{PORT + 1}", f"{PORT + 2}:{PORT + 2}/udp"]    # see relay_server.py
+    if MUSE_TEST:
+        env |= dict(VQ_PROGRAM="muse_server.py", VQ_NODE_URL=NODE)
     rent(state, "server", offers[0], SERVER_DISK, SERVER_HOURS, SERVER_DOWN, SERVER, env,
          SERVER_IMAGE, ports)
 
@@ -510,7 +536,7 @@ def offers():
     for offer, disk, hours, down in ([(o, CARD_DISK, CARD_HOURS, CARD_DOWN) for o in cards]
                                      + [(o, SERVER_DISK, SERVER_HOURS, SERVER_DOWN) for o in small]):
         cost = most(offer, disk, hours, down)
-        likely = most(offer, disk, 0.5 if RELAY_TEST else 2, down)   # and 0.25 for the start
+        likely = most(offer, disk, LIKELY_HOURS, down)   # and 0.25 for the start
         total = [total[0] + likely, total[1] + cost]
         print(f"{offer['gpu_name']:12} {offer['geolocation']:20} ${offer['dph_base']:.3f} an hour, "
               f"likely ${likely:.2f}, at most ${cost:.2f}, "
@@ -523,6 +549,9 @@ if __name__ == "__main__":
     if sys.argv[1:2] == ["relay"]:
         del sys.argv[1]
         use_relay_test()
+    elif sys.argv[1:2] == ["muse"]:
+        del sys.argv[1]
+        use_muse_test()
     match sys.argv[1:]:
         case ["offers"]:
             offers()

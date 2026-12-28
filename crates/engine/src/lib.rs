@@ -30,8 +30,9 @@ use std::time::Duration;
 
 use vorqify_router::{Event, Frame, Lane, QuestionId, RunId};
 
-/// An engine that takes no data for this long is stuck.
-const WRITE_TIMEOUT: Duration = Duration::from_secs(60);
+/// An engine that takes no data for this long is stuck. As long as the server waits for the first
+/// word, because a slow card may first read the long questions of others.
+const WRITE_TIMEOUT: Duration = Duration::from_secs(180);
 /// Names of runs that the engine starts, see [`RunId`].
 const FROM_ENGINE: u64 = 1 << 63;
 

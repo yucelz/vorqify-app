@@ -2,6 +2,7 @@
 
     python3 rehearse.py FOLDER_WITH_DESCRIPTIONS [PLACES,PLACES]
     python3 rehearse.py FOLDER_WITH_DESCRIPTIONS PLACES relay    our own relay, see homes.py
+    python3 rehearse.py FOLDER_WITH_DESCRIPTIONS PLACES muse     a model that thinks, on 3 computers
 
 The same programs run as on the rented machines, with a small model on the processor. The
 six computers download their parts from the real download server. Needs nginx, PostgreSQL's
@@ -28,7 +29,8 @@ HOMES = ["usual", "usual", "usual", "usual", "strict", "no-udp"]
 RELAY_TCP, RELAY_UDP = 18443, 19000     # not the usual ports, on purpose
 
 
-def main(descriptions, places, relay=False):
+def main(descriptions, places, kind=""):
+    relay, count = kind == "relay", 3 if kind == "muse" else CARDS
     if certificates.NAME not in Path("/etc/hosts").read_text():
         sys.exit(f"First add this line to /etc/hosts:\n127.0.0.1 {certificates.NAME}")
     folder = Path(tempfile.mkdtemp(prefix="vorqify-rehearsal-"))
@@ -36,8 +38,8 @@ def main(descriptions, places, relay=False):
     print("Everything is in", folder, flush=True)
     files = folder / "server" / "files"
     files.mkdir(parents=True)
-    for number in places:
-        shutil.copy(descriptions / f"model-{number}.json", files)
+    for description in descriptions.glob("model-*.json"):
+        shutil.copy(description, files)
     # The model and the engine, if the descriptions say that they are on this server.
     if (descriptions / "files").is_dir():
         shutil.copytree(descriptions / "files", files, dirs_exist_ok=True)
@@ -62,7 +64,7 @@ def main(descriptions, places, relay=False):
 
     never = f"127.0.0.1,localhost,{certificates.NAME}"
     env = dict(os.environ, VQ_SITE=f"https://{certificates.NAME}:{PORT}", VQ_SECRET="rehearsal",
-               VQ_CARDS=str(CARDS), VQ_PLACES=",".join(places), VQ_TRY=os.environ.get("VQ_TRY", "0"), VQ_MAKER_KEY=maker,
+               VQ_CARDS=str(count), VQ_PLACES=",".join(places), VQ_TRY=os.environ.get("VQ_TRY", "0"), VQ_MAKER_KEY=maker,
                SSL_CERT_FILE=str(folder / "trust.pem"), NO_PROXY=never, no_proxy=never,
                SKIPPY_ANALYTICS="0")
     env.setdefault("VQ_LONG_INPUT", "2000")
@@ -74,12 +76,12 @@ def main(descriptions, places, relay=False):
         env |= dict(VQ_TRY=places[0], VQ_RELAY_TCP=str(RELAY_TCP), VQ_RELAY_UDP=str(RELAY_UDP))
         env.setdefault("VQ_RELAY_PROGRAM", shutil.which("iroh-relay") or "iroh-relay")
     machines = [subprocess.Popen(
-        [sys.executable, "-u", HERE / ("relay_server.py" if relay else "server.py")], env=dict(
-            env, VQ_FOLDER=str(folder / "server"), VQ_PROGRAMS=str(APP / "target/release"),
+        [sys.executable, "-u", HERE / f"{kind and kind + '_'}server.py"], env=dict(
+            env, VQ_FOLDER=str(folder / "server"), VQ_APP=str(APP), VQ_NODE=shutil.which("node") or "node", VQ_PROGRAMS=str(APP / "target/release"),
             VQ_SERVER=os.environ.get("VQ_SERVER") or str(
                 APP.parent / "vorqify-server/target/release/vorqify-server"),
             VQ_DATABASE=f"postgres://vorqify@127.0.0.1:{DATABASE_PORT}/postgres"))]
-    for number in range(1, CARDS + 1):
+    for number in range(1, count + 1):
         if relay and number == HOMES.index("strict") + 1:
             # The usual homes come first, so that they have all parts. Without the relay,
             # the others reach nobody.
@@ -103,7 +105,7 @@ def main(descriptions, places, relay=False):
 
 
 if __name__ == "__main__":
-    if len(sys.argv) not in (2, 3, 4) or sys.argv[3:] not in ([], ["relay"]):
+    if len(sys.argv) not in (2, 3, 4) or sys.argv[3:] not in ([], ["relay"], ["muse"]):
         sys.exit(__doc__)
     places = sys.argv[2] if len(sys.argv) > 2 else "2,4"
-    sys.exit(main(Path(sys.argv[1]).resolve(), places.split(","), relay=len(sys.argv) == 4))
+    sys.exit(main(Path(sys.argv[1]).resolve(), places.split(","), *sys.argv[3:]))

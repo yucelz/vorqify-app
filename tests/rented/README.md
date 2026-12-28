@@ -73,6 +73,24 @@ If this computer cannot reach the download server, put the model and the packed 
 
 **Done on 28 December 2026 for $0.26.** Everything went through our relay, and nothing directly. The likely reason is that rented cards are in containers on plain servers, and these are not like a home router: with `VQ_LIKE_SERVERS=1` the same happens in the rehearsal. So this test shows what the relay can do, but not what computers at home can do. Results: [ARCHITECTURE.md](../../docs/ARCHITECTURE.md), section 14.
 
+## The test of a model that thinks
+
+For Muse Glimmer 1.5 30B, Meta's own 4-bit file, in 3 parts on 3 cards that people have at home, such as the RTX 3060 with 12 GB, in 3 countries. There is one copy of each part, so this test does not show what happens when a card leaves. It measures:
+
+- How fast an answer is, for one question and for 4 at once, and how long 8,000 tokens take to read.
+- How long the model thinks before the first word, with a limit of 2,000 tokens, and how long an answer takes without thoughts.
+- How many of the 6 projects in `broken/` the small agent repairs without thoughts, and with a limit of 2,000 and 4,000 tokens. `repairs.ts` runs the same steps as the extension, and accepts every change. Each project has 2 or 3 mistakes, some of them in different files. They are not from our exam.
+
+The commands are the same with the word `muse`. FOLDER needs both descriptions, signed with the same key:
+
+    KINDS=cuda12 bash describe.sh tiny.gguf https://huggingface.co/.../tiny.gguf "Tiny" 3 4096 700 muse 2
+    KINDS=cuda12 bash describe.sh muse.gguf https://huggingface.co/.../muse.gguf "Muse Glimmer 1.5 30B" 3 32768 3500 muse 4
+    python3 rent.py muse offers
+
+Then `muse server FOLDER`, `muse watch`, `muse cards 1`, `muse cards 2`, `muse logs server 200` and `muse delete all`. It takes about 2 hours. The limit is **$2**, and it needs yucelz's yes to the price, too.
+
+**Rehearsal, free:** `VQ_TRY=2 VQ_THINKING=0,25 VQ_TOKENS=20 VQ_LONG_INPUT=500 VQ_MINUTES=14 python3 rehearse.py small 4 muse`, where model 4 is a Muse that was cut to 6 layers. Its answers make no sense, but every step runs.
+
 ## What it does not show
 
 Home internet, which is slower than these lines. Windows. Cards with less than 24 GB.

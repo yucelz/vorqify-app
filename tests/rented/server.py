@@ -271,11 +271,12 @@ def filler(tokens):
 
 
 class Question:
-    def __init__(self, number, tokens, reads=0):
+    def __init__(self, number, tokens, reads=0, text=None):
         self.words = []     # (when, text)
+        self.thoughts = 0   # pieces of text that the model kept for itself, about one a token
         self.finish = self.problem = None
         self.tokens = tokens
-        self.text = TASK % JOBS[number % len(JOBS)]
+        self.text = text or TASK % JOBS[number % len(JOBS)]
         if reads:
             self.text = f"Here is a file:\n{filler(reads)}\n{self.text}"
         self.thread = threading.Thread(target=self.run)
@@ -298,6 +299,7 @@ class Question:
                         self.problem = data["error"]["code"]
                         return
                     choice = data["choices"][0]
+                    self.thoughts += bool(choice["delta"].get("thinking"))
                     if choice["delta"]["content"]:
                         self.words.append((time.monotonic(), choice["delta"]["content"]))
                     self.finish = choice["finish_reason"] or self.finish
