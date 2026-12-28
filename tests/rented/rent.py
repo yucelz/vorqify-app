@@ -4,6 +4,8 @@
     python3 rent.py offers                  the cards we would take now, and the price. Free
     python3 rent.py server FOLDER           rents the small machine. COSTS MONEY
     python3 rent.py cards COUNT             rents cards, one first and then the others. COSTS MONEY
+    python3 rent.py update FOLDER           new code for the server, which starts again
+    python3 rent.py restart NAME            the same for a card, after the server is ready
     python3 rent.py link                    a new link to its files, if it says that it has none
     python3 rent.py list                    our machines, and what is spent
     python3 rent.py logs NAME [LINES]
@@ -45,8 +47,8 @@ CARD_PRICE = 0.30        # an hour, without the disk
 SERVER_PRICE = 0.10
 TRAFFIC_PRICE = 10.0     # for 1 TB
 MOST_CARDS = 6
-CARD_HOURS = 3.0         # then a machine deletes itself
-SERVER_HOURS = 3.25
+CARD_HOURS = 2.0         # then a machine deletes itself
+SERVER_HOURS = 2.25
 STARTING_HOURS = 0.25    # until the timer runs. Counted, although Vast.ai charges less then
 CARD_DISK, SERVER_DISK = 50, 30                     # GB
 CARD_DOWN, SERVER_DOWN, UP = 21, 6, 8               # GB
@@ -232,6 +234,21 @@ def link():
          "--jq", ".download_url"], check=True, stdout=subprocess.PIPE).stdout.decode().strip()
 
 
+def update(descriptions):
+    """New code on the server, and then on the cards. They keep their files."""
+    state = load() or sys.exit("No test is running")
+    upload(encrypt(server_files(descriptions), state["secret"]))
+    restart("server")
+    new_link()
+
+
+def restart(name):
+    state = load() or sys.exit("No test is running")
+    state["machines"][name]["started"] = time.time()    # `watch` gives it time again
+    save(state)
+    call("PUT", f"v0/instances/reboot/{state['machines'][name]['id']}/", {})
+
+
 def new_link():
     state = load() or sys.exit("No test is running")
     call("PUT", f"v0/instances/{state['machines']['server']['id']}/", dict(label=link()))
@@ -269,9 +286,11 @@ def rent(state, name, offer, disk, hours, down, script, env, image=IMAGE, ports=
           f"${offer['dph_base']:.3f} an hour, at most ${cost:.2f}", flush=True)
 
 
-def server_files(descriptions, made):
-    files = {"ca.pem": made["ca"], "site.pem": made["site"], "site.key": made["key"],
-             "server.py": (HERE / "server.py").read_text()}
+def server_files(descriptions, made=None):
+    """`made` is the certificate. An update leaves it out, because the cards know the old one."""
+    files = {"server.py": (HERE / "server.py").read_text()}
+    if made:
+        files |= {"ca.pem": made["ca"], "site.pem": made["site"], "site.key": made["key"]}
     for file in descriptions.glob("model-*.json"):
         files[f"files/{file.name}"] = file.read_bytes()
     # Only what is needed to build. The documents of vorqify-server hold private plans.
@@ -284,18 +303,22 @@ def server_files(descriptions, made):
 
 
 def rent_server(descriptions):
-    if load():
-        raise SystemExit(f"There is a test already. Delete it first, then remove {STATE}")
+    before = load()
+    if before and ours(before):
+        raise SystemExit("There is a test already. Delete it first")
     made = certificates.make()
     maker = (descriptions / "maker.pub").read_text().strip()
     places = sorted(int(f.stem.split("-")[1]) for f in descriptions.glob("model-*.json"))
-    state = dict(credit=credit(), secret=secrets.token_hex(16), ca=made["ca"], machines={})
+    tiny = places.pop(0) if places[0] < 6 else 0
+    # What earlier tries have cost counts for the limit, too. For a new limit, remove STATE.
+    state = dict(credit=before["credit"] if before else credit(), secret=secrets.token_hex(16), ca=made["ca"], machines={})
     offers = server_offers()
     if not offers:
         raise SystemExit("No small machine is cheap enough now")
     upload(encrypt(server_files(descriptions, made), state["secret"]))
     env = dict(VQ_LINK=link(), VQ_SECRET=state["secret"], VQ_MAKER_KEY=maker,
-               VQ_CARDS=str(MOST_CARDS), VQ_RELAYS=RELAY, VQ_PLACES=",".join(map(str, places)))
+               VQ_CARDS=str(MOST_CARDS), VQ_RELAYS=RELAY,
+               VQ_MINUTES=str(SERVER_HOURS * 60 - 20), VQ_TRY=str(tiny), VQ_PLACES=",".join(map(str, places)))
     rent(state, "server", offers[0], SERVER_DISK, SERVER_HOURS, SERVER_DOWN, SERVER, env,
          SERVER_IMAGE, [f"{PORT}:{PORT}"])
 
@@ -321,7 +344,8 @@ def rent_cards(count):
     for number, offer in enumerate(offers[:count], have + 1):
         env = variables(files, VQ_NAME=f"card-{number}", VQ_SITE=site, VQ_SECRET=state["secret"],
                         VQ_ADDRESS=server["public_ipaddr"].strip())
-        rent(state, f"card-{number}", offer, CARD_DISK, CARD_HOURS, CARD_DOWN, CARD, env)
+        rent(state, f"card-{number}", offer, CARD_DISK, CARD_HOURS, CARD_DOWN, CARD, env,
+             ports=[f"{PORT}:{PORT}/udp"])
 
 
 def show():
@@ -381,7 +405,12 @@ def watch():
             delete(["all"])
         for name, m in there.items():
             waited = time.time() - state["machines"][name]["rented"]
-            if m.get("actual_status") != "running" and waited > STARTING_HOURS * 3600:
+            hours = SERVER_HOURS if name == "server" else CARD_HOURS
+            if waited > (hours + STARTING_HOURS) * 3600:    # a restart begins its timer again
+                print(name, "is too old, so it is deleted")
+                delete([name])
+            since = time.time() - state["machines"][name].get("started", 0)
+            if m.get("actual_status") != "running" and min(waited, since) > STARTING_HOURS * 3600:
                 print(name, "does not start, so it is deleted")
                 delete([name])
         time.sleep(60)
@@ -411,6 +440,10 @@ if __name__ == "__main__":
             rent_server(Path(folder).resolve())
         case ["cards", count]:
             rent_cards(int(count))
+        case ["update", folder]:
+            update(Path(folder).resolve())
+        case ["restart", name]:
+            restart(name)
         case ["link"]:
             new_link()
         case ["list"]:

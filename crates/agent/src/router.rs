@@ -16,7 +16,7 @@ use tokio::time::{MissedTickBehavior, timeout};
 use vorqify_engine::{Engine, Role};
 use vorqify_network::members::{LONGEST, ListedMember, MemberList, seconds};
 use vorqify_network::{Conditions, Network, Peer, PublicKey, RelayUrl, Relays, Route, Settings};
-use vorqify_router::{Action, Config, Event, Member, MemberId, Node, Note, QuestionState};
+use vorqify_router::{Action, Config, Event, Member, MemberId, Node, QuestionState};
 
 use crate::internet::{self, Internet};
 use crate::saved::SavedData;
@@ -297,6 +297,7 @@ pub async fn run(options: Options, stop: impl Future<Output = ()>) -> Result<()>
     let mut look = tokio::time::interval(internet::LOOK_EVERY);
     look.set_missed_tick_behavior(MissedTickBehavior::Delay);
     let mut leaving = false;
+    let mut known_routes = BTreeMap::new();
     let mut clock = tokio::time::interval(TICK);
     clock.set_missed_tick_behavior(MissedTickBehavior::Delay);
     loop {
@@ -371,8 +372,27 @@ pub async fn run(options: Options, stop: impl Future<Output = ()>) -> Result<()>
         if ticked {
             saved.clean_up();
             let down = node.down().iter().map(ToString::to_string).collect();
-            let routes = net
-                .routes()
+            let routes: BTreeMap<_, _> = net.routes().into_iter().collect();
+            if let Some(log) = &mut log
+                && routes != known_routes
+            {
+                for (member, route) in &routes {
+                    if known_routes.get(member) != Some(route) {
+                        let (event, member) = ("route", member.to_string());
+                        write_note(
+                            log,
+                            me,
+                            &RouteNote {
+                                event,
+                                member,
+                                route,
+                            },
+                        )?;
+                    }
+                }
+                known_routes.clone_from(&routes);
+            }
+            let routes = routes
                 .into_iter()
                 .map(|(id, r)| (id.to_string(), r))
                 .collect();
@@ -416,13 +436,21 @@ pub async fn stop_signal() {
     let _ = tokio::signal::ctrl_c().await;
 }
 
-fn write_note(log: &mut std::fs::File, me: MemberId, note: &Note) -> Result<()> {
+/// How another member is reached now. No internet address, only relay or direct.
+#[derive(Serialize)]
+struct RouteNote<'a> {
+    event: &'static str,
+    member: String,
+    route: &'a Route,
+}
+
+fn write_note(log: &mut std::fs::File, me: MemberId, note: &impl Serialize) -> Result<()> {
     #[derive(Serialize)]
-    struct Line<'a> {
+    struct Line<'a, N: Serialize> {
         time: f64,
         at: String,
         #[serde(flatten)]
-        note: &'a Note,
+        note: &'a N,
     }
     let time = SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs_f64();
     let mut line = serde_json::to_vec(&Line {

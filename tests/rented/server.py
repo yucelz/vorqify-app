@@ -7,6 +7,7 @@ start with `VQ result`. Nobody has to steer it. In the end it sends the cards aw
 Everything comes from environment variables that rent.py sets, or rehearse.py for a free
 rehearsal. All accounts and questions are made up.
 """
+import collections
 import hashlib
 import json
 import os
@@ -36,12 +37,15 @@ PROGRAMS = Path(os.environ.get("VQ_PROGRAMS", FOLDER / "build/vorqify-app/target
 SERVER = Path(os.environ.get("VQ_SERVER", FOLDER / "build/vorqify-server/target/release/vorqify-server"))
 DATABASE = os.environ.get("VQ_DATABASE", "postgres://vorqify:vorqify@127.0.0.1/vorqify")
 FILES = FOLDER / "files"      # what the cards may download
+# A tiny model comes first, with so many places. It shows how the cards reach each other.
+TRY = int(os.environ.get("VQ_TRY", 0))
 SETTINGS = [dict(places=int(p)) for p in os.environ.get("VQ_PLACES", "6,12").split(",")]
 API, HELPER = 8080, 8090      # both only inside this machine
 START = time.monotonic()
 cards = {}                    # name -> the last report, and its orders
 lock = threading.Lock()
 server = None
+direct = False                # the cards use a port that is open from outside
 member_key = "vq_" + secrets.token_urlsafe(32)
 
 
@@ -159,13 +163,16 @@ class Helper(BaseHTTPRequestHandler):
                     WHERE email = 'shares@vorqify.test' ON CONFLICT DO NOTHING""")
             member = sql(f"SELECT replace(id::text, '-', '') FROM computers "
                          f"WHERE key = '\\x{report['key']}'")
-            card = dict(orders=[dict(number=1, do="start")], events=[], member=member, busy=[])
+            card = dict(orders=[dict(number=1, do="start", direct=direct)], events=[], member=member, busy=[])
             say("new card:", name)
         with lock:
             card = cards.setdefault(name, card)
             card.update(status=report["status"], log=report["log"], done=report["done"],
                         seen=time.monotonic())
             card["events"] += report["events"]
+            for event in report["events"]:
+                if event["event"] in ("route", "lost", "replaced", "path"):
+                    say(name, json.dumps({k: v for k, v in event.items() if k not in ("time", "at")}))
             if report["card"]:
                 card["busy"].append((time.monotonic(), *report["card"]))
             answer = dict(orders=card["orders"], server_key=info().get("server_key"),
@@ -184,6 +191,8 @@ def order(names, do, **more):
     with lock:
         for name in names:
             orders = cards[name]["orders"]
+            if do == "start":
+                more["direct"] = direct
             orders.append(dict(number=orders[-1]["number"] + 1, do=do, **more))
 
 
@@ -330,7 +339,11 @@ def ask_at_once(count, tokens, reads=0, places=0):
            tokens_a_second_each=round(statistics.mean(q.speed() for q in good), 1) if good else None,
            tokens_a_second_total=round(sum(q.written() for q in good) / took, 1),
            first_word_s=[round(f(q.first() for q in good), 1) for f in (min, max)] if good else None,
-           card_busy_percent=percent, card_memory_mb=memory)
+           card_busy_percent=percent, card_memory_mb=memory,
+           slowed=sorted(name for name, c in cards.items() if c["status"].get("slowed")))
+    if not good:
+        for name, card in cards.items():
+            say("log of", name, card["log"][-700:].replace("\n", " | "))
     return questions
 
 
@@ -382,15 +395,59 @@ def lose_a_card(part, count):
 
 # ---- the test
 
-def connections():
-    routes = {name: card["status"].get("connected") for name, card in cards.items()}
-    result("connections", connected=routes)
+def routes():
+    """How the cards reach each other now: how many ways are direct, and how many not."""
+    now = {}
+    with lock:
+        for name, card in cards.items():
+            for event in card["events"]:
+                if event["event"] == "route":
+                    now[name, event["member"]] = event["route"]
+    return collections.Counter(now.values())
+
+
+def next_model(old, new):
+    """All cards change to another description."""
+    parts = {name: part_of(name) for name in cards}
+    order(cards, "stop")
+    wait(lambda: carried_out(cards), "the cards to stop", 60)
+    with lock:
+        for card in cards.values():
+            card["events"].clear()
+    if old != new:
+        order(cards, "keep_files", old=model_name(old), new=model_name(new))
+        start_server(new)
+    # One card for each part first, and then the others. So everybody gets the same part again,
+    # and needs no new download.
+    copy = lambda name: sorted(n for n in cards if parts[n] == parts[name]).index(name)
+    for name in sorted(cards, key=copy):
+        order([name], "start")
+        wait(lambda: carried_out([name]) and part_of(name) is not None, f"{name} to start again", 60)
+
+
+def try_connections():
+    """With and without an open port. The faster way stays."""
+    global direct
+    speeds = []
+    for direct in (False, True):
+        if direct:
+            next_model(TRY, TRY)
+        wait_for_cards(10)
+        time.sleep(10)
+        ask_at_once(1, 20, places=TRY)
+        questions = ask_at_once(1, 100, places=TRY) + ask_at_once(1, 100, places=TRY)
+        speeds.append(min(q.speed() if q.words else 0 for q in questions))
+        result("connections", open_port=direct, routes=routes(), tokens_a_second=round(speeds[-1], 1))
+    direct = speeds[1] > speeds[0]
 
 
 def test():
     first = SETTINGS[0]["places"]
+    if TRY:
+        try_connections()
+        next_model(TRY, first)
     wait_for_cards(max(left() - 30, 5))
-    connections()
+    result("connections", open_port=direct, routes=routes())
     ask_at_once(1, 20, places=first)    # the first one is always slow
     for count in (1, 1, first, 2 * first, 4 * first):
         ask_at_once(count, TOKENS, places=first)
@@ -401,14 +458,8 @@ def test():
         if left() < 20:
             say("no time for the next setting")
             return
-        places, old = setting["places"], model_name(before["places"])
-        order(cards, "stop")
-        wait(lambda: carried_out(cards), "the cards to stop", 60)
-        order(cards, "keep_files", old=old, new=model_name(places))
-        start_server(places)
-        order(cards, "start")
-        wait(lambda: carried_out(cards), "the cards to start again", 60)
-        time.sleep(5)
+        places = setting["places"]
+        next_model(before["places"], places)
         wait_for_cards(15)
         for count in (1, 2 * places, 4 * places):
             ask_at_once(count, TOKENS, places=places)
@@ -425,7 +476,8 @@ def set_up():
             if time.monotonic() > end:
                 raise
             time.sleep(1)
-    start_server(SETTINGS[0]["places"])
+    sql("DROP SCHEMA public CASCADE; CREATE SCHEMA public")    # the machine may have started again
+    start_server(TRY or SETTINGS[0]["places"])
     make_member()
     helper = ThreadingHTTPServer(("127.0.0.1", HELPER), Helper)
     threading.Thread(target=helper.serve_forever, daemon=True).start()

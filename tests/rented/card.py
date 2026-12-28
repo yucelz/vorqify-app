@@ -18,6 +18,7 @@ NAME = os.environ["VQ_NAME"]
 SITE = os.environ["VQ_SITE"]            # https://vorqify.test:PORT
 SECRET = os.environ["VQ_SECRET"]        # only our own machines know this part of the address
 FOLDER = Path(os.environ.get("VQ_FOLDER", "/vorqify"))
+UDP_PORT = os.environ.get("VAST_UDP_PORT_70000")    # open from outside, with the same number
 PROCESSOR = os.environ.get("VQ_PROCESSOR") == "1"
 AGENT = FOLDER / "vorqify-agent"
 DATA = FOLDER / "data"
@@ -57,14 +58,16 @@ def get_agent():
             time.sleep(10)
 
 
-def start(orders):
+def start(orders, direct):
     global agent
     if agent and agent.poll() is None:
         return
+    get_agent()    # it may be a newer one
     with open(LOG, "a") as log:
         agent = subprocess.Popen(
             [AGENT, "share", "--server", f"{SITE}/v1/sharing/", "--server-key", orders["server_key"],
              "--maker-key", orders["maker_key"], "--data", DATA, "--events", EVENTS,
+             *(["--listen", f"0.0.0.0:{UDP_PORT}"] if direct and UDP_PORT else []),
              "--mode", "always", *(["--processor", "yes"] if PROCESSOR else [])],
             stdout=log, stderr=log, start_new_session=True)
 
@@ -153,7 +156,7 @@ def main():
                 continue
             say("order:", order["do"])
             if order["do"] == "start":
-                start(orders)
+                start(orders, order["direct"])
             elif order["do"] in ("kill", "stop"):
                 end(order["do"] == "kill")
             elif order["do"] == "keep_files":

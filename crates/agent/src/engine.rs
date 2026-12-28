@@ -162,8 +162,9 @@ impl Engine {
             read: vec![model.into(), file.clone()],
             ports: Some(lock::Ports {
                 listen: vec![ports.engine.port(), ports.answers.port()],
-                // The engine of the first part asks itself whether it is ready.
-                connect: vec![ports.out.port(), ports.answers.port()],
+                // Each engine asks itself whether it is ready. If it gets no answer, it works
+                // at first, but ends when the time for loading is over.
+                connect: vec![ports.out.port(), ports.answers.port(), ports.engine.port()],
             }),
             ..Allowed::default()
         };

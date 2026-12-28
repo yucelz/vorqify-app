@@ -53,7 +53,7 @@ def main(descriptions, places):
 
     never = f"127.0.0.1,localhost,{certificates.NAME}"
     env = dict(os.environ, VQ_SITE=f"https://{certificates.NAME}:{PORT}", VQ_SECRET="rehearsal",
-               VQ_CARDS=str(CARDS), VQ_PLACES=",".join(places), VQ_MAKER_KEY=maker,
+               VQ_CARDS=str(CARDS), VQ_PLACES=",".join(places), VQ_TRY=os.environ.get("VQ_TRY", "0"), VQ_MAKER_KEY=maker,
                SSL_CERT_FILE=str(folder / "trust.pem"), NO_PROXY=never, no_proxy=never,
                SKIPPY_ANALYTICS="0")
     env.setdefault("VQ_LONG_INPUT", "2000")
