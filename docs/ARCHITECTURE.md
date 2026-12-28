@@ -690,7 +690,6 @@ An MoE model consists of many small groups, called experts, and uses only a few 
 | Does the GPU still work when the sharing program is locked away from personal files? | Ubuntu in step 4, Windows in step 6 |
 | How fast must a computer be for live answers? | Step 5 |
 | Can different card types replace each other during an answer? | Step 5 |
-| Can we run more than six questions at once? | Step 5 |
 | How well does it work on real home internet? | Steps 3 and 7 |
 
 ## 14. Test results so far
@@ -959,6 +958,38 @@ Three rented RTX 3090 class cards, each in a different country, ran Qwen3-Coder-
 
 The network wait sets the speed, not the GPUs. More than six questions at once never loaded, so that is still open. These machines had much faster connections than most homes. Details, limits and scripts are in [prototype/gpu-test/](../prototype/gpu-test/README.md).
 
+### The 80B on six rented GPUs, with our own programs
+
+28 December 2026. Six RTX 3090 cards, 2 copies of each of the 3 parts, in Bulgaria (2), Czechia (2), Poland and Spain. The real sharing program, vorqify-server and Skippy 0.80.18. 200 tokens for each answer, unless something else is said.
+
+| Questions at once | Places on each card | Tokens a second, each | Together | First word after |
+|---|---|---|---|---|
+| 1 | 6 | 9.9 to 14.7 | | 1.0 to 1.7 s |
+| 6 | 6 | 8.5 | 43 | 0.9 to 1.4 s |
+| 12 | 6 | 7.8 | 75 | 0.8 to 1.8 s |
+| 24 | 6 | 7.7 | 74 | up to 34 s, because half of them wait |
+| 24 | 12 | 7.2 | 132 | 0.8 to 4.0 s |
+| 48 | 12 | 6.7 | 125 | up to 40 s, because half of them wait |
+
+A long input of about 8,000 tokens: first word after 3.7 s. The cards were busy 1 to 17% of the time.
+
+A card was killed while 6 answers were running, at about 1,500 tokens. All 18 answers finished:
+
+| Part that was lost | Longest pause | Longest pause without a loss |
+|---|---|---|
+| 1 | 6.6 s | 0.3 s |
+| 2 | 7.9 s | 0.6 s |
+| 3 | 4.6 s | 0.6 s |
+
+Only 5 of the 18 answers had exactly the same words as in the run before without a loss. We did not compare two runs without a loss, so we do not know how many differ for other reasons.
+
+What went wrong first, and is fixed:
+
+- The engine of every part except the first ended after 10 minutes, because the lock refused its connection to itself.
+- All connections went through the free public relay, because no card learned its public address. That gave 4.5 tokens a second for one question, and six at once failed. With `--public`, 28 of 30 were direct. The other 2 were between the two cards in Bulgaria. Members at home cannot use `--public`, so they need row D4.
+
+Not covered: home internet, and different card types in one group. How to repeat it: [tests/rented/](../tests/rented/README.md).
+
 ### Known weak spots
 
 1. **Long conversations pause longer.** We estimate 13 seconds or more at 8,000 tokens. A second computer that follows along from the start could avoid most of the wait, but doubles the work for that part.
@@ -966,7 +997,7 @@ The network wait sets the speed, not the GPUs. More than six questions at once n
 
 ### Not tested yet
 
-Connections between two different homes, more than six questions at once on the 80B, and losing a computer in a split between several real GPUs.
+Connections between two different homes.
 
 ## 15. Validation steps
 

@@ -21,7 +21,7 @@ The machines recognise our server by a throwaway certificate, so it needs no dom
 
 ## The limit
 
-`rent.py` adds up the most that all machines can cost until they delete themselves, with everything already spent, and refuses above **$7**. Every machine starts a timer before anything else, and deletes itself after 3 hours (the small one after 3.25), even if nobody is watching. `rent.py watch` also deletes machines that never start. Keep automatic top-up off.
+`rent.py` adds up the most that all machines can cost until they delete themselves, with everything already spent, and refuses above **$7**. Every machine starts a timer before anything else, and deletes itself after 2 hours (the small one after 2.25), even if nobody is watching. `rent.py watch` also deletes machines that never start. Keep automatic top-up off.
 
 ## The free rehearsal
 
@@ -48,6 +48,10 @@ On one Linux computer, with a small model on the processor. It needs nginx, Post
 5. `python3 rent.py cards 1`. Go on only when `logs card-1` says *ready*. If something is wrong, it has cost only cents.
 6. `python3 rent.py cards 5`, and read the results with `python3 rent.py logs server 200`.
 7. **`python3 rent.py delete all`, and then `python3 rent.py list` must say 0 machines.**
+
+The first model is a tiny one, `model-2.json`, signed with the same key. It shows in minutes whether the cards reach each other directly. New code goes to running machines with `rent.py update 80b`, and the cards get the new program at their next start.
+
+It was done on 28 December 2026 for $3.08. Results: [ARCHITECTURE.md](../../docs/ARCHITECTURE.md), section 14.
 
 ## What it does not show
 
