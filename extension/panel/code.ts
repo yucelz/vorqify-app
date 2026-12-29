@@ -4,7 +4,7 @@ import type { FromPanel } from '../src/protocol.ts';
 
 const PROMISES = [
   'We never sell your code or publish it.',
-  'To answer you, your question and the code you send with it go to an outside company, OpenRouter, and the company that runs the model for it. They don’t learn who you are from us. Please don’t send passwords or secret code.',
+  'Your question and code go to OpenRouter, an outside company.',
 ];
 const CHOICE = 'You can allow us to use your questions to improve the next model. It’s off until you turn it on, and you can turn it off at any time.';
 const RISK = 'A model can sometimes repeat small pieces of what it learned. So allow it only for code that may become public.';

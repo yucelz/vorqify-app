@@ -233,7 +233,7 @@ const offer = ({ sharing }: PanelState): Child[] => [
 ];
 
 const warning = (): Child[] => [
-  p('To answer you, your question and the code you send with it go to an outside company, OpenRouter, and the company that runs the model for it. They don’t learn who you are from us. Please don’t send passwords or secret code.'),
+  p('Your question and code go to OpenRouter, an outside company.'),
   button('Start coding', { type: 'agreed' }, 'primary wide'),
 ];
 
