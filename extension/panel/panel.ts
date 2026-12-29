@@ -233,8 +233,7 @@ const offer = ({ sharing }: PanelState): Child[] => [
 ];
 
 const warning = (): Child[] => [
-  p('Your code will be processed on other members’ computers, so don’t send secrets.'),
-  p('In this test version, a small model on your own computer answers.', 'dim'),
+  p('Your question and code go to an outside company.'),
   button('Start coding', { type: 'agreed' }, 'primary wide'),
 ];
 

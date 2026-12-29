@@ -4,7 +4,7 @@ import type { FromPanel } from '../src/protocol.ts';
 
 const PROMISES = [
   'We never sell your code or publish it.',
-  'To answer you, parts of your question are processed on other members’ computers. Please don’t send passwords or secret code.',
+  'Your question and code go to an outside company.',
 ];
 const CHOICE = 'You can allow us to use your questions to improve the next model. It’s off until you turn it on, and you can turn it off at any time.';
 const RISK = 'A model can sometimes repeat small pieces of what it learned. So allow it only for code that may become public.';

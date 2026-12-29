@@ -7,7 +7,7 @@ Ask a coding model for help, see its change next to your code, and accept or rej
 | Works | Not yet |
 |---|---|
 | Register and log in through the vorqify website | A public server and website. Both run on your own computer |
-| Ask about the open file or the selected lines | Answers from other members' computers. A small model on your own computer answers, and it makes mistakes |
+| Ask about the open file or the selected lines | Answers from other members' computers. At first an outside company answers. In a local test, a small model on your own computer does, and it makes mistakes |
 | Share your NVIDIA card on Linux: when you are away, or always. Pause and stop at any time | Credits, an icon near the clock, Windows, and the speed minimum |
 | Review a change, then accept or reject it | |
 | See how many free questions are left today | The real daily limit. 20 is an example |
@@ -15,7 +15,7 @@ Ask a coding model for help, see its change next to your code, and accept or rej
 ## What it sends
 
 - Your question, the last two questions with their answers, and the file shown under your question. Press × to leave the file out.
-- All of this goes to vorqify-server, which passes it on to the model without your name. The server keeps only the number of questions you asked today.
+- All of this goes to vorqify-server, which passes it on without your name to an outside company and the company that runs the model for it. The server keeps only the number of questions you asked today.
 - Questions and files that look like they contain a password or key are not sent. This check can't find everything.
 - It changes a file only after you press **Accept**.
 - *Fix my code until the tests pass* also sends the output of your tests, the test file and up to three files that they use. It runs the command that you allow, and after **Accept and run the tests** that includes the model's change. The chat never runs code.

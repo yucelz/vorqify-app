@@ -286,7 +286,7 @@ The router keeps it **on disk**, not in normal memory:
 | vorqify-server | The full question and answer, because it passes them on |
 | Relays and internet providers | Only encrypted data, its size and its timing |
 
-The app does not show or log questions, but a member can change their own copy of the app. So every tool that sends questions must warn the user first. In our extension this is one short line with a *Start coding* button: "Your code is processed on other members' computers, so don't send secrets."
+The app does not show or log questions, but a member can change their own copy of the app. So every tool that sends questions must warn the user first. In our extension this is a short text with a *Start coding* button. While OpenRouter answers, it says that the question and the code go to an outside company. When members' computers answer, it must say that instead.
 
 ### 6.2 How computers prove who they are
 
