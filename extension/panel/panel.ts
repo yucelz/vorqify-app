@@ -233,7 +233,7 @@ const offer = ({ sharing }: PanelState): Child[] => [
 ];
 
 const warning = (): Child[] => [
-  p('Your question and code go to OpenRouter, an outside company.'),
+  p('Your question and code go to an outside company.'),
   button('Start coding', { type: 'agreed' }, 'primary wide'),
 ];
 
