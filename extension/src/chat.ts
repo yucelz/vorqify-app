@@ -8,11 +8,12 @@ import { hasSecret, isSecretFile, questionHasSecret } from './private.ts';
 import type { PanelState, ShownMessage } from './protocol.ts';
 import { prepare, type Attached } from './question.ts';
 import { Review, textOf, type Change } from './review.ts';
-import { getUsage, ServerError, type Usage } from './server.ts';
+import { getUsage, isTest, ServerError, type Usage } from './server.ts';
+import { happened, kindOf } from './steps.ts';
 
 /** On a server on this computer, the member starts the model. */
 const START_MODEL = 'VS Code uses the vorqify server on this computer, and no model is running there. For online answers, open the VS Code settings, search for vorqify, and enter the online addresses. For a local test, run bash tests/local/start.sh in your vorqify-app folder.';
-const noModel = (error: ServerError, server = '') => /^http:\/\/(localhost|127\.0\.0\.1)(:|\/|$)/.test(server) ? START_MODEL : error.message;
+const noModel = (error: ServerError, server = '') => isTest(server) ? START_MODEL : error.message;
 
 interface Entry {
   shown: ShownMessage;
@@ -145,8 +146,8 @@ export class Chat implements vscode.Disposable {
       const prepared = prepare(question, file, secretFile, earlier, model.context);
       if (!prepared) {
         throw new ServerError('question_refused', file && !selection
-          ? `${file.name} is too long for this small model. Select the lines you need and ask again.`
-          : 'This is too long for this small model. Ask with less code.');
+          ? `${file.name} is too long for this model. Select the lines you need and ask again.`
+          : 'This is too long for this model. Ask with less code.');
       }
       const complete = await answer(connection, prepared, running.signal, (text) => {
         shown.answer += text;
@@ -158,14 +159,17 @@ export class Chat implements vscode.Disposable {
         this.changed.fire();
       });
       shown.state = 'done';
+      happened(complete ? 'A question was answered' : 'An answer was cut off');
       if (!complete) shown.note = 'The answer became too long and was cut off.';
       else await this.useCode(entry, document?.uri, file);
     } catch (error) {
       if (running.signal.aborted) {
         shown.state = 'stopped';
+        happened('A question was stopped');
         shown.note = 'You stopped this answer.';
       } else {
         shown.state = 'failed';
+        happened(`A question failed: ${kindOf(error)}`);
         const known = error instanceof ServerError ? error : null;
         shown.note = known?.code === 'model_offline' ? noModel(known, (await this.login.connection())?.server) : known?.message ?? 'Something went wrong. Try again.';
         if (!known) console.error('vorqify:', error);

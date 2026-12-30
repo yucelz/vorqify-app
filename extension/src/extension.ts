@@ -25,8 +25,8 @@ export function activate(context: vscode.ExtensionContext) {
   status.command = `${PANEL}.focus`;
   const drawStatus = () => {
     const loggedIn = login.member !== null;
-    const { state, pause } = sharing.shown;
-    status.text = loggedIn ? `vorqify: ${state === 'paused' && pause !== 'asked' ? 'Waiting' : STATUS[state]}` : 'vorqify: Log in';
+    const { state, pause, soon } = sharing.shown;
+    status.text = loggedIn ? soon && state === 'off' ? 'vorqify' : `vorqify: ${state === 'paused' && pause !== 'asked' ? 'Waiting' : STATUS[state]}` : 'vorqify: Log in';
     status.tooltip = loggedIn ? `Logged in as ${login.member!.email}` : 'Open the vorqify panel';
     void vscode.commands.executeCommand('setContext', 'vorqify.loggedIn', loggedIn);
   };
@@ -53,6 +53,10 @@ export function activate(context: vscode.ExtensionContext) {
     fix: async () => {
       await openPanel();
       await panel.fix();
+    },
+    report: async () => {
+      await openPanel();
+      panel.startReport();
     },
     accept: (uri?: vscode.Uri) => chat.accept(change(uri) ?? 0),
     reject: (uri?: vscode.Uri) => chat.reject(change(uri) ?? 0),

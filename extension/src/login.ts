@@ -1,6 +1,7 @@
 /** Register and Log in, through the vorqify website. The extension never sees the password. */
 import * as vscode from 'vscode';
 import * as server from './server.ts';
+import { happened, kindOf } from './steps.ts';
 
 const KEY = 'vorqify.key';
 const ATTEMPT = 'vorqify.attempt';
@@ -29,6 +30,11 @@ export class Login implements vscode.Disposable {
     this.listener = secrets.onDidChange(({ key }) => {
       if (key === KEY && !this.working) void this.refresh();
     });
+  }
+
+  /** vorqify-server runs on this computer, for a test. */
+  get test(): boolean {
+    return server.isTest(setting('serverUrl'));
   }
 
   dispose() {
@@ -116,8 +122,10 @@ export class Login implements vscode.Disposable {
       const key = await server.getKey(setting('serverUrl'), code.trim(), attempt.verifier, name);
       await this.secrets.store(KEY, key);
       await this.secrets.delete(ATTEMPT);
+      happened('Logged in');
       await this.refresh();
     } catch (error) {
+      happened(`Login failed: ${kindOf(error)}`);
       this.set({ notice: (error as Error).message });
     }
     this.set({ working: false });

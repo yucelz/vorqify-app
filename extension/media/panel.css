@@ -40,6 +40,8 @@ pre{overflow:auto;max-height:320px;padding:8px 10px;border-radius:4px;background
 .ask:focus-within{border-color:var(--vscode-focusBorder)}
 textarea{width:100%;resize:none;border:0;padding:0;background:none;color:var(--vscode-input-foreground)}
 textarea:focus-visible{outline:0}
+main textarea{padding:8px;border:1px solid var(--vscode-input-border,var(--vscode-panel-border));border-radius:4px;background:var(--vscode-input-background)}main textarea:focus{border-color:var(--vscode-focusBorder)}
+main>pre{white-space:pre-wrap;overflow-wrap:anywhere}
 textarea::placeholder,input::placeholder{color:var(--vscode-input-placeholderForeground)}
 .file{display:inline-flex;align-items:center;gap:4px;max-width:100%;padding:0 2px 0 8px;border:1px solid var(--vscode-panel-border);border-radius:4px;overflow-wrap:anywhere}
 .x{min-height:24px;padding:0 6px;border:0;background:none;color:inherit}

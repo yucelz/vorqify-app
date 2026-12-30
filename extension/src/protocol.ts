@@ -56,7 +56,7 @@ export interface ShownMessage {
   fix?: ShownFix;
 }
 
-export type View = 'start' | 'browser' | 'terms' | 'offer' | 'warning' | 'main';
+export type View = 'start' | 'browser' | 'terms' | 'offer' | 'warning' | 'main' | 'report';
 
 /** When to share: while nobody uses this computer, or always. */
 export type SharingMode = 'idle' | 'always';
@@ -81,6 +81,8 @@ export interface AgentState {
 export interface ShownSharing {
   /** The name of the graphics card. */
   card: string | null;
+  /** Members can't share yet. Only a test on one's own computer can. */
+  soon: boolean;
   /** This computer has a card and a system that can share. */
   possible: boolean;
   state: AgentState['state'] | 'starting' | 'stopping';
@@ -98,8 +100,18 @@ export interface ShownSharing {
   connected: number;
 }
 
+/** "Report a problem". */
+export interface ShownReport {
+  /** Exactly what is added to the member's words, if they allow it. */
+  details: string;
+  stage: 'writing' | 'sending' | 'sent';
+}
+
 export interface PanelState {
   view: View;
+  /** vorqify-server runs on this computer, for a test. */
+  test: boolean;
+  report: ShownReport | null;
   tab: 'ask' | 'share';
   email: string;
   /** Something went wrong, or needs to be known. */
@@ -148,7 +160,10 @@ export type FromPanel =
   | { type: 'cancelFix'; id: number }
   | { type: 'undoFix'; id: number }
   | { type: 'output' }
-  | { type: 'openFolder' };
+  | { type: 'openFolder' }
+  | { type: 'report' }
+  | { type: 'sendReport'; text: string; details: boolean }
+  | { type: 'closeReport' };
 
 /** What the member's computers have done. */
 export interface Earned {

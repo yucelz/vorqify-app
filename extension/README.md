@@ -1,31 +1,35 @@
-# vorqify for VS Code
+# vorqify for VS Code (Beta)
 
-Ask a coding model for help, see its change next to your code, and accept or reject it. Later, the model runs on GPUs that vorqify's members share.
+Ask for code, see the change next to your own, and accept or reject it. Or let vorqify repair your code until its tests pass.
 
-**This is a test version.** What works and what doesn't:
+**This is a beta version.** Things can go wrong, and the model makes mistakes. Read each change before you accept it.
 
-| Works | Not yet |
-|---|---|
-| Register and log in through the vorqify website | A public server and website. Both run on your own computer |
-| Ask about the open file or the selected lines | Answers from other members' computers. At first an outside company answers. In a local test, a small model on your own computer does, and it makes mistakes |
-| Share your NVIDIA card on Linux: when you are away, or always. Pause and stop at any time | Credits, an icon near the clock, Windows, and the speed minimum |
-| Review a change, then accept or reject it | |
-| See how many free questions are left today | The real daily limit. 20 is an example |
+## Start
+
+1. Click the vorqify icon on the left side of VS Code.
+2. Press **Register**, or **Log in** if you have an account. The website opens in your browser.
+3. Open the link in the email that you get, then press **Open VS Code** on the website. If VS Code does not open, copy the code from the page into the vorqify panel.
+
+## What you can do
+
+- **Ask about your code.** Open a file, or select some lines, and ask. To change only one part, select it first.
+- **Fix my code until the tests pass.** vorqify runs your project's tests, suggests a repair, and runs them again after you accept it, up to 5 times. Python and TypeScript are tested best.
+- **Report a problem.** You see everything before it is sent. We answer under *My account* on the website.
+
+You have a number of free questions each day. The panel shows how many are left. Each try of a repair is one question.
+
+**Coming soon:** share your graphics card, and help build our own coding model.
+
+Tested on Linux. We have not tested it on a Mac or on Windows yet.
 
 ## What it sends
 
 - Your question, the last two questions with their answers, and the file shown under your question. Press × to leave the file out.
-- All of this goes to vorqify-server, which passes it on without your name to an outside company and the company that runs the model for it. The server keeps only the number of questions you asked today.
-- Questions and files that look like they contain a password or key are not sent. This check can't find everything.
+- All of this goes to our server, which passes it on without your name to an outside company and the company that runs the model for it. We keep only the number of questions you asked, not their text.
+- *Fix my code until the tests pass* also sends the output of your tests, the test file and up to three files that they use.
+- Questions and files that look like they contain a password or key are not sent. This check can't find everything, so **don't use it with secret code.**
+
+## What it runs and changes
+
 - It changes a file only after you press **Accept**.
-- *Fix my code until the tests pass* also sends the output of your tests, the test file and up to three files that they use. It runs the command that you allow, and after **Accept and run the tests** that includes the model's change. The chat never runs code.
-
-## What sharing does
-
-- **It is off until you press *Share my GPU*,** and it stops when you press *Stop sharing* or log out. It continues when you close VS Code. After a restart of the computer it starts again when you open VS Code. After an update, the new version takes over when VS Code opens, and keeps your pause.
-- It runs one part of a model on your graphics card. It keeps everything in `~/.local/share/vorqify`, and doesn't open your personal files. On Ubuntu 24.04 the system also blocks it from opening them, and the panel says so.
-- vorqify-server learns the name and free memory of the card, the free disk space, and the address of the computer. Other computers in the group learn the address too, because they work together directly. No screen shows it.
-- **Removing the extension also ends sharing** and deletes that folder. VS Code does this when it starts again, sometimes only at the second or third start. To end sharing at once, press *Stop sharing* first.
-- If VS Code with vorqify is not open for 7 days, sharing stops by itself. It goes on when you open VS Code again.
-
-How to try it: [tests/local](https://github.com/yucelz/vorqify-app/blob/dev/tests/local/README.md).
+- The chat never runs code. *Fix my code until the tests pass* runs the command that you allow, on your computer. After **Accept and run the tests** that includes the model's change.

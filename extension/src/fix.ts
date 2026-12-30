@@ -8,6 +8,7 @@ import { findSuspects, prepareRepair, readRepair } from './repair.ts';
 import { textOf, type Review } from './review.ts';
 import { findTests, runTests, type TestCommand, type TestRun } from './runner.ts';
 import { ServerError } from './server.ts';
+import { happened, kindOf } from './steps.ts';
 
 export const MOST_TRIES = 5;
 /** A model that repeats itself must be able to say something else. So it is also not reminded of what it said. */
@@ -220,6 +221,7 @@ export class Fix {
       if (running.signal.aborted) this.end('You stopped it.');
       else {
         if (!(error instanceof ServerError)) console.error('vorqify:', error);
+        happened(`Repair failed: ${kindOf(error)}`);
         this.end(error instanceof ServerError ? error.message : 'Something went wrong. Try again.');
         this.failure = error;
       }
@@ -239,6 +241,7 @@ export class Fix {
     output.appendLine(`${this.tests.folder}\n> ${this.tests.command}\n`);
     const run = await runTests(this.tests, signal, (text) => output.append(text));
     this.last = run;
+    happened(run.passed ? 'Tests: all pass' : run.problem ? 'Tests: did not run' : `Tests: ${run.failed ?? 'some'} failed`);
     step.state = run.passed ? 'good' : 'bad';
     step.text = run.passed ? 'The tests pass' : run.problem ? 'The tests did not run' : !run.failed ? 'The tests fail' : run.failed === 1 ? '1 test fails' : `${run.failed} tests fail`;
     this.helpers.changed();
@@ -279,7 +282,7 @@ export class Fix {
     const question = prepareRepair(suspects, output, this.tests.folder, this.missed ? [] : this.said, model.context);
     if (!question) {
       step.state = 'plain';
-      this.end('The code around this mistake is too long for this small model.');
+      this.end('The code around this mistake is too long for this model.');
       return true;
     }
     this.tries++;
@@ -307,6 +310,7 @@ export class Fix {
     step.text = `Try ${this.tries} of ${MOST_TRIES}`;
     if (!repair || after === repair.file.text) {
       this.missed++;
+      happened(repair ? 'Repair: the model gave back the same code' : 'Repair: no code that fits');
       step.state = 'bad';
       step.text += repair ? ': the model gave back the same code' : ': the answer had no code that fits';
       return false;
@@ -321,6 +325,7 @@ export class Fix {
       return true;
     }
     const id = this.helpers.newId();
+    happened('Repair: suggested a change');
     step.state = 'plain';
     step.said = repair.said;
     step.change = { id, file: repair.file.name, ...countChanges(before, after!), state: 'open' };

@@ -1,5 +1,5 @@
 /** Draws the panel. The extension sends the whole state after every change, and gets back what the member does. */
-import type { FromPanel, PanelState, SharingMode, ShownChange, ShownFix, ShownMessage, ShownSharing, ToPanel } from '../src/protocol.ts';
+import type { FromPanel, PanelState, SharingMode, ShownChange, ShownFix, ShownMessage, ShownReport, ShownSharing, ToPanel } from '../src/protocol.ts';
 import { yourCode } from './code.ts';
 import { markdown } from './markdown.ts';
 
@@ -67,12 +67,12 @@ question.addEventListener('keydown', (event) => {
 
 function start(): Child[] {
   return [
-    el('h2', {}, 'Big coding models, run by people like you'),
-    p('Share your GPU, use vorqify free. Credits you earn never expire.'),
+    el('h2', {}, 'A coding model that we build together'),
+    p('Ask for code, and let vorqify repair yours until the tests pass.'),
     button('Register', { type: 'website', page: 'register' }, 'primary huge'),
     button('Log in', { type: 'website', page: 'login' }, 'wide'),
     p('Both open the vorqify website in your browser.', 'dim'),
-    p('This is a test version. Credits don’t work yet.', 'dim'),
+    p('This is a beta version. Sharing your GPU is coming soon.', 'dim'),
   ];
 }
 
@@ -175,6 +175,7 @@ function when({ mode }: ShownSharing): HTMLElement {
 function sharing(shown: ShownSharing): Child[] {
   const { card, possible, state, message, pause, model, download, questions, connected, locked } = shown;
   if (state === 'off') {
+    if (shown.soon) return [el('div', { class: 'box' }, el('h3', { class: 'light blue' }, 'Coming soon'), p('Your graphics card will help build our own coding model, and you earn credits and badges.'), p('Until then, you can use vorqify without sharing.', 'dim'))];
     if (possible) return intro(shown);
     return [p('This computer can’t share yet. You can still ask for code.'), more('cannot', 'Sharing needs Linux and an NVIDIA card with its driver.')];
   }
@@ -292,7 +293,7 @@ function fixing(id: number, { stage, command, folder, problem, unsaved, most, st
       undo && stage !== 'review' && button('Undo all changes', { type: 'undoFix', id }, 'link')));
 }
 
-function message({ id, question, sent, answer, state, note, model, change, newCode, fix }: ShownMessage): HTMLElement {
+function message({ id, question, sent, answer, state, note, model, change, newCode, fix }: ShownMessage, test: boolean): HTMLElement {
   const status = state === 'thinking' ? p('Thinking…', 'dim') : state === 'waiting' && p(sent ? `Reading ${sent}…` : 'Reading your question…', 'dim');
   return el('article', {},
     el('div', { class: 'me' }, question),
@@ -302,21 +303,48 @@ function message({ id, question, sent, answer, state, note, model, change, newCo
     change && changeBox({ ...change, id }, 'Accept', 'Accepted. The file is not saved yet.'),
     newCode && el('div', {}, button('Open as a new file', { type: 'newFile', id })),
     note && p(note, state === 'failed' ? 'bad' : 'dim'),
-    (state === 'done' && !fix?.stage.match(/ask|working/)) && more(`answer ${id}`, model && `Answered by ${model}, on this computer.`));
+    (state === 'done' && !fix?.stage.match(/ask|working/)) && more(`answer ${id}`, model && `Answered by ${model}${test ? ', on this computer' : ''}.`),
+    (state === 'failed' || fix?.stage === 'ended') && button('Report a problem', { type: 'report' }, 'link'));
 }
 
 function main(state: PanelState): Child[] {
   if (state.tab === 'share') return [el('h2', {}, 'Share my GPU'), ...sharing(state.sharing), earned(state), state.improveModel !== null && yourCode(state.improveModel, send)];
-  if (state.messages.length) return state.messages.map(message);
+  if (state.messages.length) return state.messages.map((shown) => message(shown, state.test));
   return [
     el('h2', {}, 'Write code as you always do'),
     p('Your code stays in the editor. Ask below when you want help. vorqify shows its changes in the editor, and you accept or reject them.'),
-    p('To change only one part, select it first. That works best with this small test model.'),
+    p(`To change only one part, select it first.${state.test ? ' That works best with this small test model.' : ''}`),
     samples(state),
+    button('Report a problem', { type: 'report' }, 'link'),
   ];
 }
 
-function drawComposer({ file, busy, messages, left, earned: work }: PanelState) {
+/** Everything that is sent can be read here first. */
+function reporting({ details, stage }: ShownReport): Child[] {
+  const back = button('Back', { type: 'closeReport' });
+  if (stage === 'sent') return [el('h2', {}, 'Thank you'), p('Your report has arrived. We answer in My account on the website, and tell you by email.'), back];
+  const text = document.createElement('textarea');
+  [text.rows, text.maxLength, text.placeholder, text.value] = [5, 1200, 'What happened?', reportText];
+  text.setAttribute('aria-label', 'What happened?');
+  text.addEventListener('input', () => (reportText = text.value));
+  const add = document.createElement('input');
+  [add.type, add.checked] = ['checkbox', reportDetails];
+  add.addEventListener('change', () => (reportDetails = add.checked));
+  const sendIt = button(stage === 'sending' ? 'Sending…' : 'Send', () => send({ type: 'sendReport', text: text.value, details: add.checked }), 'primary') as HTMLButtonElement;
+  sendIt.disabled = stage === 'sending';
+  return [
+    el('h2', {}, 'Report a problem'),
+    text,
+    el('label', { class: 'choice' }, add, el('span', {}, 'Also send these details:')),
+    el('pre', { class: 'small' }, details),
+    p('We get only this and your account. Your code, questions and file names are not in it, unless you write them above.', 'dim small'),
+    el('div', { class: 'wrap' }, sendIt, back),
+  ];
+}
+let reportText = '';
+let reportDetails = true;
+
+function drawComposer({ test, file, busy, messages, left, earned: work }: PanelState) {
   const again = left && new Date(left.resetsAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
   const count = !left ? '' : left.questions ? `Free today: ${left.questions} of ${left.limit} questions left`
     : work?.pay && work.left > 0 ? `Free limit used for today. Your credits pay now: ${amount(work.left)} left.`
@@ -327,7 +355,7 @@ function drawComposer({ file, busy, messages, left, earned: work }: PanelState) 
   else if (file.blocked) chip.replaceChildren(el('span', { class: 'dim' }, `${file.name} ${file.blocked}`));
   else if (file.sent) chip.replaceChildren(el('span', { class: 'file' }, name, el('button', { class: 'x', label: `Do not send ${file.name}`, title: 'Do not send this file', onclick: () => send({ type: 'sendFile', send: false }) }, '×')));
   else chip.replaceChildren(button(`Add ${file.name}`, { type: 'sendFile', send: true }));
-  action.replaceChildren(el('span', { class: 'dim small' }, 'Small test model, on this computer'), ...(busy ? [button('Stop', { type: 'stop' })] : [messages.length > 0 && el('button', { title: 'Fix my code until the tests pass', onclick: () => send({ type: 'fix' }) }, 'Fix tests'), button('Ask', () => ask(), 'primary')].filter((child) => child !== false)));
+  action.replaceChildren(el('span', { class: 'dim small' }, test ? 'Small test model, on this computer' : 'vorqify can make mistakes'), ...(busy ? [button('Stop', { type: 'stop' })] : [messages.length > 0 && el('button', { title: 'Fix my code until the tests pass', onclick: () => send({ type: 'fix' }) }, 'Fix tests'), button('Ask', () => ask(), 'primary')].filter((child) => child !== false)));
 }
 
 function draw(next: PanelState) {
@@ -352,10 +380,11 @@ function draw(next: PanelState) {
   limit.hidden = !asking || !next.left;
   if (asking) drawComposer(next);
 
-  const relevant = ({ view, tab, loggingIn, messages, file, sharing, improveModel }: PanelState) =>
-    JSON.stringify([view, tab, loggingIn, messages, messages.length ? 0 : file?.sent, view === 'offer' || tab === 'share' ? sharing : 0, improveModel]);
+  const relevant = ({ view, tab, loggingIn, messages, file, sharing, improveModel, report }: PanelState) =>
+    JSON.stringify([view, tab, loggingIn, messages, messages.length ? 0 : file?.sent, view === 'offer' || tab === 'share' ? sharing : 0, improveModel, report]);
   if (last && relevant(last) === relevant(next)) return;
-  const views = { start, browser: () => browser(next.loggingIn), terms, offer: () => offer(next), warning, main: () => main(next) };
+  if (next.report?.stage === 'sent') reportText = '';
+  const views = { report: () => reporting(next.report!), start, browser: () => browser(next.loggingIn), terms, offer: () => offer(next), warning, main: () => main(next) };
   const rows = views[next.view]().filter((child): child is Node | string => !!child);
   // Only the last answer grows, so the others stay as they are. That keeps the text that someone selects.
   if (same && asking && next.messages.length) {

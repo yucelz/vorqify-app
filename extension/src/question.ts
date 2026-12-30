@@ -32,6 +32,9 @@ const SHORTEST_ANSWER = 400;
 const TURNS = 2;
 const LETTERS_PER_TURN = 1500;
 
+/** A changed file is about as long as the old one. This one would not fit into an answer. */
+const tooLongToRepeat = ({ text, selection }: Attached) => !selection && (text.length / LETTERS_PER_TOKEN) * 1.2 + 200 > LONGEST_ANSWER;
+
 /** A guess. */
 export const countTokens = (messages: Message[]) =>
   Math.ceil(messages.reduce((sum, { content }) => sum + content.length + 20, 0) / LETTERS_PER_TOKEN);
@@ -40,7 +43,7 @@ function rules(file: Attached | undefined): string {
   const wanted = !file
     ? 'If the user asks for code, say in one or two sentences what it does, then give it in one code block.'
     : `If the user asks to change the code, first say in one or two sentences what you changed. Then give ${
-        file.selection ? 'only the selected code' : 'the complete file'
+        file.selection ? 'only the selected code' : tooLongToRepeat(file) ? 'only the one function that you changed, complete,' : 'the complete file'
       } with the change in one code block, with nothing left out.
 If the user asks for something that belongs in a new file, such as tests, give only the new file in one code block.`;
   return `You are vorqify, a coding assistant inside VS Code.
@@ -74,7 +77,7 @@ export function prepare(question: string, file: Attached | undefined, onlySelect
     const messages: Message[] = [{ role: 'system', content: rules(file) }, ...before, { role: 'user', content: ask(question, file, less) }];
     // A changed file is about as long as the old one.
     const code = !file ? 0 : less || file.selection ? selectedLength(file) : file.text.length;
-    const answer = Math.max(SHORTEST_ANSWER, Math.ceil((code / LETTERS_PER_TOKEN) * 1.2) + 200);
+    const answer = Math.min(LONGEST_ANSWER, Math.max(SHORTEST_ANSWER, Math.ceil((code / LETTERS_PER_TOKEN) * 1.2) + 200));
     const left = context - countTokens(messages);
     if (left >= answer) return { messages, maxTokens: Math.min(left, LONGEST_ANSWER) };
   }

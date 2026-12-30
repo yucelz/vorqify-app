@@ -48,7 +48,7 @@ export class Sharing implements vscode.Disposable {
   get shown(): ShownSharing {
     const { card, running, working, problem } = this;
     return {
-      card: card ?? null, possible: !!card, state: working ?? running?.state ?? 'off', message: problem || (running?.message ?? ''),
+      card: card ?? null, soon: !this.login.test, possible: !!card && this.login.test, state: working ?? running?.state ?? 'off', message: problem || (running?.message ?? ''),
       mode: running?.mode ?? 'idle', pause: running?.pause ?? null,
       model: running?.model ?? null, download: running?.download ?? null, questions: running?.questions ?? 0, connected: running?.connected ?? 0, locked: running?.locked ?? false,
     };
@@ -62,7 +62,7 @@ export class Sharing implements vscode.Disposable {
       const connection = await this.login.connection();
       if (!connection) throw new Error('Log in first.');
       const server = checkAddress(connection.server);
-      if (server.startsWith('https:')) throw new Error('Sharing works only on your own computer in this test version.');
+      if (!this.login.test) throw new Error('Sharing your GPU is coming soon.');
       const makerKey = await this.agent.makerKey();
       if (!makerKey) throw new Error('There is no model to share yet. In your vorqify-app folder, run bash tests/local/start.sh and wait for “Ready”.');
       await addComputer(server, connection.key, await this.agent.key(member.id), `Linux, ${this.card}`);
@@ -115,7 +115,7 @@ export class Sharing implements vscode.Disposable {
   /** After a restart of the computer, sharing goes on when VS Code opens. After an update, the new program takes over. */
   private async resume() {
     const { member } = this.login;
-    if (!member || !this.card || this.resumed) return;
+    if (!member || !this.card || this.resumed || !this.login.test) return;
     this.resumed = true;
     if ((await this.agent.wantedBy()) !== member.id) return;
     const old = await this.agent.state();

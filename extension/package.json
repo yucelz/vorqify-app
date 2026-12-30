@@ -1,7 +1,7 @@
 {
   "name": "vorqify",
-  "displayName": "vorqify",
-  "description": "Ask a coding model that runs on GPUs shared by its members. Test version.",
+  "displayName": "vorqify (Beta)",
+  "description": "Ask for code, and repair your code until its tests pass. The coding model that we build together. Beta version.",
   "version": "0.1.0",
   "preview": true,
   "publisher": "vorqify",
@@ -19,7 +19,7 @@
   },
   "contributes": {
     "viewsContainers": {
-      "activitybar": [{ "id": "vorqify", "title": "vorqify", "icon": "media/icon.svg" }]
+      "activitybar": [{ "id": "vorqify", "title": "vorqify Beta", "icon": "media/icon.svg" }]
     },
     "views": {
       "vorqify": [{ "id": "vorqify.panel", "name": "vorqify", "type": "webview", "icon": "media/icon.svg" }]
@@ -31,6 +31,7 @@
       { "command": "vorqify.account", "title": "My Account", "category": "vorqify", "enablement": "vorqify.loggedIn" },
       { "command": "vorqify.clear", "title": "New Conversation", "category": "vorqify", "icon": "$(add)", "enablement": "vorqify.loggedIn" },
       { "command": "vorqify.fix", "title": "Fix Until the Tests Pass", "category": "vorqify", "enablement": "vorqify.loggedIn" },
+      { "command": "vorqify.report", "title": "Report a Problem", "category": "vorqify", "enablement": "vorqify.loggedIn" },
       { "command": "vorqify.accept", "title": "Accept", "category": "vorqify", "icon": "$(check)" },
       { "command": "vorqify.reject", "title": "Reject", "category": "vorqify", "icon": "$(close)" }
     ],
@@ -38,7 +39,8 @@
       "view/title": [
         { "command": "vorqify.clear", "when": "view == vorqify.panel && vorqify.loggedIn", "group": "navigation" },
         { "command": "vorqify.account", "when": "view == vorqify.panel && vorqify.loggedIn", "group": "1_account@1" },
-        { "command": "vorqify.logOut", "when": "view == vorqify.panel && vorqify.loggedIn", "group": "1_account@2" }
+        { "command": "vorqify.report", "when": "view == vorqify.panel && vorqify.loggedIn", "group": "1_account@2" },
+        { "command": "vorqify.logOut", "when": "view == vorqify.panel && vorqify.loggedIn", "group": "1_account@3" }
       ],
       "editor/title": [
         { "command": "vorqify.accept", "when": "resourceScheme == vorqify-change", "group": "navigation@1" },
@@ -54,15 +56,15 @@
       "properties": {
         "vorqify.websiteUrl": {
           "type": "string",
-          "default": "http://localhost:4321",
+          "default": "https://preview.vorqify.com",
           "scope": "application",
-          "description": "The vorqify website, where you register and log in. Test version: on this computer."
+          "description": "The vorqify website, where you register and log in. For a test on this computer: http://localhost:4321"
         },
         "vorqify.serverUrl": {
           "type": "string",
-          "default": "http://localhost:8080",
+          "default": "https://api.vorqify.com",
           "scope": "application",
-          "description": "vorqify-server, which checks your login and passes your questions on. Test version: on this computer."
+          "description": "vorqify-server, which checks your login and passes your questions on. For a test on this computer: http://localhost:8080"
         }
       }
     }

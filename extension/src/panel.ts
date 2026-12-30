@@ -4,7 +4,10 @@ import * as vscode from 'vscode';
 import type { Chat } from './chat.ts';
 import type { Login } from './login.ts';
 import type { Sharing } from './sharing.ts';
-import type { FromPanel, PanelState, ToPanel, View } from './protocol.ts';
+import type { FromPanel, PanelState, ShownReport, ToPanel, View } from './protocol.ts';
+import { questionHasSecret } from './private.ts';
+import { reportProblem } from './server.ts';
+import { lastSteps } from './steps.ts';
 
 export const PANEL = 'vorqify.panel';
 
@@ -12,6 +15,7 @@ export class Panel implements vscode.WebviewViewProvider {
   private view: vscode.WebviewView | undefined;
   private tab: PanelState['tab'] = 'ask';
   private problem = '';
+  private report: ShownReport | null = null;
   /** Steps done in this window. VS Code's own memory can lag behind for a moment. */
   private readonly done = new Set<string>();
   private planned: NodeJS.Timeout | undefined;
@@ -62,12 +66,13 @@ export class Panel implements vscode.WebviewViewProvider {
     let view: View;
     if (!member) view = waiting ? 'browser' : 'start';
     else if (member.must_accept_terms) view = 'terms';
+    else if (this.report) view = 'report';
     else if (!done('offered') && this.sharing.shown.possible) view = 'offer';
     // Someone who shares can look at it before the first question.
     else if (!done('agreed') && this.tab === 'ask') view = 'warning';
     else view = 'main';
     return {
-      view, tab: this.tab, email: member?.email ?? '', notice: this.problem || notice, loggingIn: working,
+      view, test: this.login.test, report: this.report, tab: this.tab, email: member?.email ?? '', notice: this.problem || notice, loggingIn: working,
       messages: member ? this.chat.messages : [], busy: this.chat.busy, file: this.chat.file, left: this.chat.left, earned: this.chat.earned,
       sharing: this.sharing.shown, improveModel: member?.improve_model ?? null,
     };
@@ -97,6 +102,36 @@ export class Panel implements vscode.WebviewViewProvider {
     this.tab = 'ask';
     this.problem = this.state.view === 'main' ? await this.chat.startFix() : '';
     this.draw();
+  }
+
+  /** Shows everything that would be sent. */
+  startReport() {
+    const { version } = this.context.extension.packageJSON as { version: string };
+    this.report = {
+      stage: 'writing',
+      details: [`vorqify ${version}, VS Code ${vscode.version}, ${process.platform} ${process.arch}`, ...lastSteps()].join('\n'),
+    };
+    this.problem = '';
+    this.draw();
+  }
+
+  private async sendReport(text: string, details: boolean): Promise<string> {
+    const { report } = this;
+    if (report?.stage !== 'writing') return '';
+    if (text.trim().length < 3) return 'Write in a few words what happened.';
+    if (questionHasSecret(text)) return 'This looks like it contains a password or key, so it was not sent. Remove it and try again.';
+    const connection = await this.login.connection();
+    if (!connection) return 'Log in first.';
+    report.stage = 'sending';
+    this.draw();
+    try {
+      await reportProblem(connection.server, connection.key, details ? `${text.trim()}\n\n${report.details}` : text.trim());
+      report.stage = 'sent';
+      return '';
+    } catch (error) {
+      report.stage = 'writing';
+      return `Your report was not sent. ${(error as Error).message}`;
+    }
   }
 
   private async receive(message: FromPanel) {
@@ -141,6 +176,9 @@ export class Panel implements vscode.WebviewViewProvider {
       case 'cancelFix': await this.chat.cancelFix(message.id); break;
       case 'undoFix': await this.chat.undoFix(message.id); break;
       case 'openFolder': await vscode.commands.executeCommand('workbench.action.files.openFolder'); break;
+      case 'report': this.startReport(); break;
+      case 'sendReport': this.problem = await this.sendReport(message.text, message.details); break;
+      case 'closeReport': this.report = null; break;
       case 'output': this.chat.showOutput(); break;
     }
     this.draw();

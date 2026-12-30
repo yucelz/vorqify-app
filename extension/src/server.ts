@@ -45,11 +45,15 @@ export function loginFragment({ verifier, state }: LoginAttempt, app: string): s
   return ['vscode', challenge, state, app].join('.');
 }
 
+const isLocal = (url: URL) => ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname);
+
+/** A test on this computer. Then a small model answers, and the member's card can take part. */
+export const isTest = (address: string) => URL.canParse(address) && isLocal(new URL(address));
+
 /** An access key may travel only encrypted, or inside this computer. */
 export function checkAddress(address: string): string {
   const url = URL.canParse(address) ? new URL(address) : null;
-  const local = url && ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname);
-  if (!url || !(url.protocol === 'https:' || (url.protocol === 'http:' && local))) {
+  if (!url || !(url.protocol === 'https:' || (url.protocol === 'http:' && isLocal(url)))) {
     throw new ServerError('bad_address', `The address ${address} in the vorqify settings must start with https://`);
   }
   return address.replace(/\/+$/, '');
@@ -123,5 +127,8 @@ export interface Models {
 }
 
 export const getModels = (server: string, key: string, signal: AbortSignal) => ask<Models>(server, '/v1/models', { key, signal });
+
+/** What the member writes about a problem, with the technical details if they allow it. */
+export const reportProblem = (server: string, key: string, text: string) => ask<null>(server, '/v1/vscode/problem', { key, body: { text } });
 
 export const endKey = (server: string, key: string) => ask<null>(server, '/v1/vscode/logout', { key, method: 'POST' });
