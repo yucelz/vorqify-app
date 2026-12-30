@@ -93,6 +93,19 @@ Then `muse server FOLDER`, `muse watch`, `muse cards 1`, `muse cards 2`, `muse l
 
 **Rehearsal, free:** `VQ_TRY=2 VQ_THINKING=0,25 VQ_TOKENS=20 VQ_LONG_INPUT=500 VQ_MINUTES=14 python3 rehearse.py small 4 muse`, where model 4 is a Muse that was cut to 6 layers. Its answers make no sense, but every step runs.
 
+## The test of the practice repairs
+
+One RTX 3090 holds all of Muse in two parts, side by side, and tries every practice task of vorqify-server twice: without thoughts, and with a limit of 2,000 tokens. The rented machines run no tests. The answers go into the log, and are tested on our side.
+
+FOLDER needs `model-6.json` in 2 parts, `maker.pub`, and `practice.json`, the list of tasks as `practice/practice.ts send` gives them to the server.
+
+    KINDS=cuda12 bash describe.sh muse.gguf https://huggingface.co/.../muse.gguf "Muse Glimmer 1.5 30B" 2 12288 2800 FOLDER 6
+    python3 rent.py practice offers
+
+Then `practice server FOLDER`, `practice watch`, `practice cards 1`, `practice logs server 4000 | python3 practice_answers.py FOLDER` and `practice delete all`. In vorqify-server, `node practice/practice.ts test FOLDER/thinking-0.jsonl` runs the tests. The limit is **$1.50**, and it needs yucelz's yes to the price, too.
+
+**Rehearsal, free:** `VQ_THINKING=0,2000 python3 rehearse.py small 2 practice`, with a model in 2 parts.
+
 ## What it does not show
 
 Home internet, which is slower than these lines. Windows. Cards with less than 24 GB.

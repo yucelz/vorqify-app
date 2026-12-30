@@ -64,6 +64,7 @@ RELAY = "https://euc1-1.relay.n0.iroh.link"         # a free public one, for tes
 RELAY_VERSION = "1.7.0"  # of `iroh-relay`, for the test of our own relay
 RELAY_TEST = False       # see use_relay_test()
 MUSE_TEST = False        # see use_muse_test()
+PRACTICE_TEST = False    # see use_practice_test()
 CARD_KINDS = dict(gpu_ram={"gte": 24000}, gpu_name={"in": ["RTX 3090", "RTX 3090 Ti"]})
 LIKELY_HOURS = 2.0       # only to show a price
 NODE = "https://nodejs.org/dist/v22.24.0/node-v22.24.0-linux-x64.tar.xz"     # runs the small agent
@@ -107,6 +108,11 @@ echo "$VQ_ADDRESS vorqify.test" >> /etc/hosts
 python3 -u card.py
 echo "VQ card has ended"; kill %1; VQ_TIMER=5
 """ + TIMER + "wait"
+# Both parts on one card. They reach each other inside the machine, without an open port.
+TWO_ON_A_CARD = """unset VAST_UDP_PORT_70000
+for HALF in a b; do VQ_NAME=$VQ_NAME-$HALF VQ_FOLDER=/vorqify/$HALF python3 -u card.py & HALVES="$HALVES $!"; done
+wait $HALVES
+"""
 SERVER = TIMER + FETCH + """
 export VQ_SITE=https://vorqify.test:$VAST_TCP_PORT_70000
 echo "127.0.0.1 vorqify.test" >> /etc/hosts
@@ -179,6 +185,17 @@ def use_muse_test():
     CARD_DISK, CARD_DOWN = 25, 10
     CARD_KINDS = dict(gpu_ram={"gte": 11500}, gpu_name={"in": ["RTX 3060"]})
     STATE = STATE.with_name(".vorqify-rented-muse.json")
+
+
+def use_practice_test():
+    """One card with the whole model, in two parts, which practises. See practice_server.py."""
+    global PRACTICE_TEST, LIMIT, MOST_CARDS, CARD_PRICE, CARD_HOURS, SERVER_HOURS, STATE, CARD
+    PRACTICE_TEST = True
+    LIMIT = 1.50
+    MOST_CARDS, CARD_PRICE = 1, 0.31
+    CARD_HOURS, SERVER_HOURS = 2.75, 3.0
+    CARD = CARD.replace("python3 -u card.py\n", TWO_ON_A_CARD)
+    STATE = STATE.with_name(".vorqify-rented-practice.json")
 
 
 # ---- Vast.ai
@@ -358,7 +375,9 @@ def rent(state, name, offer, disk, hours, down, script, env, image=IMAGE, ports=
 
 def server_files(descriptions, made=None):
     """`made` is the certificate. An update leaves it out, because the cards know the old one."""
-    files = {name: (HERE / name).read_text() for name in ("server.py", "relay_server.py", "muse_server.py")}
+    files = {name: (HERE / name).read_text() for name in ("server.py", "relay_server.py", "muse_server.py", "practice_server.py")}
+    if PRACTICE_TEST:
+        files["practice.json"] = (descriptions / "practice.json").read_text()
     files["relay.toml"] = (APP / "relay/relay.toml").read_text()
     if made:
         files |= {"ca.pem": made["ca"], "site.pem": made["site"], "site.key": made["key"]}
@@ -383,7 +402,7 @@ def rent_server(descriptions):
     made = certificates.make()
     maker = (descriptions / "maker.pub").read_text().strip()
     places = sorted(int(f.stem.split("-")[1]) for f in descriptions.glob("model-*.json"))
-    tiny = places.pop(0) if places[0] < 6 else 0
+    tiny = places.pop(0) if places[0] < 6 and not PRACTICE_TEST else 0
     if RELAY_TEST and not tiny:
         raise SystemExit("The relay test needs the description of a tiny model")
     # What earlier tries have cost counts for the limit, too. For a new limit, remove STATE.
@@ -401,6 +420,8 @@ def rent_server(descriptions):
         ports += [f"{PORT + 1}:{PORT + 1}", f"{PORT + 2}:{PORT + 2}/udp"]    # see relay_server.py
     if MUSE_TEST:
         env |= dict(VQ_PROGRAM="muse_server.py", VQ_NODE_URL=NODE)
+    if PRACTICE_TEST:
+        env |= dict(VQ_PROGRAM="practice_server.py", VQ_CARDS="2", VQ_PARTS="2", VQ_THINKING="0,2000")
     rent(state, "server", offers[0], SERVER_DISK, SERVER_HOURS, SERVER_DOWN, SERVER, env,
          SERVER_IMAGE, ports)
 
@@ -555,6 +576,9 @@ if __name__ == "__main__":
     elif sys.argv[1:2] == ["muse"]:
         del sys.argv[1]
         use_muse_test()
+    elif sys.argv[1:2] == ["practice"]:
+        del sys.argv[1]
+        use_practice_test()
     match sys.argv[1:]:
         case ["offers"]:
             offers()
