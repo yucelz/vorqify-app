@@ -18,6 +18,8 @@ The first time it downloads a 1.1 GB model, and the engine for your NVIDIA card 
 
 This also builds the sharing program that comes with the extension.
 
+The extension uses the online server. For this test, open the VS Code settings, search for *vorqify*, and enter `http://localhost:4321` as website and `http://localhost:8080` as server. Afterwards, reset both.
+
 **Did you try an earlier version?** Run all three steps again after `git pull`, because all three parts changed. If VS Code is open, press `Ctrl+Shift+P` and choose *Developer: Reload Window*.
 
 Then open VS Code, open a folder with some code, and click the vorqify icon on the left.

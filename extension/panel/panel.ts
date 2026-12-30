@@ -355,7 +355,7 @@ function drawComposer({ test, file, busy, messages, left, earned: work }: PanelS
   else if (file.blocked) chip.replaceChildren(el('span', { class: 'dim' }, `${file.name} ${file.blocked}`));
   else if (file.sent) chip.replaceChildren(el('span', { class: 'file' }, name, el('button', { class: 'x', label: `Do not send ${file.name}`, title: 'Do not send this file', onclick: () => send({ type: 'sendFile', send: false }) }, '×')));
   else chip.replaceChildren(button(`Add ${file.name}`, { type: 'sendFile', send: true }));
-  action.replaceChildren(el('span', { class: 'dim small' }, test ? 'Small test model, on this computer' : 'vorqify can make mistakes'), ...(busy ? [button('Stop', { type: 'stop' })] : [messages.length > 0 && el('button', { title: 'Fix my code until the tests pass', onclick: () => send({ type: 'fix' }) }, 'Fix tests'), button('Ask', () => ask(), 'primary')].filter((child) => child !== false)));
+  action.replaceChildren(el('span', { class: 'dim small' }, test ? 'Small test model, on this computer' : 'vorqify is an AI and can make mistakes'), ...(busy ? [button('Stop', { type: 'stop' })] : [messages.length > 0 && el('button', { title: 'Fix my code until the tests pass', onclick: () => send({ type: 'fix' }) }, 'Fix tests'), button('Ask', () => ask(), 'primary')].filter((child) => child !== false)));
 }
 
 function draw(next: PanelState) {
