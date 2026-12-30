@@ -96,3 +96,12 @@ test('finds the old lines after other lines changed', () => {
   assert.equal(findAgain(FILE.replace('int(number)', 'float(number)'), FILE, lines), null);
   assert.equal(findAgain(FILE + FILE, FILE, lines), null);
 });
+
+test('two classes have a function with this name', () => {
+  const pop = (list: string, how: string) => ['    def pop(self):', `        ${list}.check()`, `        return ${list}.${how}()`];
+  const file = ['class A:', ...pop('self.a', 'get'), '', 'class B:', ...pop('self.b', 'get')].join('\n');
+  const fixed = pop('self.b', 'pop').join('\n');
+  assert.equal(withChange(file, place(file, fixed)!), file.replace('self.b.get()', 'self.b.pop()'));
+  // As much like the one as like the other: we don't guess.
+  assert.equal(place(file, '    def pop(self):\n        return None'), null);
+});

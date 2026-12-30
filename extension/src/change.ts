@@ -102,9 +102,13 @@ function sameFunctions(lines: string[], code: string[]): Lines | null {
   }
   if (last !== code.length - 1) return null;
   const depth = /^\s*/;
-  const found = lines.flatMap((line, i) => (definedName(line) === names[0] ? [i] : []));
-  if (found.length !== 1) return null;
-  const start = found[0]!;
+  // Two classes can have a function with the same name. Then it is the one that is most like the new one.
+  const found = lines
+    .flatMap((line, i) => (definedName(line) === names[0] ? [i] : []))
+    .map((start) => ({ start, same: sameLines(lines.slice(start, blockEnd(lines, start) + 1), code.slice(at)) }))
+    .sort((a, b) => b.same - a.same);
+  if (!found.length || found[0]!.same === found[1]?.same) return null;
+  const start = found[0]!.start;
   let end = blockEnd(lines, start);
   for (const name of names.slice(1)) {
     const next = lines.findIndex((line, i) => i > end && !isBlank(line));
