@@ -10,8 +10,9 @@ import { prepare, type Attached } from './question.ts';
 import { Review, textOf, type Change } from './review.ts';
 import { getUsage, ServerError, type Usage } from './server.ts';
 
-/** In this test version, the member starts the model. */
-const START_MODEL = 'No model is running. In your vorqify-app folder, run bash tests/local/start.sh and wait for “Ready”. Then ask again.';
+/** On a server on this computer, the member starts the model. */
+const START_MODEL = 'VS Code uses the vorqify server on this computer, and no model is running there. For online answers, open the VS Code settings, search for vorqify, and enter the online addresses. For a local test, run bash tests/local/start.sh in your vorqify-app folder.';
+const noModel = (error: ServerError, server = '') => /^http:\/\/(localhost|127\.0\.0\.1)(:|\/|$)/.test(server) ? START_MODEL : error.message;
 
 interface Entry {
   shown: ShownMessage;
@@ -166,7 +167,7 @@ export class Chat implements vscode.Disposable {
       } else {
         shown.state = 'failed';
         const known = error instanceof ServerError ? error : null;
-        shown.note = known?.code === 'model_offline' ? START_MODEL : known?.message ?? 'Something went wrong. Try again.';
+        shown.note = known?.code === 'model_offline' ? noModel(known, (await this.login.connection())?.server) : known?.message ?? 'Something went wrong. Try again.';
         if (!known) console.error('vorqify:', error);
         // The panel then shows Log in, or the new texts.
         if (known?.code === 'not_logged_in' || known?.code === 'terms_changed') void this.login.refresh();
@@ -241,9 +242,10 @@ export class Chat implements vscode.Disposable {
       return;
     }
     await todo(fix);
+    const known = fix.failure instanceof ServerError ? fix.failure : null;
+    const code = known?.code;
+    if (known?.code === 'model_offline') fix.shown.note = noModel(known, (await this.login.connection())?.server);
     this.changed.fire();
-    const code = fix.failure instanceof ServerError ? fix.failure.code : '';
-    if (code === 'model_offline') fix.shown.note = START_MODEL;
     // The panel then shows Log in, or the new texts.
     if (code === 'not_logged_in' || code === 'terms_changed') void this.login.refresh();
   }
