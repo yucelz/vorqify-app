@@ -67,6 +67,12 @@ test('sends only what belongs to the failure, and nothing private', () => {
   assert.ok(shortOutput('x\n'.repeat(9000) + 'FAILED here\n' + 'y\n'.repeat(9000), root, 1000).includes('FAILED here'));
 });
 
+test('tests that use no code of the project leave nothing to repair', () => {
+  const root = project({ 'cart.py': 'def total(): return 1\n', 'test_failures.py': 'import math\n\ndef test_math():\n    assert math.sqrt(16) == 5\n' });
+  const found = findSuspects('test_failures.py:4: AssertionError\nFAILED test_failures.py::test_math - assert 4.0 == 5', root, root, join(root, 'test_failures.py'));
+  assert.deepEqual([found.sources.length, found.secret.length, found.tests.map(({ name }) => name)], [0, 0, ['test_failures.py']]);
+});
+
 test('a repair changes the named file, and never a test', () => {
   const file = (name: string, text: string) => ({ path: `/p/${name}`, name, text });
   const sources = [file('a.py', 'def a():\n    return 1\n'), file('b.py', 'def b():\n    return 1\n')];

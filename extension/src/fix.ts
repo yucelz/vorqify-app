@@ -269,10 +269,19 @@ export class Fix {
     const output = this.last!.output;
     const suspects = findSuspects(output, this.tests.folder, this.root, this.open);
     if (!suspects.sources.length) {
-      this.end(suspects.secret.length
-        ? `${suspects.secret.join(', ')} looks like it contains a password or key, so nothing was sent.`
-        : `The tests failed, but vorqify found no code to repair in the folder ${this.shown.folder}. If this is not your project, open its folder. If it is, open the file with the mistake and start again.`);
-      this.shown.wrongFolder = !suspects.secret.length;
+      // A test that can't load its code says nothing about the test itself.
+      const onlyTests = suspects.tests.length > 0 && !/ModuleNotFoundError|ImportError|Cannot find (module|package)|ERR_MODULE_NOT_FOUND/.test(output);
+      if (suspects.secret.length) {
+        happened('Repair: nothing sent, a file may contain a password or key');
+        this.end(`${suspects.secret.join(', ')} looks like it contains a password or key, so nothing was sent.`);
+      } else if (onlyTests) {
+        happened('Repair: found no code to repair, only tests');
+        this.end('The mistakes seem to be in the tests themselves, because vorqify found no code of yours that they use. A repair never changes tests. To correct the tests, open the test file and use Ask. If they should test other code, open that file and start again.');
+      } else {
+        happened('Repair: found no code to repair');
+        this.end(`The tests failed, but vorqify found no code to repair in the folder ${this.shown.folder}. If this is not your project, open its folder. If it is, open the file with the mistake and start again.`);
+        this.shown.wrongFolder = true;
+      }
       return true;
     }
     const step = this.step('Asking the model');
