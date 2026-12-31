@@ -21,7 +21,7 @@ vorqify-app lets people share their GPU, so that many computers together can run
 
 The app checks the computer, downloads one part of a model, runs it, and passes results to the computers that hold the other parts. It keeps answers going when a computer leaves, and stops when the owner needs the GPU.
 
-**Decided on 29 December 2026:** at first, members' cards do not answer questions. An outside service (OpenRouter) runs Muse 1.5 and answers, and members' cards practise repairs that build our model, checked by tests. Members' fast computers answer questions later. Questions then go to that outside company, so the privacy text and the user agreement must say so before the first members join (H3). Splitting a model over several cards stays: we need it for the practice work now, and for bigger models later.
+**Decided on 29 December 2026:** at first, members' cards do not answer questions. An outside service runs Muse 1.5 and answers, and members' cards practise repairs that build our model, checked by tests. Members' fast computers answer questions later. Questions then go to that outside company, so the privacy text and the user agreement must say so before the first members join (H3). Splitting a model over several cards stays: we need it for the practice work now, and for bigger models later.
 
 **It uses the GPU only** (decided). It does not load model parts into normal memory, because people use their computers at the same time.
 
@@ -288,7 +288,7 @@ The router keeps it **on disk**, not in normal memory:
 | vorqify-server | The full question and answer, because it passes them on |
 | Relays and internet providers | Only encrypted data, its size and its timing |
 
-The app does not show or log questions, but a member can change their own copy of the app. So every tool that sends questions must warn the user first. In our extension this is a short text with a *Start coding* button. While OpenRouter answers, it says that the question and the code go to an outside company. When members' computers answer, it must say that instead.
+The app does not show or log questions, but a member can change their own copy of the app. So every tool that sends questions must warn the user first. In our extension this is a short text with a *Start coding* button. While an outside company answers, it says that the question and the code go to an outside company. When members' computers answer, it must say that instead.
 
 ### 6.2 How computers prove who they are
 
