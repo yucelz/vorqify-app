@@ -71,7 +71,7 @@ Last updated: 30 December 2026. The details of each step are in the [architectur
 | 53 | G9 | Version 0.1 for beta testers: one file for every system, with the online addresses built in, and sharing "coming soon" | G15 | `extension/install.sh --beta` | Free | A new user goes the whole way without settings: install, register, email, log in, ask, repair, report | ✅ Done on 30 December, in a real VS Code with a copy of the online setup and a pretend model |
 | 54 | G15 | *Report a problem* in VS Code. The tester sees everything before it is sent. Automatic error reports come later | G14 | `extension/src/steps.ts`, `extension/src/panel.ts` | Free | The report arrives on the admin page | ✅ Done. Online it works after the update of the server (S38 in `vorqify-server`) |
 | 55 | G15, S38 | **yucelz:** try 0.1 on the real server, on Ubuntu and on the MacBook, with the project `tests/local/example` | G16 | [tests/beta](../tests/beta/README.md) | About 15 minutes for each, free | The real Muse repairs the example on both computers | 👤 Waiting for yucelz |
-| 56 | G16, H3 | **yucelz:** choose how testers get the extension, and invite them | G17 | Outside the project | Free | About 10 people use it | ⛔ Blocked. Proposed: first the file, and the VS Code Marketplace when the beta opens to everyone |
+| 56 | G16, H3 | **yucelz:** choose how testers get the extension, and invite them | G17 | Outside the project | Free | About 10 people use it | ⛔ Blocked. Chosen on 31 December: a download button in *My account* on the website (W25 there). The Marketplace can come when the beta opens to everyone |
 
 ## How to read it
 
