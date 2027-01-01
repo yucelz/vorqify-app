@@ -21,7 +21,7 @@ You have a number of free questions each day. The panel shows how many are left.
 
 **Coming soon:** share your graphics card, and help build our own coding model.
 
-Tested on Linux. We have not tested it on a Mac or on Windows yet.
+Tested on Linux and on a Mac. We have not tested it on Windows yet.
 
 ## What it sends
 

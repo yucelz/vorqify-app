@@ -8,14 +8,14 @@ More about vorqify: [vorqify.com](https://vorqify.com)
 
 ## Where we are (January 2027)
 
-**vorqify is a beta, and registration is not open yet.** We plan to open it in January 2027.
+**vorqify is a beta.** Registration opens on 4 January 2027 at [vorqify.com](https://vorqify.com). Your account page there has the download for VS Code. vorqify is free, with a daily limit.
 
 | Part | What it does | State |
 |---|---|---|
-| **Chat in VS Code** | Ask about your code, see the change next to your own, and accept or reject it | In version 0.1, works on Linux |
-| **Fix my code until the tests pass** | Runs your tests, suggests a repair, and runs them again after you accept it, up to 5 times. Python and TypeScript are tested best | In version 0.1, works on Linux |
+| **Chat in VS Code** | Ask about your code, see the change next to your own, and accept or reject it | In version 0.1, works on Linux and Mac |
+| **Fix my code until the tests pass** | Runs your tests, suggests a repair, and runs them again after you accept it, up to 5 times. Python and TypeScript are tested best | In version 0.1, works on Linux and Mac |
 | **Share my GPU** | Your graphics card runs one part of a big model, together with the cards of others | Works in our tests on Linux with NVIDIA cards. Comes with version 0.2 |
-| **Mac and Windows** | | Not tested yet |
+| **Windows** | | Not tested yet |
 
 **Who answers today:** an AI model that an outside company runs. Your question and the files you send with it go through our server to that company, without your name. The cards of our members take over step by step, once sharing opens.
 

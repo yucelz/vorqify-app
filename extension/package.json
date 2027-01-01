@@ -56,7 +56,7 @@
       "properties": {
         "vorqify.websiteUrl": {
           "type": "string",
-          "default": "https://preview.vorqify.com",
+          "default": "https://vorqify.com",
           "scope": "application",
           "description": "The vorqify website, where you register and log in. For a test on this computer: http://localhost:4321"
         },
