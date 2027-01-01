@@ -73,6 +73,7 @@ Last updated: 30 December 2026. The details of each step are in the [architectur
 | 55 | G15, S38 | **yucelz:** try 0.1 on the real server, on Ubuntu and on the MacBook, with the project `tests/local/example` | G16 | [tests/beta](../tests/beta/README.md) | About 15 minutes for each, free | The real Muse repairs the example on both computers | 👤 Waiting for yucelz |
 | 56 | G16, H3 | **yucelz:** choose how testers get the extension, and invite them | G17 | Outside the project | Free | About 10 people use it | ⛔ Blocked. Chosen on 31 December: a download button in *My account* on the website (W25 there). The Marketplace can come when the beta opens to everyone |
 | 57 | G9 | *Fix my code until the tests pass* notices tests that can't start: it starts Python tests in the main folder of the project, names a missing package with the command that installs it, and uses no question for that | G18 | `extension/src/runner.ts`, `extension/src/fix.ts` | Free | A project with a missing package costs no question | ✅ Done on 1 January 2027 |
+| 58 | G18 | One try of *Fix my code until the tests pass* corrects all the mistakes that the model sees in a file, at their real cause | G19 | `extension/src/repair.ts`, `extension/src/change.ts` | Free | Three mistakes in one file need one question | 👤 Built on 1 January 2027. Not tried with the real Muse yet, waiting for yucelz |
 
 ## How to read it
 

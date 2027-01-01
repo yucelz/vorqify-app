@@ -19,11 +19,15 @@ export interface Placed extends Lines {
 /** Comparing takes lines times lines, so very long files are left out. */
 const MOST_LINES = 3000;
 const MOST_PLACES = 12;
+export const BLOCKS = /^```([^\n`]*)\n([\s\S]*?)\n?^```[ \t]*$/gm;
+
+/** All finished code blocks, each with the text before it. */
+export const codeBlocks = (answer: string) => [...answer.matchAll(BLOCKS)].map((match) => ({ code: match[2]!, before: answer.slice(0, match.index) }));
 
 /** The longest finished code block. Its text is the change, the rest explains it. */
 export function codeBlock(answer: string): (Block & { before: string; after: string }) | null {
   let best: (Block & { before: string; after: string }) | null = null;
-  for (const match of answer.matchAll(/^```([^\n`]*)\n([\s\S]*?)\n?^```[ \t]*$/gm)) {
+  for (const match of answer.matchAll(BLOCKS)) {
     const [whole, info = '', code = ''] = match;
     if (best && best.code.length >= code.length) continue;
     const language = info.trim().split(/\s/)[0]!.toLowerCase();
@@ -118,6 +122,61 @@ function sameFunctions(lines: string[], code: string[]): Lines | null {
   // Its comment may have come with it.
   if (!code.slice(0, at).every((line, i) => lines[start - at + i]?.trim() === line.trim())) return null;
   return { start: start - at, end };
+}
+
+/** The name that a line gives a value, such as a constant. */
+const assignedName = (line: string): string | undefined => /^\s*([A-Za-z_]\w*)\s*(?::[^=]+)?=(?![=>])/.exec(line)?.[1];
+
+/** One after the other: functions, classes and named values, each with the comments above it. Null: there is something else too. */
+function namedPieces(code: string[]): string[][] | null {
+  const pieces: string[][] = [];
+  let start = -1;
+  for (let i = 0; i < code.length; i++) {
+    const line = code[i]!;
+    if (isBlank(line)) continue;
+    if (start < 0) start = i;
+    if (/^\s*(#|\/\/|@)/.test(line)) continue;
+    if (!definedName(line) && !assignedName(line)) return null;
+    i = blockEnd(code, i);
+    pieces.push(code.slice(start, i + 1));
+    start = -1;
+  }
+  return start < 0 && pieces.length ? pieces : null;
+}
+
+function placePiece(lines: string[], piece: string[]): Placed | null {
+  let found = sameFunctions(lines, piece);
+  if (!found) {
+    const at = piece.findIndex((line) => assignedName(line));
+    if (at < 0 || piece.slice(0, at).some((line) => definedName(line))) return null;
+    const indent = (line: string) => /^\s*/.exec(line)![0];
+    const starts = lines.flatMap((line, i) => (assignedName(line) === assignedName(piece[at]!) && indent(line) === indent(piece[at]!) ? [i] : []));
+    // The same name in two places: we can't know which one is meant.
+    if (starts.length !== 1) return null;
+    const start = starts[0]!;
+    if (!piece.slice(0, at).every((line, i) => lines[start - at + i]?.trim() === line.trim())) return null;
+    found = { start: start - at, end: blockEnd(lines, start) };
+  }
+  return { ...found, text: indentLike(piece, lines[found.start]!).join('\n') };
+}
+
+/** Several corrections of one file, as one change from the first to the last. Code that has no clear place is left out. Null: nothing has one. */
+export function placeAll(file: string, codes: string[]): Placed | null {
+  const lines = file.split('\n');
+  if (lines.length > MOST_LINES) return null;
+  const compared = lines.map((line) => line.trimEnd());
+  let all: Placed[] = [];
+  for (const code of codes) {
+    const places = namedPieces(code.split('\n').map((line) => line.trimEnd()))?.map((piece) => placePiece(compared, piece));
+    for (const place of places?.every((place) => place !== null) ? (places as Placed[]) : []) {
+      // If the answer has the same function twice, the last one counts.
+      all = [...all.filter(({ start, end }) => end < place.start || start > place.end), place];
+    }
+  }
+  if (!all.length) return null;
+  all.sort((a, b) => a.start - b.start);
+  const text = all.flatMap((place, i) => [...(i ? lines.slice(all[i - 1]!.end + 1, place.start) : []), place.text]);
+  return { start: all[0]!.start, end: all.at(-1)!.end, text: text.join('\n') };
 }
 
 const positions = (lines: string[], line: string, from: number, to: number) =>

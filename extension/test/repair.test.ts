@@ -3,6 +3,7 @@ import { mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
+import { withChange } from '../src/change.ts';
 import { findSuspects, prepareRepair, readRepair, shortOutput } from '../src/repair.ts';
 import { countFailed, countNotStarted, findMissing, findTests, runTests } from '../src/runner.ts';
 
@@ -95,4 +96,19 @@ test('a repair changes the named file, and never a test', () => {
   const method = [file('c.py', 'class C:\n    def one(self):\n        return 1\n')];
   assert.equal(readRepair('```python\ndef one(self):\n    return 2\n```', method)!.placed.text, '    def one(self):\n        return 2');
   assert.equal(readRepair('File: test_b.py\n```python\nassert True\n```', sources), null);
+});
+
+test('one answer can correct several mistakes of a file', () => {
+  const text = 'from decimal import Decimal\n\nCENTS = Decimal(100),\n\n\ndef price(cents);\n    return cents / CENTS\n\n\ndef free():\n    return 0\n\n\ndef total(cents) ->> Decimal:\n    return price(sum(cents))\n';
+  const right = text.replace('(100),', '(100)').replace('cents);', 'cents):').replace('->>', '->');
+  const blocks = ['CENTS = Decimal(100)', 'def price(cents):\n    return cents / CENTS', 'def total(cents) -> Decimal:\n    return price(sum(cents))'];
+  const sources = [{ path: '/p/shop.py', name: 'shop.py', text }, { path: '/p/b.py', name: 'b.py', text: 'def free():\n    return 1\n' }];
+  const answer = (codes: string[]) => `Three mistakes.\n\nFile: shop.py\n${codes.map((code) => `\`\`\`python\n${code}\n\`\`\``).join('\n\n')}`;
+  for (const codes of [blocks, [blocks.join('\n\n')], [...blocks].reverse(), ['pip install shop', ...blocks]]) {
+    const repair = readRepair(`${answer(codes)}\n\nFile: b.py\n\`\`\`python\ndef free():\n    return 2\n\`\`\``, sources)!;
+    assert.equal(repair.file.name, 'shop.py');
+    assert.equal(withChange(text, repair.placed), right);
+    assert.equal(repair.said, 'Three mistakes.');
+  }
+  assert.equal(withChange(text, readRepair(answer(blocks.slice(0, 1)), sources)!.placed), text.replace('(100),', '(100)'));
 });

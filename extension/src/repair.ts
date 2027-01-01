@@ -3,7 +3,7 @@ import { readFileSync, realpathSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { codeBlock, definedName, place, type Placed } from './change.ts';
+import { BLOCKS, codeBlock, codeBlocks, definedName, place, placeAll, type Placed } from './change.ts';
 import { hasSecret, isSecretFile, withoutSecrets } from './private.ts';
 import { countTokens, fence, type Prepared } from './question.ts';
 
@@ -174,8 +174,8 @@ export function excerpt(text: string, places: number[], words: string, letters: 
 }
 
 const RULES = `You are vorqify, a coding agent. You repair code until its tests pass.
-Find the mistake in the code that makes the tests fail. The tests are right, so never change them, and never write code that only fits the numbers in a test.
-First say in one or two short sentences what was wrong. Then write a line with "File: " and the name of the one file to change. Then give the repaired code in one code block: only the function that you changed, complete, and nothing else. If two functions are wrong, repair only one of them now.`;
+Find every mistake in the code that can make the tests fail. Look for more than the output shows, because one error, such as wrong syntax, can hide others. Correct each mistake where it really is: if a constant is wrong, correct the constant and not the functions that use it. The tests are right, so never change them, and never write code that only fits the numbers in a test. Change nothing that is not wrong.
+First say in one to three short sentences what was wrong. Then write a line with "File: " and the name of the one file to change. Then give the repaired code: one code block for each function that you changed, complete. For a changed line outside of a function, such as a constant, one code block with only that line. Write nothing else. If more than one file has a mistake, repair only one file now.`;
 
 const OUTPUT_LETTERS = 3500;
 const TEST_LETTERS = 3500;
@@ -208,7 +208,7 @@ export function prepareRepair({ sources, tests, lines }: Suspects, output: strin
       test && `The test file ${test.file.name}${test.whole ? '' : ', only pieces'}:\n${fence(language(test.file), test.text)}`,
       ...shown.map(({ file, whole, text }) => `The file ${file.name}${whole ? '' : ', only pieces'}:\n${fence(language(file), text)}`),
       failedBefore.length && `These repairs were already made, so don't repeat them. Something else is still wrong:\n${failedBefore.map((said) => `- ${said.slice(0, 200)}`).join('\n')}`,
-      `Repair ${shown.length === 1 ? shown[0]!.file.name : 'the one file that has the mistake'}.`,
+      `Repair ${shown.length === 1 ? shown[0]!.file.name : 'the one file that has the mistakes'}.`,
     ];
     const messages: Prepared['messages'] = [{ role: 'system', content: RULES }, { role: 'user', content: parts.filter(Boolean).join('\n\n') }];
     const left = context - countTokens(messages);
@@ -223,12 +223,17 @@ export function prepareRepair({ sources, tests, lines }: Suspects, output: strin
 export function readRepair(answer: string, sources: SourceFile[]): { file: SourceFile; placed: Placed; said: string } | null {
   const code = codeBlock(answer);
   if (!code) return null;
-  const said = [code.before, code.after].join('\n\n').replace(/^[\s*#`]*File:.*$/gim, '').replace(/(^|\n)[^\n]{0,30}:\s*$/, '').replace(/\n{3,}/g, '\n\n').trim();
-  const named = /^[\s*#`]*File:[\s*`]*([^\s`*]+)/im.exec(code.before)?.[1];
+  const said = answer.replace(BLOCKS, '').replace(/^[\s*#`]*File:.*$/gim, '').replace(/(^|\n)[^\n]{0,30}:\s*$/, '').replace(/\n{3,}/g, '\n\n').trim();
+  const nameIn = (text: string) => [...text.matchAll(/^[\s*#`]*File:[\s*`]*([^\s`*]+)/gim)].at(-1)?.[1];
+  const blocks = codeBlocks(answer).map(({ code, before }) => ({ code, named: nameIn(before) }));
+  // One file for each try, so the code for another one is left out.
+  const named = blocks.find(({ named }) => named)?.named;
+  const codes = blocks.filter((block) => !block.named || block.named === named).map(({ code }) => code);
   // A small model may name a test, or nothing. Then the code itself shows where it belongs.
   const first = sources.filter(({ name }) => named && (name === named || name.endsWith(`/${named}`) || named.endsWith(`/${name}`)));
   for (const file of [...first, ...sources.filter((source) => !first.includes(source))]) {
-    const placed = place(file.text, code.code);
+    const longest = codes.reduce((a, b) => (b.length > a.length ? b : a), '');
+    const placed = placeAll(file.text, codes) ?? place(file.text, longest);
     if (placed) return { file, placed, said };
   }
   return null;
