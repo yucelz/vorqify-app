@@ -25,7 +25,7 @@ Many good models are too big for one graphics card. So each computer holds one p
 
 What we measured:
 
-- **An 80B model on 6 rented cards:** every answer went on after we lost any part except the first, with a pause of 4.6 to 7.9 seconds.
+- **An 80B model on 6 rented cards:** we switched off a card while 6 answers were running, three times, for a different part each time. All 18 answers went on, after a pause of 4.6 to 7.9 seconds at most.
 - **Two computers at home:** when one left during an answer of a small model, the other took over after 1.0 second.
 
 The sharing program is off until you turn it on. On Linux it is locked away from your personal files. What we checked, and which points are still open, is in our own [security check](docs/SECURITY-CHECK.md). No outside company has checked it yet.
