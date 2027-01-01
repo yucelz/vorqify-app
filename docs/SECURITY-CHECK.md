@@ -72,7 +72,7 @@ These tries are now part of our tests (`crates/agent/tests/lock.rs`), so the gap
 5. **The engine is large C++ code** that we did not write, and we did not check it. The lock is there because of that.
 6. **A server that somebody has taken over** could make members' computers ask for a web address in their own network. It would not get the answer.
 7. **Not checked:** Windows, Mac, the website and the server. The small agent that repairs code gets its own check (task H6).
-8. **Later:** an outside company (task H5), and a check of the finished file by virus scanners, when this project is public.
+8. **Later:** an outside company (task H5), and a check of the finished file by virus scanners. This project is public since 1 January 2027, so both are possible now.
 
 ## Do it again
 

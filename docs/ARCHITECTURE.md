@@ -591,7 +591,7 @@ The first members can start without a signature if the test goes well. **We need
 | **A real Windows computer with an NVIDIA card** | Loading, speed, freeing GPU memory, noticing games, sleep | |
 
 - **The Intel Mac** (checked in the engine's release list and scripts, not tried on a Mac): there is no ready engine for it, with or without its graphics card. Its build scripts know Intel Macs, but nobody seems to release or test that, so building it could fail. The simplest way is Docker with Ubuntu 24.04 and the released Linux engine, on the processor only. A tiny model is enough for the connection test. If that fails too, the Mac runs only our router, and still tests the connections.
-- **GitHub cost:** while the project is private, Windows time costs [$0.010 a minute](https://docs.github.com/en/billing/reference/actions-runner-pricing) and Linux $0.006. A free account includes [$12 a month](https://docs.github.com/en/billing/managing-billing-for-github-actions/about-billing-for-github-actions), enough for about 75 runs with 10 minutes on each. It is free once the project is public. GitHub's GPU computers need a paid organisation plan, so we do not count on them.
+- **GitHub cost:** the project is public since 1 January 2027, so GitHub's normal computers are free for it. For a private project, Windows time costs [$0.010 a minute](https://docs.github.com/en/billing/reference/actions-runner-pricing) and Linux $0.006. A free account includes [$12 a month](https://docs.github.com/en/billing/managing-billing-for-github-actions/about-billing-for-github-actions), enough for about 75 runs with 10 minutes on each. GitHub's GPU computers need a paid organisation plan, so we do not count on them.
 - **The engine on Windows:** Mesh LLM says that [NVIDIA cards work on Windows](https://github.com/Mesh-LLM/mesh-llm). Skippy publishes Windows versions for NVIDIA cards, but its notes say they are not yet tested with real answers. We found no statement about *split* models there, so we must test that ourselves.
 - **When:** yucelz decided that Windows checks wait. We build and test on Ubuntu and the Mac first. A Windows problem would then show up late, which is the price of moving faster now.
 - **The last row is the gap.** The best answer is a first member with a Windows gaming computer. The other is renting one for a few hours, which needs a price and a separate yes.
@@ -654,7 +654,7 @@ vorqify-app/
 
 | Project | What it is for | Who can see it | Status |
 |---|---|---|---|
-| `vorqify-app` | The VS Code extension and the GPU sharing program | Private now, public later | Exists |
+| `vorqify-app` | The VS Code extension and the GPU sharing program | Public since 1 January 2027 | Exists |
 | `vorqify-server` | Accounts, credits, the network and the admin page | Private | Exists |
 | `vorqify-website` | Main page, public dashboard, *Register* and *Log in* | Private now | Exists, first version with made-up data |
 | `vorqify-training` | Building our own model | Private | Created when we start the model |
