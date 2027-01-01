@@ -1,12 +1,14 @@
 /** The conversation: what was asked, the answers, and the changes in them. */
 import * as vscode from 'vscode';
 import { codeBlock, countChanges, place, withChange, type Block } from './change.ts';
+import { readFiles } from './files.ts';
 import { findProject, Fix } from './fix.ts';
 import type { Login } from './login.ts';
+import { findNamed, fitting, isText, mention, mentionsIn, some, suggest } from './mention.ts';
 import { answer, findModel } from './model.ts';
 import { hasSecret, isSecretFile, questionHasSecret } from './private.ts';
 import type { PanelState, ShownMessage } from './protocol.ts';
-import { prepare, type Attached } from './question.ts';
+import { allComplete, prepare, roomFor, type Attached } from './question.ts';
 import { Review, textOf, type Change } from './review.ts';
 import { getUsage, isTest, ServerError, type Usage } from './server.ts';
 import { happened, kindOf } from './steps.ts';
@@ -17,10 +19,23 @@ const noModel = (error: ServerError, server = '') => isTest(server) ? START_MODE
 
 interface Entry {
   shown: ShownMessage;
-  change?: Change;
+  changes?: Change[];
   code?: Block;
   fix?: Fix;
 }
+
+/** A file that goes with a question. */
+interface Sent extends Attached {
+  uri: vscode.Uri;
+}
+
+/** Folders with code that the project did not write itself. */
+const LEFT_OUT = '**/{node_modules,bower_components,.git,.venv,venv,site-packages,__pycache__,dist,build,target,out,.next,.astro,coverage}/**';
+const MOST_FILES = 10_000;
+/** The list of files is used again while someone types. */
+const LIST_SECONDS = 10;
+
+const refused = (message: string) => new ServerError('question_refused', message);
 
 export class Chat implements vscode.Disposable {
   private entries: Entry[] = [];
@@ -113,6 +128,55 @@ export class Chat implements vscode.Disposable {
     this.changed.fire();
   }
 
+  private list: { at: number; files: Promise<Map<string, vscode.Uri>> } | null = null;
+
+  /** The text files of the project, with their names from its folder. */
+  private files(): Promise<Map<string, vscode.Uri>> {
+    if (!this.list || Date.now() - this.list.at > LIST_SECONDS * 1000) {
+      const files = Promise.resolve(vscode.workspace.findFiles('**/*', LEFT_OUT, MOST_FILES)).then(
+        (found) => new Map(found.map((uri) => [vscode.workspace.asRelativePath(uri), uri] as const).filter(([name]) => isText(name))),
+      );
+      this.list = { at: Date.now(), files };
+    }
+    return this.list.files;
+  }
+
+  /** What to show while someone types after @. */
+  async suggest(typed: string): Promise<string[]> {
+    const open = vscode.window.tabGroups.all.flatMap(({ tabs }) => tabs).flatMap(({ input }) => (input instanceof vscode.TabInputText ? [vscode.workspace.asRelativePath(input.uri)] : []));
+    return suggest(typed, [...(await this.files()).keys()], open);
+  }
+
+  /** Reads the files that the question names with @. Throws if something can't be sent. */
+  private async named(question: string, room: number): Promise<{ files: Sent[]; leftOut: string[] }> {
+    if (!mentionsIn(question).length) return { files: [], leftOut: [] };
+    this.list = null;
+    const known = await this.files();
+    const { files: names, folders, problem } = findNamed(question, [...known.keys()]);
+    if (problem) throw refused(problem);
+    const all = [...new Set([...names, ...[...folders.values()].flat()])];
+    const size = async (name: string) => ({ name, letters: await vscode.workspace.fs.stat(known.get(name)!).then(({ size }) => size, () => 0) });
+    const sizes = await Promise.all(all.map(size));
+    if (sizes.reduce((sum, { letters }) => sum + letters, 0) > room) {
+      const fit = fitting(sizes, room);
+      const what = folders.size ? `${[...folders.keys()].join(', ')} ${folders.size > 1 ? 'are' : 'is'} too big for one question (${all.length} files)` : 'These files are too long for one question';
+      throw refused(`${what}, so nothing was sent. ${fit.length ? `These would fit together: ${some(fit.map(mention))}. Name only the files that you need.` : 'Open the file, select the lines you need, and ask without @.'}`);
+    }
+    const files: Sent[] = [];
+    const leftOut: string[] = [];
+    for (const name of all) {
+      const uri = known.get(name)!;
+      const document = await vscode.workspace.openTextDocument(uri).then((found) => found, () => null);
+      const text = document && textOf(document);
+      if (text === null) leftOut.push(`${name} (can’t be read)`);
+      else if (!hasSecret(text)) files.push({ name, language: document!.languageId, text, uri });
+      // In a folder it is left out. A file that was asked for by name must not be missing without a word.
+      else if (names.includes(name)) throw refused(`${name} looks like it contains a password or key, so nothing was sent. Ask without this file.`);
+      else leftOut.push(`${name} (looks like it contains a password or key)`);
+    }
+    return { files, leftOut };
+  }
+
   /** Returns why the question was not sent, or nothing. */
   async ask(question: string): Promise<string> {
     question = question.trim();
@@ -143,7 +207,14 @@ export class Chat implements vscode.Disposable {
       if (!connection) throw new ServerError('not_logged_in', 'Log in first.');
       const model = await findModel(connection, running.signal);
       shown.model = model.name;
-      const prepared = prepare(question, file, secretFile, earlier, model.context);
+      const { files: named, leftOut } = await this.named(question, roomFor(model.context, question));
+      const others = named.filter(({ uri }) => uri.toString() !== document?.uri.toString());
+      if (file && others.length) file.name = vscode.workspace.asRelativePath(document!.uri);
+      const sent: Sent[] = [...(file ? [{ ...file, uri: document!.uri }] : []), ...others];
+      if (others.length) shown.sent = some([...(shown.sent ? [shown.sent] : []), ...others.map(({ name }) => name)], 30);
+      this.changed.fire();
+      const prepared = prepare(question, file, secretFile, earlier, model.context, others);
+      if (!prepared && others.length) throw refused('The files together are too long for one question, so nothing was sent. Name fewer files, or press × to leave out the open file.');
       if (!prepared) {
         throw new ServerError('question_refused', file && !selection
           ? `${file.name} is too long for this model. Select the lines you need and ask again.`
@@ -161,7 +232,9 @@ export class Chat implements vscode.Disposable {
       shown.state = 'done';
       happened(complete ? 'A question was answered' : 'An answer was cut off');
       if (!complete) shown.note = 'The answer became too long and was cut off.';
+      else if (others.length) await this.useFiles(entry, sent);
       else await this.useCode(entry, document?.uri, file);
+      if (leftOut.length) shown.note = [shown.note, `Not sent: ${some(leftOut)}.`].filter(Boolean).join(' ');
     } catch (error) {
       if (running.signal.aborted) {
         shown.state = 'stopped';
@@ -262,37 +335,54 @@ export class Chat implements vscode.Disposable {
   async clear() {
     this.stop();
     for (const { fix } of this.entries) void fix?.close();
-    const open = this.entries.filter(({ shown }) => shown.change?.state === 'open');
+    const open = this.entries.flatMap(({ shown }) => shown.changes ?? []).filter(({ state }) => state === 'open');
     this.entries = [];
     this.changed.fire();
-    for (const { shown } of open) await this.review.close(shown.id);
+    for (const { id } of open) await this.review.close(id);
   }
 
   async show(id: number) {
     await this.fixOf(id)?.fix!.showChange();
-    const change = this.find(id)?.change;
+    const change = this.changeOf(id)?.change;
     if (change) await this.review.show(change);
   }
 
   async accept(id: number) {
     const repair = this.fixOf(id);
     if (repair) return this.withFix(repair.shown.id, (fix) => fix.accept());
-    const entry = this.find(id);
-    if (entry?.shown.change?.state !== 'open') return;
-    entry.shown.note = await this.review.accept(id);
-    if (!entry.shown.note) entry.shown.change.state = 'accepted';
+    const found = this.changeOf(id);
+    if (found?.shown.state !== 'open') return;
+    found.entry.shown.note = await this.review.accept(id);
+    if (!found.entry.shown.note) found.shown.state = 'accepted';
     this.changed.fire();
+    if (found.shown.state === 'accepted') await this.showNext(found.entry);
   }
 
-  async reject(id: number) {
+  async reject(id: number, next = true) {
     const repair = this.fixOf(id);
     if (repair) return this.withFix(repair.shown.id, (fix) => fix.reject());
-    const entry = this.find(id);
-    if (entry?.shown.change?.state !== 'open') return;
-    entry.shown.change.state = 'rejected';
-    entry.shown.note = '';
+    const found = this.changeOf(id);
+    if (found?.shown.state !== 'open') return;
+    found.shown.state = 'rejected';
+    found.entry.shown.note = '';
     this.changed.fire();
     await this.review.close(id);
+    if (next) await this.showNext(found.entry);
+  }
+
+  /** An answer can change several files. They are looked at one after the other. */
+  private async showNext({ shown, changes }: Entry) {
+    const open = shown.changes?.find(({ state }) => state === 'open');
+    const change = open && changes?.find(({ id }) => id === open.id);
+    if (change) await this.review.show(change);
+  }
+
+  private changeOf(id: number) {
+    for (const entry of this.entries) {
+      const change = entry.changes?.find((change) => change.id === id);
+      if (change) return { entry, change, shown: entry.shown.changes!.find((shown) => shown.id === id)! };
+    }
+    return undefined;
   }
 
   async openNewFile(id: number) {
@@ -322,13 +412,31 @@ export class Chat implements vscode.Disposable {
       shown.note = 'The model gave back the same code, so there is nothing to change.';
       return;
     }
-    // Only one change of a file can be open, because the next one starts from the file as it is.
-    for (const other of this.entries) {
-      if (other !== entry && other.shown.change?.state === 'open' && other.change?.file.toString() === uri.toString()) await this.reject(other.shown.id);
+    await this.offer(entry, [{ uri, name: file.name, before: file.text, after, placed }]);
+  }
+
+  /** The same for an answer that can change several files. */
+  private async useFiles(entry: Entry, files: Sent[]) {
+    const { shown } = entry;
+    const { changes, words, newFile } = readFiles(shown.answer, files, allComplete(files));
+    if (newFile) {
+      entry.code = newFile;
+      shown.newCode = true;
     }
-    entry.change = { id: shown.id, file: uri, before: file.text, placed };
-    shown.change = { file: file.name, ...countChanges(file.text, after), state: 'open' };
-    await this.review.show(entry.change);
+    if (!changes.length) return;
+    shown.answer = words || 'Here are the changes.';
+    await this.offer(entry, changes.map(({ file, after, placed }) => ({ uri: (file as Sent).uri, name: file.name, before: file.text, after, placed })));
+  }
+
+  private async offer(entry: Entry, changes: { uri: vscode.Uri; name: string; before: string; after: string; placed: Change['placed'] }[]) {
+    // Only one change of a file can be open, because the next one starts from the file as it is.
+    const same = new Set(changes.map(({ uri }) => uri.toString()));
+    for (const other of this.entries) {
+      for (const { id, file } of other.changes ?? []) if (same.has(file.toString())) await this.reject(id, false);
+    }
+    entry.changes = changes.map(({ uri, before, placed }) => ({ id: this.nextId++, file: uri, before, placed }));
+    entry.shown.changes = changes.map(({ name, before, after }, i) => ({ id: entry.changes![i]!.id, file: name, ...countChanges(before, after), state: 'open' }));
+    await this.showNext(entry);
   }
 
   private find(id: number) {

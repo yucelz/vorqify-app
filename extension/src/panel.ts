@@ -165,6 +165,9 @@ export class Panel implements vscode.WebviewViewProvider {
         if (this.problem || this.chat.messages.at(-1)?.state === 'failed') this.post({ type: 'draft', text: message.text });
         break;
       }
+      case 'files':
+        this.post({ type: 'files', typed: message.typed, names: await this.chat.suggest(message.typed) });
+        return;
       case 'stop': this.chat.stop(); break;
       case 'sendFile': this.chat.setSendFile(message.send); break;
       case 'review': await this.chat.show(message.id); break;

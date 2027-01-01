@@ -52,7 +52,7 @@ export interface ShownMessage {
   /** Why there is no answer, or what to know about it. */
   note: string;
   model: string;
-  change?: ShownChange;
+  changes?: (ShownChange & { id: number })[];
   /** The answer has code that doesn't belong in the open file. */
   newCode?: boolean;
   fix?: ShownFix;
@@ -133,7 +133,9 @@ export interface PanelState {
   improveModel: boolean | null;
 }
 
-export type ToPanel = { type: 'state'; state: PanelState } | { type: 'draft'; text: string };
+export type ToPanel = { type: 'state'; state: PanelState } | { type: 'draft'; text: string }
+  /** Files and folders for what is typed after @. */
+  | { type: 'files'; typed: string; names: string[] };
 
 export type FromPanel =
   | { type: 'ready' }
@@ -151,6 +153,7 @@ export type FromPanel =
   | { type: 'improveModel'; allow: boolean }
   | { type: 'tab'; tab: 'ask' | 'share' }
   | { type: 'ask'; text: string }
+  | { type: 'files'; typed: string }
   | { type: 'stop' }
   | { type: 'sendFile'; send: boolean }
   | { type: 'review'; id: number }

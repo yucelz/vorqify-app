@@ -179,6 +179,75 @@ export function placeAll(file: string, codes: string[]): Placed | null {
   return { start: all[0]!.start, end: all.at(-1)!.end, text: text.join('\n') };
 }
 
+const IMPORT = /^(import\b|from\s+\S+\s+import\b|use\s+[\w:]|(const|let|var)\s+[\w{}\s,]+=\s*require\()/;
+
+/**
+ * The whole file with changed functions put in, and new ones added. Null: the code also has something else.
+ * New imports go below the old ones, and new functions to the end.
+ */
+export function merge(file: string, codes: string[]): string | null {
+  let lines = file.split('\n');
+  if (lines.length > MOST_LINES) return null;
+  for (const code of codes) {
+    const imports: string[] = [];
+    const rest: string[] = [];
+    const all = code.split('\n').map((line) => line.trimEnd());
+    for (let i = 0; i < all.length; i++) {
+      if (!IMPORT.test(all[i]!)) {
+        rest.push(all[i]!);
+        continue;
+      }
+      // One import can go over several lines.
+      const end = /[({]\s*$/.test(all[i]!) ? all.findIndex((line, n) => n > i && /^\s*[)}]/.test(line)) : i;
+      if (end < 0) return null;
+      imports.push(all.slice(i, end + 1).join('\n'));
+      i = end;
+    }
+    const pieces = rest.some((line) => !isBlank(line)) ? namedPieces(rest) : [];
+    if (!pieces) return null;
+    for (const piece of pieces) {
+      const compared = lines.map((line) => line.trimEnd());
+      const placed = placePiece(compared, piece);
+      if (placed) {
+        lines = withChange(lines.join('\n'), placed).split('\n');
+        continue;
+      }
+      // Something indented belongs into a class, and we can't know which one.
+      const first = piece.find((line) => !/^\s*(#|\/\/|@)/.test(line))!;
+      const name = definedName(first) ?? assignedName(first);
+      if (/^\s/.test(first) || compared.some((line) => !/^\s/.test(line) && (definedName(line) ?? assignedName(line)) === name)) return null;
+      const main = compared.findIndex((line) => /^if __name__\s*==/.test(line));
+      let at = main < 0 ? lines.length : main;
+      while (at > 0 && isBlank(lines[at - 1])) at--;
+      const gap = Array<string>(at === 0 ? 0 : /^\s*(async\s+)?(def|class)\b/.test(first) ? 2 : 1).fill('');
+      const after = main < 0 ? [''] : ['', '', ...lines.slice(main)];
+      lines = [...lines.slice(0, at), ...gap, ...piece, ...after];
+    }
+    const text = lines.join('\n');
+    const missing = imports.filter((line) => !text.includes(line));
+    if (!missing.length) continue;
+    let last = lines.findLastIndex((line) => IMPORT.test(line));
+    if (last >= 0 && /[({]\s*$/.test(lines[last]!)) last = lines.findIndex((line, n) => n > last && /^\s*[)}]/.test(line));
+    // Without imports, they go below the first comments.
+    if (last < 0) while (/^\s*(#|\/\/|["'](use |""|'').*["']\s*;?$)/.test(lines[last + 1] ?? '')) last++;
+    const alone = !lines.some((line) => IMPORT.test(line));
+    lines.splice(last + 1, 0, ...(alone && last >= 0 ? [''] : []), ...missing.flatMap((line) => line.split('\n')), ...(alone && last < 0 ? [''] : []));
+  }
+  return lines.join('\n');
+}
+
+/** The lines that are different, as one change. */
+export function difference(before: string, after: string): Placed {
+  const a = before.split('\n');
+  const b = after.split('\n');
+  let start = 0;
+  while (start < a.length - 1 && start < b.length - 1 && a[start] === b[start]) start++;
+  let end = 0;
+  // At least one line stays, because a change needs a place in the file.
+  while (end < a.length - start - 1 && end < b.length - start - 1 && a[a.length - 1 - end] === b[b.length - 1 - end]) end++;
+  return { start, end: a.length - 1 - end, text: b.slice(start, b.length - end).join('\n') };
+}
+
 const positions = (lines: string[], line: string, from: number, to: number) =>
   lines.flatMap((other, i) => (i >= from && i <= to && other === line ? [i] : [])).slice(0, MOST_PLACES);
 

@@ -2,6 +2,7 @@
 import type { FromPanel, PanelState, SharingMode, ShownChange, ShownFix, ShownMessage, ShownReport, ShownSharing, ToPanel } from '../src/protocol.ts';
 import { yourCode } from './code.ts';
 import { markdown } from './markdown.ts';
+import { mention } from '../src/mention.ts';
 
 declare function acquireVsCodeApi(): { postMessage(message: FromPanel): void };
 const vscode = acquireVsCodeApi();
@@ -45,10 +46,12 @@ const body = el('main');
 const chip = el('div', { class: 'chip' });
 const question = document.createElement('textarea');
 question.rows = 3;
-question.placeholder = 'Ask vorqify to write or change code';
+question.placeholder = 'Ask vorqify to write or change code. Type @ to add files';
 question.setAttribute('aria-label', 'Your question');
 const action = el('div', { class: 'row' });
-const composer = el('div', { class: 'ask' }, chip, question, action);
+const choices = el('div', { class: 'choices', role: 'listbox', label: 'Files and folders' });
+choices.hidden = true;
+const composer = el('div', { class: 'ask' }, choices, chip, question, action);
 const limit = el('p', { class: 'limit dim small', role: 'status' });
 document.body.append(tabs, body, notice, limit, composer);
 
@@ -58,8 +61,58 @@ function ask(text = question.value) {
   if (!text.trim() || state?.busy) return;
   send({ type: 'ask', text });
   question.value = '';
+  choose([]);
 }
+
+/** What is being typed after @, if the cursor is there. */
+function typed(): { from: number; text: string } | null {
+  if (question.selectionStart !== question.selectionEnd) return null;
+  const found = /(?:^|[\s(,])@(?:"([^"\n]*)|([^\s"(),;]*))$/.exec(question.value.slice(0, question.selectionStart));
+  const text = found?.[1] ?? found?.[2] ?? '';
+  return found && { from: question.selectionStart - text.length - (found[1] === undefined ? 1 : 2), text };
+}
+
+let names: string[] = [];
+let chosen = 0;
+/** Shows the files to choose from. An empty list closes it. */
+function choose(next: string[], at = 0) {
+  [names, chosen] = [next, at];
+  choices.hidden = !names.length;
+  choices.replaceChildren(...names.map((name, i) => {
+    const item = el('button', { role: 'option' }, name);
+    item.setAttribute('aria-selected', String(i === chosen));
+    item.tabIndex = -1;
+    // Before the question loses the cursor.
+    item.addEventListener('mousedown', (event) => {
+      event.preventDefault();
+      insert(name);
+    });
+    return item;
+  }));
+  choices.children[chosen]?.scrollIntoView({ block: 'nearest' });
+}
+function insert(name: string) {
+  const word = typed();
+  if (word) question.setRangeText(`${mention(name)} `, word.from, question.selectionStart, 'end');
+  choose([]);
+}
+const look = () => {
+  const word = typed();
+  if (word) send({ type: 'files', typed: word.text });
+  else choose([]);
+};
+question.addEventListener('input', look);
+question.addEventListener('click', look);
+question.addEventListener('blur', () => choose([]));
+
 question.addEventListener('keydown', (event) => {
+  if (names.length && !event.isComposing) {
+    const step = { ArrowDown: 1, ArrowUp: -1 }[event.key];
+    if (step) choose(names, (chosen + step + names.length) % names.length);
+    else if (event.key === 'Escape') choose([]);
+    else if ((event.key === 'Enter' && !event.shiftKey) || event.key === 'Tab') insert(names[chosen]!);
+    if (step || ['Escape', 'Enter', 'Tab'].includes(event.key)) return event.preventDefault();
+  }
   if (event.key !== 'Enter' || event.shiftKey || event.isComposing) return;
   event.preventDefault();
   ask();
@@ -295,17 +348,17 @@ function fixing(id: number, { stage, command, folder, problem, install, unsaved,
       undo && stage !== 'review' && button('Undo all changes', { type: 'undoFix', id }, 'link')));
 }
 
-function message({ id, question, sent, answer, state, note, model, change, newCode, fix }: ShownMessage, test: boolean): HTMLElement {
+function message({ id, question, sent, answer, state, note, model, changes, newCode, fix }: ShownMessage, test: boolean): HTMLElement {
   const status = state === 'thinking' ? p('Thinking…', 'dim') : state === 'waiting' && p(sent ? `Reading ${sent}…` : 'Reading your question…', 'dim');
   return el('article', {},
     el('div', { class: 'me' }, question),
     status,
     answer ? markdown(answer) : null,
     fix ? fixing(id, fix) : null,
-    change && changeBox({ ...change, id }, 'Accept', 'Accepted. The file is not saved yet.'),
+    ...(changes ?? []).map((change) => changeBox(change, 'Accept', 'Accepted. The file is not saved yet.')),
     newCode && el('div', {}, button('Open as a new file', { type: 'newFile', id })),
     note && p(note, state === 'failed' ? 'bad' : 'dim'),
-    (state === 'done' && !fix?.stage.match(/ask|working/)) && more(`answer ${id}`, model && `Answered by ${model}${test ? ', on this computer' : ''}.`),
+    (state === 'done' && !fix?.stage.match(/ask|working/)) && more(`answer ${id}`, sent && `Sent with your question: ${sent}.`, model && `Answered by ${model}${test ? ', on this computer' : ''}.`),
     (state === 'failed' || fix?.stage === 'ended') && button('Report a problem', { type: 'report' }, 'link'));
 }
 
@@ -315,6 +368,7 @@ function main(state: PanelState): Child[] {
   return [
     el('h2', {}, 'Write code as you always do'),
     p('Your code stays in the editor. Ask below when you want help. vorqify shows its changes in the editor, and you accept or reject them.'),
+    p('Type @ to add other files or a folder to your question.'),
     p(`To change only one part, select it first.${state.test ? ' That works best with this small test model.' : ''}`),
     samples(state),
     button('Report a problem', { type: 'report' }, 'link'),
@@ -401,6 +455,10 @@ function draw(next: PanelState) {
 
 addEventListener('message', ({ data }: MessageEvent<ToPanel>) => {
   if (data.type === 'state') draw(data.state);
+  else if (data.type === 'files') {
+    // An old list can arrive after the next letter.
+    if (typed()?.text === data.typed && document.activeElement === question) choose(data.names);
+  }
   else if (!question.value) question.value = data.text;
 });
 send({ type: 'ready' });

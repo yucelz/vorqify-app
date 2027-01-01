@@ -13,6 +13,7 @@ Ask for code, see the change next to your own, and accept or reject it. Or let v
 ## What you can do
 
 - **Ask about your code.** Open a file, or select some lines, and ask. To change only one part, select it first.
+- **Add other files with @.** Type `@` in your question and choose a file or a folder, for example: *Use `@prices.py` and add an export to `@report.py`*. One answer can change several of these files, and you accept or reject each change.
 - **Fix my code until the tests pass.** vorqify runs your project's tests, suggests a repair, and runs them again after you accept it, up to 5 times. Python and TypeScript are tested best.
 - **Report a problem.** You see everything before it is sent. We answer under *My account* on the website.
 
@@ -24,7 +25,7 @@ Tested on Linux. We have not tested it on a Mac or on Windows yet.
 
 ## What it sends
 
-- Your question, the last two questions with their answers, and the file shown under your question. Press × to leave the file out.
+- Your question, the last two questions with their answers, the file shown in the question box, and the files and folders that you name with `@`. Press × to leave the open file out. After the answer, *More details* lists what was sent.
 - All of this goes to our server, which passes it on without your name to an outside company and the company that runs the model for it. We keep only the number of questions you asked, not their text.
 - *Fix my code until the tests pass* also sends the output of your tests, the test file and up to three files that they use.
 - Questions and files that look like they contain a password or key are not sent. This check can't find everything, so **don't use it with secret code.**
