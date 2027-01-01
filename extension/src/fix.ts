@@ -6,7 +6,7 @@ import { answer, findModel, type Connection } from './model.ts';
 import type { ShownFix, ShownStep } from './protocol.ts';
 import { findSuspects, prepareRepair, readRepair } from './repair.ts';
 import { textOf, type Review } from './review.ts';
-import { findTests, runTests, type TestCommand, type TestRun } from './runner.ts';
+import { findMissing, findTests, runTests, type TestCommand, type TestRun } from './runner.ts';
 import { ServerError } from './server.ts';
 import { happened, kindOf } from './steps.ts';
 
@@ -45,6 +45,8 @@ export function findProject(open: vscode.TextDocument | undefined): { root: stri
 
 const unsaved = () => vscode.workspace.textDocuments.filter((document) => document.isDirty && document.uri.scheme === 'file').length;
 
+const files = (count: number) => `${count} test file${count === 1 ? '' : 's'}`;
+
 export class Fix {
   readonly shown: ShownFix;
   model = '';
@@ -69,7 +71,7 @@ export class Fix {
     this.tests = findTests(root, open && dirname(open));
     this.tests.command = helpers.memory.get<string>(this.memoryKey) ?? this.tests.command;
     this.shown = {
-      stage: 'ask', command: this.tests.command, folder: vscode.workspace.asRelativePath(this.tests.folder, true), problem: '', others: this.tests.others ?? [], wrongFolder: !this.tests.command,
+      stage: 'ask', command: this.tests.command, folder: vscode.workspace.asRelativePath(this.tests.folder, true), problem: '', install: '', others: this.tests.others ?? [], wrongFolder: !this.tests.command,
       unsaved: unsaved(), most: MOST_TRIES, steps: [], note: '', undo: false,
     };
     if (this.tests.folder === root) this.shown.folder = root.split(/[\\/]/).pop()!;
@@ -108,10 +110,23 @@ export class Fix {
       return this.helpers.changed();
     }
     this.tests.command = this.shown.command = command;
-    this.shown.problem = '';
+    this.shown.problem = this.shown.install = '';
     await this.work(async (signal) => {
       const run = await this.test(signal);
-      await this.helpers.memory.update(this.memoryKey, run.problem ? undefined : command);
+      const missing = run.passed ? null : findMissing(run.output, this.tests, this.root);
+      await this.helpers.memory.update(this.memoryKey, run.problem && !missing ? undefined : command);
+      if (missing) {
+        // No change of the code can repair that, so it costs no question.
+        happened('Tests: a package is missing');
+        const { notStarted } = run;
+        const names = missing.names.join(', ');
+        this.shown.steps = [];
+        this.shown.stage = 'ask';
+        this.shown.problem = `${notStarted ? `${files(notStarted)} couldn’t start` : run.problem ? 'The tests can’t start' : 'Some tests can’t work'}, because ${missing.names.length > 1 ? `these packages are not installed: ${names}` : `the package ${names} is not installed`}.`;
+        this.shown.install = missing.install;
+        this.shown.wrongFolder = false;
+        return;
+      }
       if (run.problem) {
         // Nothing has changed yet, so the member can correct the command.
         this.shown.steps = [];
@@ -241,9 +256,9 @@ export class Fix {
     output.appendLine(`${this.tests.folder}\n> ${this.tests.command}\n`);
     const run = await runTests(this.tests, signal, (text) => output.append(text));
     this.last = run;
-    happened(run.passed ? 'Tests: all pass' : run.problem ? 'Tests: did not run' : `Tests: ${run.failed ?? 'some'} failed`);
+    happened(run.passed ? 'Tests: all pass' : run.problem ? 'Tests: did not run' : run.notStarted ? `Tests: ${files(run.notStarted)} could not start` : `Tests: ${run.failed ?? 'some'} failed`);
     step.state = run.passed ? 'good' : 'bad';
-    step.text = run.passed ? 'The tests pass' : run.problem ? 'The tests did not run' : !run.failed ? 'The tests fail' : run.failed === 1 ? '1 test fails' : `${run.failed} tests fail`;
+    step.text = run.passed ? 'The tests pass' : run.problem ? 'The tests did not run' : run.notStarted ? `${files(run.notStarted)} couldn’t start, so no test ran` : !run.failed ? 'The tests fail' : run.failed === 1 ? '1 test fails' : `${run.failed} tests fail`;
     this.helpers.changed();
     return run;
   }

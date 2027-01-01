@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { findSuspects, prepareRepair, readRepair, shortOutput } from '../src/repair.ts';
-import { countFailed, findTests, runTests } from '../src/runner.ts';
+import { countFailed, countNotStarted, findMissing, findTests, runTests } from '../src/runner.ts';
 
 function project(files: Record<string, string>): string {
   const root = mkdtempSync(join(tmpdir(), 'vorqify-'));
@@ -28,6 +28,19 @@ test('finds the command that runs the tests', () => {
   assert.match(command({ 'tests/test_a.py': 'def test_a(): pass' }), /-m pytest/);
   assert.match(command({ 'test_a.py': 'import unittest' }), /-m unittest$/);
   assert.equal(command({ 'readme.md': '' }), '');
+});
+
+test('starts Python tests in the main folder, and names packages that are missing', () => {
+  const root = project({ 'pyproject.toml': '', 'app/cart.py': '', 'tests/unit/test_a.py': 'import pytest', 'tests/test_b.py': 'import pytest', '.venv/bin/python': '' });
+  for (const from of ['tests', 'tests/unit', 'app', '']) assert.deepEqual(findTests(root, join(root, from)), { folder: root, command: '.venv/bin/python -m pytest --tb=short' });
+  const plain = project({ 'cart.py': '', 'tests/test_b.py': 'import unittest' });
+  assert.deepEqual(findTests(plain, join(plain, 'tests')), { folder: plain, command: 'python3 -m unittest discover -s tests' });
+
+  const output = "E   ModuleNotFoundError: No module named 'yaml.nodes'\nE   ModuleNotFoundError: No module named 'app.cartt'\n!!!! Interrupted: 2 errors during collection !!!!";
+  assert.equal(countNotStarted(output), 2);
+  assert.deepEqual(findMissing(output, { folder: join(root, 'tests'), command: '../.venv/bin/python -m pytest' }, root), { names: ['PyYAML'], install: '.venv/bin/python -m pip install PyYAML' });
+  assert.equal(findMissing("ModuleNotFoundError: No module named 'app.cartt'\nCannot find module './cart'\nCannot find module '@/cart'", { folder: root, command: '' }, root), null);
+  assert.equal(findMissing("Cannot find package 'zod' imported from /p/a.ts", { folder: root, command: 'pnpm test' }, root)!.install, 'pnpm add zod');
 });
 
 test('counts failed tests', () => {

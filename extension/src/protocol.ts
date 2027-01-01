@@ -25,6 +25,8 @@ export interface ShownFix {
   folder: string;
   /** Why the command must be changed. */
   problem: string;
+  /** The command that installs what is missing. Empty: nothing is. */
+  install: string;
   /** Folders with tests, if there are several. */
   others: string[];
   /** This is probably not the folder of a project. */

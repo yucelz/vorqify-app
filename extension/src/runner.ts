@@ -1,7 +1,7 @@
 /** Finds the command that runs a project's tests, and runs it. No VS Code in here, so it is easy to test. */
 import { spawn } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
-import { dirname, join, relative } from 'node:path';
+import { basename, dirname, join, relative, resolve } from 'node:path';
 
 export interface TestCommand {
   folder: string;
@@ -75,14 +75,21 @@ function pythonCommand(root: string, folder: string): string {
   const settings = ['pyproject.toml', 'pytest.ini', 'setup.cfg', 'tox.ini', 'requirements.txt', 'conftest.py'].map((name) => read(join(folder, name))).join('\n');
   const onlyUnittest = texts.length > 0 && !settings.includes('pytest') && texts.every((text) => /\bunittest\b/.test(text) && !/\bpytest\b/.test(text));
   if (!onlyUnittest) return `${python} -m pytest --tb=short`;
-  return places.length > 1 && !tests.some((test) => dirname(test) === folder) ? `${python} -m unittest discover -s ${relative(folder, places[1]!)} -t .` : `${python} -m unittest`;
+  return places.length > 1 && !tests.some((test) => dirname(test) === folder) ? `${python} -m unittest discover -s ${relative(folder, places[1]!)}${existsSync(join(places[1]!, '__init__.py')) ? ' -t .' : ''}` : `${python} -m unittest`;
 }
 
 /** Looks next to the open file first, then in the folders above it. */
 export function findTests(root: string, from = root): TestCommand {
   for (const folder of upTo(root, from)) {
-    const command = nodeCommand(root, folder) || pythonCommand(root, folder);
-    if (command) return { folder, command };
+    const node = nodeCommand(root, folder);
+    if (node) return { folder, command: node };
+    const python = pythonCommand(root, folder);
+    if (!python) continue;
+    // Tests expect to start in the main folder of the project, not in the folder that they are in.
+    const above = upTo(root, folder);
+    const main = above.find((place) => list(place).some((name) => PYTHON_PROJECT.includes(name))) ?? (/^tests?$/.test(basename(folder)) ? above[1] : undefined);
+    const command = main && main !== folder ? pythonCommand(root, main) : '';
+    return command ? { folder: main!, command } : { folder, command: python };
   }
   const below = testsBelow(root);
   return below.length === 1 ? below[0]! : { folder: root, command: '', others: below.map(({ folder }) => relative(root, folder)) };
@@ -125,6 +132,8 @@ export interface TestRun {
   problem: string;
   /** How many tests failed, if the output says so. */
   failed: number | null;
+  /** How many test files could not even start, if that is why no test ran. */
+  notStarted: number;
 }
 
 /** Enough to find the first failure, and the summary at the end. */
@@ -143,6 +152,46 @@ export function countFailed(output: string): number | null {
   if (pytest) return [...pytest[1]!.matchAll(/(\d+) (?:failed|errors?)/g)].reduce((sum, [, count]) => sum + Number(count), 0) || null;
   const other = last(/^\s*Tests:?\s+(\d+) failed/gm) ?? last(/^(?:#|ℹ) fail (\d+)/gm) ?? last(/\b(\d+) (?:failed|failing)\b/g);
   return Number(other?.[1]) || null;
+}
+
+/** Files that could not be loaded. 0 if other tests ran, because then those matter too. */
+export function countNotStarted(output: string): number {
+  const pytest = /^!+ Interrupted: (\d+) errors? during collection/m.exec(output);
+  if (pytest) return Number(pytest[1]);
+  const unittest = output.match(/^ERROR: .*\bunittest\.loader\._FailedTest\b/gm)?.length ?? 0;
+  return unittest === countFailed(output) ? unittest : 0;
+}
+
+/** Packages that are not called what the code calls them. */
+const PACKAGES: Record<string, string> = {
+  attr: 'attrs', bs4: 'beautifulsoup4', Crypto: 'pycryptodome', cv2: 'opencv-python', dateutil: 'python-dateutil', dotenv: 'python-dotenv', fitz: 'PyMuPDF',
+  git: 'GitPython', jose: 'python-jose', jwt: 'PyJWT', MySQLdb: 'mysqlclient', OpenSSL: 'pyOpenSSL', PIL: 'Pillow', psycopg2: 'psycopg2-binary', serial: 'pyserial', skimage: 'scikit-image', sklearn: 'scikit-learn', yaml: 'PyYAML',
+};
+
+/** Packages that the tests need and that are not installed, with the command that installs them from the folder `root`. */
+export function findMissing(output: string, { folder, command }: TestCommand, root: string): { names: string[]; install: string } | null {
+  // A name that the project itself has is a mistake in the code, and not a package.
+  const places = [root, folder, join(root, 'src'), join(folder, 'src'), join(folder, 'tests'), join(folder, 'test')].flatMap(list).map((name) => name.replace(/\.\w+$/, ''));
+  const all = (pattern: RegExp) => [...new Set([...output.matchAll(pattern)].map(([, name]) => name!))].filter((name) => !places.includes(name.split('/')[0]!));
+  // The names go into a command, so the patterns allow only letters that are safe there.
+  const python = all(/^(?:E\s+)?ModuleNotFoundError: No module named '([A-Za-z]\w*)(?:\.[\w.]+)?'$/gm);
+  if (!python.length && /No module named '?pytest'?$/m.test(output)) python.push('pytest');
+  if (python.length) {
+    const names = python.map((name) => (Object.hasOwn(PACKAGES, name) ? PACKAGES[name]! : name));
+    const own = /^(?:"([^"]+)"|(\S+)) -m (?:pytest|unittest)\b/.exec(command);
+    let program = own?.[1] ?? own?.[2] ?? (process.platform === 'win32' ? 'python' : 'python3');
+    if (/[\\/]/.test(program)) program = relative(root, resolve(folder, program));
+    if (program.includes(' ')) program = `"${program}"`;
+    const uv = [folder, root].some((place) => existsSync(join(place, 'uv.lock')));
+    return { names, install: `${uv ? 'uv pip' : `${program} -m pip`} install ${names.join(' ')}` };
+  }
+  const node = all(/(?:Cannot find (?:module|package)|Failed to resolve import) ['"]((?:@[a-z0-9][\w.-]*\/)?[a-z0-9][\w.-]*)(?:\/[^'"]*)?['"]/g);
+  if (!node.length) return null;
+  const program = /^(pnpm|yarn|bun)\b/.exec(command)?.[1] ?? 'npm';
+  const go = relative(root, folder);
+  // Those in package.json need no names.
+  const listed = node.every((name) => read(join(folder, 'package.json')).includes(`"${name}"`));
+  return { names: node, install: `${go ? `cd "${go}" && ` : ''}${program} ${listed ? 'install' : `${program === 'npm' ? 'install' : 'add'} ${node.join(' ')}`}` };
 }
 
 function problemOf(code: number | null, output: string): string {
@@ -206,7 +255,7 @@ export function runTests({ folder, command }: TestCommand, signal: AbortSignal, 
       if (signal.aborted) return reject(signal.reason);
       const text = plain(output);
       const problem = late ? `The tests were still running after ${LONGEST_MINUTES} minutes, so vorqify ended them.` : problemOf(code, text);
-      resolve({ passed: code === 0 && !problem, output: text, problem, failed: code === 0 ? null : countFailed(text) });
+      resolve({ passed: code === 0 && !problem, output: text, problem, failed: code === 0 ? null : countFailed(text), notStarted: code === 0 ? 0 : countNotStarted(text) });
     });
   });
 }

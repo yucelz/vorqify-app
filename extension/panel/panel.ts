@@ -258,7 +258,7 @@ function changeBox({ id, file, added, removed, state }: ShownChange & { id: numb
 const MARKS = { doing: '', good: '✓', bad: '✗', plain: '•' };
 
 /** The small agent: first the command, then each step. */
-function fixing(id: number, { stage, command, folder, problem, unsaved, most, steps, note, undo, others, wrongFolder }: ShownFix): HTMLElement {
+function fixing(id: number, { stage, command, folder, problem, install, unsaved, most, steps, note, undo, others, wrongFolder }: ShownFix): HTMLElement {
   const openFolder = button('Open another folder', { type: 'openFolder' });
   if (stage === 'ask') {
     const input = document.createElement('input');
@@ -274,6 +274,8 @@ function fixing(id: number, { stage, command, folder, problem, unsaved, most, st
       ]),
       input,
       problem && p(problem, 'bad'),
+      install && p('Nothing was changed, and no question was used. Check the name, run this in the terminal of VS Code, and then run the tests again:'),
+      install && el('pre', {}, install),
       p(`If tests fail, vorqify suggests a repair and asks before it changes anything. Each try is one question, and it stops after ${most}. Running tests is free.`, 'dim'),
       unsaved > 0 && p('Your unsaved files are saved first.', 'dim'),
       el('div', { class: 'wrap' }, button(unsaved ? 'Save and run the tests' : 'Run the tests', run, command ? 'primary' : ''), wrongFolder && openFolder, button('Cancel', { type: 'cancelFix', id })));
