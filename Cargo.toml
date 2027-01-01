@@ -1,0 +1,31 @@
+[workspace]
+resolver = "3"
+members = ["crates/*"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.91"
+license-file = "LICENSE"
+repository = "https://github.com/yucelz/vorqify-app"
+publish = false
+
+[workspace.dependencies]
+vorqify-engine = { path = "crates/engine" }
+vorqify-messages = { path = "crates/messages" }
+vorqify-model = { path = "crates/model" }
+vorqify-network = { path = "crates/network" }
+vorqify-router = { path = "crates/router" }
+anyhow = "1"
+# the same settings as in iroh, which brings the encryption
+reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider"] }
+ring = "0.17"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["io-util", "macros", "net", "process", "rt-multi-thread", "signal", "sync", "time"] }
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+[profile.dev]
+opt-level = 1

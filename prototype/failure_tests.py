@@ -2,8 +2,13 @@
 
     python3 failure_tests.py recovery   # which failures an answer survives
     python3 failure_tests.py length     # how the pause grows with the conversation
+    python3 failure_tests.py members    # only with VORQIFY_AGENT: the signed list
 
 Prepare the engine and the model first, see README.md. Exits with 1 on a failure.
+
+With VORQIFY_AGENT set, the routers in Rust are tested instead of the one in
+Python. Then a lost copy is a whole lost computer, engine and router together, and
+the user asks through a stand-in server and must never see an error.
 """
 import http.client
 import json
@@ -13,17 +18,34 @@ import time
 
 import cluster
 
-COPIES = 3
+sys.path.append(str(cluster.HERE.parent / "tests"))
+from stand_in_server import StandInServer  # noqa: E402
+
+COPIES = cluster.COPIES
 LAST = cluster.PARTS - 1
 TOPICS = ["a river", "a lamp", "the sea", "a horse", "a clock", "winter"]
 FILLER = "The old man walked along the road and looked at the hills. "
 # This tiny model sends less data per token than the 80B. At this speed one
 # token takes as long to send as an 80B token at 20 Mbit/s (an estimate).
 LIKE_80B_AT_20_MBPS = 11.25
+SERVER_PORT = 9200
+server = None   # the stand-in server, with the routers in Rust
+
+
+def start(**settings):
+    global server
+    cluster.up(COPIES, **settings)
+    if cluster.AGENT:
+        server = StandInServer(SERVER_PORT, [
+            (cluster.FIRST_PORT + c, cluster.STATUS_BASE + c) for c in range(COPIES)])
+        cluster.wait_until(lambda: all(l.works for l in server.leaders), "the server")
+    else:
+        time.sleep(16)   # the router starts its health checks after 15 seconds
 
 
 class Question(threading.Thread):
-    """Streams one answer. If the first part is lost, it asks another copy."""
+    """Streams one answer. Without the stand-in server, it asks another copy itself
+    if the first part is lost."""
 
     def __init__(self, topic, tokens, first=0, filler=0):
         super().__init__(daemon=True)
@@ -44,7 +66,8 @@ class Question(threading.Thread):
 
     def stream(self):
         connection = http.client.HTTPConnection(
-            "127.0.0.1", cluster.FIRST_PORT + self.first, timeout=60)
+            "127.0.0.1", SERVER_PORT if server else cluster.FIRST_PORT + self.first,
+            timeout=60)
         connection.request("POST", "/v1/completions", json.dumps(dict(
             model=cluster.MODEL_ID, prompt=self.prompt + self.text,
             max_tokens=self.wanted - len(self.times), temperature=0, stream=True,
@@ -90,7 +113,7 @@ def current_path():
 def restore(copies):
     """Bring lost copies back before the next test."""
     for part, copy in copies:
-        cluster.start_copy(part, copy)
+        cluster.restart_copy(part, copy)
     cluster.wait_until(lambda: not cluster.state()["down"], "all copies to be up")
     for part, copy in copies:
         if part == 0:
@@ -103,7 +126,7 @@ class Report:
 
     def check(self, name, question, reference=None, same_text_required=True):
         """Without a reference, only check that the answer is complete."""
-        good = len(question.times) == question.wanted
+        good = len(question.times) == question.wanted and not (server and question.errors)
         text = ""
         if reference:
             same = question.text == reference.text
@@ -117,8 +140,7 @@ class Report:
 
 def recovery(report):
     tokens = 60
-    cluster.up(COPIES)
-    time.sleep(16)   # the router starts its health checks after 15 seconds
+    start()
     references = [Question(i, tokens) for i in range(len(TOPICS))]
     for question in references:
         question.wait_for(1)
@@ -154,26 +176,39 @@ def recovery(report):
         return lost
     one("three parts closed in a row", three_in_a_row)
 
+    if cluster.AGENT:
+        def engine_only(part):
+            def action(path):
+                cluster.kill_engine(part, path[part])
+                time.sleep(1)
+                cluster.start_copy(part, path[part])
+                return []
+            return action
+        one("only the engine of a middle part closed", engine_only(4))
+        one("only the engine of the last part closed", engine_only(LAST))
+        one("only the engine of the first part closed", engine_only(0),
+            same_text_required=False)
+        one("every part but the first closed",
+            lambda path: kill_all([(p, c) for p, c in path.items() if p]))
+
     def all_copies(_):
         kill_all([(LAST, copy) for copy in range(COPIES)])
         time.sleep(5)
-        cluster.start_copy(LAST, 1)
+        cluster.restart_copy(LAST, 1)
         return [(LAST, 0), (LAST, 2)]
     one("all copies of the last part gone for 5 s", all_copies)
 
-    frozen = []
-
-    def freeze(path):
-        frozen.append((3, path[3]))
-        cluster.freeze(*frozen[0])
-        return []
-    question = Question(0, tokens)
-    question.wait_for(20)
-    freeze(current_path())
-    question.finish()
-    report.check("middle part frozen", question, references[0])
-    cluster.thaw(*frozen[0])
-    restore([])
+    for name, part in (("middle", 3), ("last", LAST), ("first", 0)):
+        if part == 0 and not server:
+            continue   # the router in Python cannot help here
+        question = Question(0, tokens)
+        question.wait_for(20)
+        frozen = (part, current_path()[part])
+        cluster.freeze(*frozen)
+        question.finish()
+        report.check(f"{name} part frozen", question, references[0], same_text_required=part != 0)
+        cluster.thaw(*frozen)
+        restore([])
 
     questions = [Question(i, tokens) for i in range(len(TOPICS))]
     for question in questions:
@@ -187,8 +222,7 @@ def recovery(report):
 
 def length(report):
     tokens = 30
-    cluster.up(COPIES, mbps=LIKE_80B_AT_20_MBPS)
-    time.sleep(16)
+    start(mbps=LIKE_80B_AT_20_MBPS)
     for filler in (0, 30, 115):
         reference = Question(1, tokens, filler=filler).finish()
         report.check(f"{len(reference.prompt.split())} words, no failure",
@@ -207,8 +241,81 @@ def length(report):
                 restore([lost])
 
 
+def members(report):
+    """The list of members changes, ends, or comes from somebody else."""
+    tokens, valid = 60, 12
+
+    def check(name, good, text=""):
+        report.failed |= not good
+        print(f"{'ok  ' if good else 'FAIL'} {name}{text}", flush=True)
+
+    def router(part, copy):
+        return cluster.ask(cluster.STATUS_BASE + part * 10 + copy)
+
+    def alone(part, copy):
+        return all(route == "none" for route in router(part, copy)["routes"].values())
+
+    everywhere = [(p, c) for p in range(cluster.PARTS) for c in range(COPIES)]
+
+    def together():
+        states = [router(*m) for m in everywhere]
+        return all(not s["down"] and len(s["routes"]) == len(everywhere) - 1 for s in states)
+
+    def seconds_until(what, condition):
+        start = time.monotonic()
+        cluster.wait_until(condition, what)
+        return f" after {time.monotonic() - start:.1f} s"
+
+    start()
+    everybody = json.loads(cluster.GROUP.read_text())["members"]
+    reference = Question(0, tokens).finish()
+    report.check("no failure", reference)
+
+    question = Question(0, tokens)
+    question.wait_for(20)
+    removed = (4, current_path()[4])
+    name = cluster.member(*removed)
+    cluster.set_members([m for m in everybody if m["id"] != name])
+    took = seconds_until("the member to be cut off", lambda: alone(*removed))
+    check("the removed member is cut off", True, took)
+    report.check("member removed during an answer", question.finish(), reference)
+    time.sleep(5)
+    check("it cannot come back by itself",
+          alone(*removed) and name not in router(0, 0)["routes"])
+    for copy in range(COPIES):   # now it is the only copy
+        if copy != removed[1]:
+            cluster.kill(4, copy)
+    cluster.set_members(everybody)
+    report.check("only the member that joined again can help",
+                 Question(0, tokens).finish(), reference)
+    restore([(4, copy) for copy in range(COPIES) if copy != removed[1]])
+
+    cluster.kill_member_server()
+    report.check("server gone", Question(0, tokens).finish(), reference)
+    cluster.start_member_server("--valid", str(valid))
+    number = router(0, 0)["list"]
+    cluster.wait_until(lambda: router(0, 0)["list"] > number, "a new list")
+    time.sleep(valid * 2)
+    check("lists are renewed in time", together())
+    cluster.kill_member_server()
+    false_key = cluster.RUN / "keys" / "false-server"
+    cluster.public_key(false_key)
+    cluster.start_member_server(key=false_key)
+    took = seconds_until("the list to end", lambda: all(alone(*m) for m in everywhere))
+    check("only a false server is left, and nobody trusts anybody", True, took)
+    log = (cluster.RUN / "router-0-0.log").read_text()
+    check("the routers say why", "not from our server" in log and "no longer valid" in log)
+    cluster.kill_member_server()
+    cluster.start_member_server()
+    took = seconds_until("all to be back", together)
+    check("the real server is back", True, took)
+    report.check("and so are the answers", Question(0, tokens).finish(), reference)
+
+
 if __name__ == "__main__":
     tests = {"recovery": recovery, "length": length}
+    if cluster.AGENT:
+        tests["members"] = members
     if len(sys.argv) != 2 or sys.argv[1] not in tests:
         sys.exit(__doc__)
     result = Report()

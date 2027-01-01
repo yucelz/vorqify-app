@@ -1,0 +1,87 @@
+{
+  "name": "vorqify",
+  "displayName": "vorqify (Beta)",
+  "description": "Ask for code, and repair your code until its tests pass. The coding model that we build together. Beta version.",
+  "version": "0.1.0",
+  "preview": true,
+  "publisher": "vorqify",
+  "license": "Apache-2.0",
+  "private": true,
+  "icon": "media/icon.png",
+  "categories": ["AI", "Chat"],
+  "engines": { "vscode": "^1.90.0" },
+  "extensionKind": ["ui"],
+  "main": "./dist/extension.js",
+  "activationEvents": ["onStartupFinished", "onUri"],
+  "capabilities": {
+    "untrustedWorkspaces": { "supported": "limited", "description": "vorqify runs the tests of a project only if you trust its folder." },
+    "virtualWorkspaces": true
+  },
+  "contributes": {
+    "viewsContainers": {
+      "activitybar": [{ "id": "vorqify", "title": "vorqify Beta", "icon": "media/icon.svg" }]
+    },
+    "views": {
+      "vorqify": [{ "id": "vorqify.panel", "name": "vorqify", "type": "webview", "icon": "media/icon.svg" }]
+    },
+    "commands": [
+      { "command": "vorqify.register", "title": "Register", "category": "vorqify", "enablement": "!vorqify.loggedIn" },
+      { "command": "vorqify.logIn", "title": "Log In", "category": "vorqify", "enablement": "!vorqify.loggedIn" },
+      { "command": "vorqify.logOut", "title": "Log Out", "category": "vorqify", "enablement": "vorqify.loggedIn" },
+      { "command": "vorqify.account", "title": "My Account", "category": "vorqify", "enablement": "vorqify.loggedIn" },
+      { "command": "vorqify.clear", "title": "New Conversation", "category": "vorqify", "icon": "$(add)", "enablement": "vorqify.loggedIn" },
+      { "command": "vorqify.fix", "title": "Fix Until the Tests Pass", "category": "vorqify", "enablement": "vorqify.loggedIn" },
+      { "command": "vorqify.report", "title": "Report a Problem", "category": "vorqify", "enablement": "vorqify.loggedIn" },
+      { "command": "vorqify.accept", "title": "Accept", "category": "vorqify", "icon": "$(check)" },
+      { "command": "vorqify.reject", "title": "Reject", "category": "vorqify", "icon": "$(close)" }
+    ],
+    "menus": {
+      "view/title": [
+        { "command": "vorqify.clear", "when": "view == vorqify.panel && vorqify.loggedIn", "group": "navigation" },
+        { "command": "vorqify.account", "when": "view == vorqify.panel && vorqify.loggedIn", "group": "1_account@1" },
+        { "command": "vorqify.report", "when": "view == vorqify.panel && vorqify.loggedIn", "group": "1_account@2" },
+        { "command": "vorqify.logOut", "when": "view == vorqify.panel && vorqify.loggedIn", "group": "1_account@3" }
+      ],
+      "editor/title": [
+        { "command": "vorqify.accept", "when": "resourceScheme == vorqify-change", "group": "navigation@1" },
+        { "command": "vorqify.reject", "when": "resourceScheme == vorqify-change", "group": "navigation@2" }
+      ],
+      "commandPalette": [
+        { "command": "vorqify.accept", "when": "resourceScheme == vorqify-change" },
+        { "command": "vorqify.reject", "when": "resourceScheme == vorqify-change" }
+      ]
+    },
+    "configuration": {
+      "title": "vorqify",
+      "properties": {
+        "vorqify.websiteUrl": {
+          "type": "string",
+          "default": "https://preview.vorqify.com",
+          "scope": "application",
+          "description": "The vorqify website, where you register and log in. For a test on this computer: http://localhost:4321"
+        },
+        "vorqify.serverUrl": {
+          "type": "string",
+          "default": "https://api.vorqify.com",
+          "scope": "application",
+          "description": "vorqify-server, which checks your login and passes your questions on. For a test on this computer: http://localhost:8080"
+        }
+      }
+    }
+  },
+  "scripts": {
+    "check": "tsc -p . && tsc -p panel",
+    "build": "esbuild src/extension.ts --bundle --platform=node --format=cjs --target=node20 --external:vscode --outfile=dist/extension.js && esbuild src/uninstall.ts --bundle --platform=node --format=cjs --target=node20 --outfile=dist/uninstall.js && esbuild panel/panel.ts --bundle --target=chrome120 --outfile=dist/panel.js",
+    "test": "node --test test/*.test.ts",
+    "vscode:uninstall": "node ./dist/uninstall.js",
+    "vscode:prepublish": "npm run check && npm run build",
+    "package": "vsce package --no-dependencies --allow-missing-repository --out vorqify.vsix"
+  },
+  "devDependencies": {
+    "@types/node": "^20.19.0",
+    "@types/vscode": "~1.90.0",
+    "@vscode/vsce": "^4.1.1",
+    "esbuild": "^0.28.2",
+    "typescript": "^7.1.2"
+  }
+}
